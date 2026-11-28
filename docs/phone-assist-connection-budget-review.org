@@ -57,10 +57,9 @@ case remains; the superseded aggregate-budget rejection case is replaced by
 the independent-pool acceptance above. Existing Send, canonical observation,
 server admission and local chat exclusion tests remain in the combined suite.
 
-* Runtime acceptance still required
+* Runtime acceptance
 
-Root owns the virtual-phone and exact live composition operations. Before PR
-publication or phone deployment, exercise three synthetic running threads in
+Before PR publication or phone deployment, exercise three synthetic running threads in
 both the isolated candidate and the composition preserving current live code.
 Use ordinary buffer selection, type distinct drafts, revisit the first thread,
 and then open the third. Require the second observer to disconnect, normal
@@ -69,3 +68,13 @@ text/drafts in all buffers. Complete the evicted Run while hidden and return to
 require authoritative final history without resending. Record exact source
 identities, fixture logs and screenshots; VM evidence cannot establish physical
 modem or network behavior.
+
+The initial candidate passed this flow in both contexts with real guest-local
+HTTPS/SSE and native keyboard input. Two observers remained connected during
+catalog Refresh and Send; a third observer evicted the least recently viewed
+thread without cancelling it. The hidden observer stayed disconnected, and a
+return after server completion showed final canonical history with its draft
+intact. Runtime source hashes matched each selected context. The still-running
+evicted-return branch is covered by the deterministic authoritative-read test;
+the VM directly exercised the completed-return branch. The fixture used only
+synthetic data and did not implement modem or phone-alert services.
