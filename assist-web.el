@@ -725,8 +725,6 @@ A failed or interrupted request retains its key for an explicit unchanged retry.
 (defvar-local emacsos-assist-web--approval-armed nil)
 (defvar-local emacsos-assist-web--approval-armed-window nil)
 (defvar-local emacsos-assist-web--stream-process nil)
-(defvar-local emacsos-assist-web--stream-starting-p nil
-  "Non-nil until URL startup returns and exposes its owned transport.")
 (defvar-local emacsos-assist-web--stream-response nil)
 (defvar-local emacsos-assist-web--stream-starting-p nil
   "Non-nil until URL startup returns ownership of its transport.")
@@ -1942,7 +1940,6 @@ before serialization and turn headers/body into bytes at this boundary."
                (git-failure-notified nil)
                (asset-displayed nil)
                (finished nil)
-               (reservation (make-symbol "assist-http-request"))
                (reservation (make-symbol "assist-http-request"))
                response process timer)
           (cl-labels
