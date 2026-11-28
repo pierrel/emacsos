@@ -1,0 +1,71 @@
+#+TITLE: Assist Web connection budgets
+
+* Problem and boundary
+
+A phone displays one thread at a time, but hidden thread buffers retain their
+Run streams. Previously, streams and ordinary requests shared four slots.
+Enough open streams prevented Refresh, Send and other ordinary HTTP operations.
+The old option's docstring incorrectly described only handshakes as occupying
+the shared budget; established streams kept their slots too.
+
+The requested change is two streaming slots and two independent ordinary HTTP
+slots. A third stream replaces the least recently viewed observer. The server
+keeps executing its Run; the hidden buffer and editable draft remain. Local
+chat's existing exclusive surface ownership remains in force. Catalog startup
+repair and Git synchronization changes are separate work.
+
+* Implementation and ownership
+
+The change stays inside [[file:../assist-web.el][the existing E7 client]] and its normal observer cleanup;
+[[file:architecture.org][E7/E8 responsibilities]] and the external API are unchanged. Ordinary requests
+reserve their slot before URL startup can yield and release it exactly once.
+SSE handshakes reserve one of two buffer-owned slots before connecting. Normal
+completion, disconnect, buffer death and mode changes use existing cleanup.
+
+Native selected-buffer/window hooks record actual visits. Stream events do not
+change that order. A connected revisit retains its stream. Capacity eviction
+closes only the local observer and marks it evicted; late callbacks cannot
+reconnect it. Returning clears that mark and uses the existing exact Run and
+canonical snapshot reads before observing running work again. Hidden buffers
+make no periodic reads. Background checks skip when ordinary slots are full;
+explicit actions retain ordinary capacity feedback and existing timeouts.
+
+URL startup can yield before returning its process. An evicted startup keeps
+its reservation until its returned transport closes; a replacement defers to
+the existing visible-view observation rather than opening a third socket.
+Generation checks fence both returned transports and startup errors. No queue,
+connection manager or additional retry timer is introduced.
+
+* Deterministic acceptance
+
+[[file:../tests/test-assist-web-observation.el][Observation tests]] use synthetic buffers and pipe processes to keep two SSE
+handshakes pending while two ordinary GETs run. A third ordinary request is
+rejected; a third stream evicts the least recently viewed owner while retaining
+its draft, exact Run and accepted state. Revisiting the first owner before
+background activity on the second confirms that activity does not renew recency.
+Late observer calls and hidden polling cannot reconnect the evicted owner.
+
+A revisit fixture reads the exact running Run and authoritative canonical
+history before observation; editable Unicode/multiline input survives.
+Additional lifecycle fixtures cover pre-return eviction, quitting during URL
+startup, nested ordinary startup and a nested third stream while the oldest
+handshake still owns its socket. The latter counts live processes at each
+startup and requires a peak of two.
+
+The ordinary draft fixture now binds both transport pools. Its token-failure
+case remains; the superseded aggregate-budget rejection case is replaced by
+the independent-pool acceptance above. Existing Send, canonical observation,
+server admission and local chat exclusion tests remain in the combined suite.
+
+* Runtime acceptance still required
+
+Root owns the virtual-phone and exact live composition operations. Before PR
+publication or phone deployment, exercise three synthetic running threads in
+both the isolated candidate and the composition preserving current live code.
+Use ordinary buffer selection, type distinct drafts, revisit the first thread,
+and then open the third. Require the second observer to disconnect, normal
+Refresh and Send to remain available, no streaming-capacity error, and preserved
+text/drafts in all buffers. Complete the evicted Run while hidden and return to
+require authoritative final history without resending. Record exact source
+identities, fixture logs and screenshots; VM evidence cannot establish physical
+modem or network behavior.

@@ -6,7 +6,9 @@
 (defmacro test-send-draft--with-thread (&rest body)
   `(let ((test-send-draft--unexpected-requests nil)
          (emacsos-assist-web-cache-directory (make-temp-file "send-draft-" t))
-         (emacsos-assist-web--thread-safety (make-hash-table :test #'equal)))
+         (emacsos-assist-web--thread-safety (make-hash-table :test #'equal))
+         (emacsos-assist-web--stream-buffers nil)
+         (emacsos-assist-web--requests nil))
      (unwind-protect
          (with-temp-buffer
            (emacsos-assist-web-mode)
@@ -252,17 +254,15 @@
      (should-not canonical-read)
      (should (equal emacsos-assist-web--run-id "expected-run")))))
 
-(ert-deftest test-send-draft-observer-budget-and-token-error-do-not-start-network ()
-  (dolist (token-error '(nil t))
-    (test-send-draft--with-thread
+(ert-deftest test-send-draft-observer-token-error-does-not-start-network ()
+  (test-send-draft--with-thread
      (setq emacsos-assist-web--in-flight t emacsos-assist-web--run-id "observed-run")
-     (let ((emacsos-assist-web--requests (unless token-error '(one two three four))))
        (cl-letf (((symbol-function 'emacsos-assist-web--read-token)
-                  (lambda () (if token-error (error "token read unavailable") "synthetic-token")))
+                  (lambda () (error "token read unavailable")))
                  ((symbol-function 'url-retrieve)
                   (lambda (&rest _) (push "Unavailable observer must not connect" test-send-draft--unexpected-requests))))
          (emacsos-assist-web--observe-run (current-buffer)))
-       (should-not emacsos-assist-web--in-flight)))))
+       (should-not emacsos-assist-web--in-flight)))
 
 (ert-deftest test-send-draft-old-refresh-cannot-replace-a-newer-accepted-send ()
   (test-send-draft--with-thread

@@ -1125,8 +1125,9 @@ When MAX-BYTES is non-nil, also require VALUE to fit that UTF-8 byte bound."
 ;; The chat stream engine is buffer-agnostic: handlers render into the
 ;; buffer that initiated the current stream, not the literal *chat*.  That
 ;; buffer is the *chat* scratch or a file-backed `emacsos-assist-mode' buffer.
-;; The phone-wide active-surface slot means only one conversation stream is
-;; ever in flight, so this global safely names the local transport target.
+;; The phone-wide active-surface slot excludes Web streams while local chat
+;; owns the surface.  Local chat still has one stream, so this global safely
+;; names its transport target.
 (defvar emacsos--chat-stream-buffer nil
   "Buffer the in-flight stream renders into; set at SEND.  See above.")
 
@@ -2066,7 +2067,7 @@ not `current-buffer' (safety-control renders can run with *keyboard* current)."
   (and (emacsos--chat-surface-on-top) t))
 
 (defun emacsos-conversation-primary-action ()
-  "Send unless the local chat transport owns the one phone-wide stream.
+  "Send unless the local chat transport owns the local chat stream.
 
 Canonical Assist Web buffers keep SEND available while observing: each observed
 Run exposes its own Abort/Detach control in the transcript."
