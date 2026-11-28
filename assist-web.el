@@ -745,6 +745,10 @@ A failed or interrupted request retains its key for an explicit unchanged retry.
   "Non-nil after canonical history commits but its presentation fails.")
 (defvar-local emacsos-assist-web--send-generation 0)
 (defvar-local emacsos-assist-web--stream-generation 0)
+;; A mode change invalidates the observer before resetting other local state.
+;; Keep these fences until an in-progress URL startup returns its transport.
+(put 'emacsos-assist-web--stream-starting-p 'permanent-local t)
+(put 'emacsos-assist-web--stream-generation 'permanent-local t)
 (defvar-local emacsos-assist-web--stream-header-timer nil)
 (defvar-local emacsos-assist-web--prompt-marker nil)
 (defvar-local emacsos-assist-web--input-marker nil)

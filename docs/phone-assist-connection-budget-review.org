@@ -35,6 +35,8 @@ its reservation until its returned transport closes; a replacement defers to
 the existing visible-view observation rather than opening a third socket.
 Generation checks fence both returned transports and startup errors. No queue,
 connection manager or additional retry timer is introduced.
+The startup flag and generation use native permanent buffer-local state so a
+major-mode change cannot release a pending handshake or reuse its old generation.
 
 * Deterministic acceptance
 
@@ -49,8 +51,10 @@ A revisit fixture reads the exact running Run and authoritative canonical
 history before observation; editable Unicode/multiline input survives.
 Additional lifecycle fixtures cover pre-return eviction, quitting during URL
 startup, nested ordinary startup and a nested third stream while the oldest
-handshake still owns its socket. The latter counts live processes at each
-startup and requires a peak of two.
+handshake still owns its socket. The latter also changes the oldest view's major
+mode during startup, counts live processes at each startup and requires a peak
+of two. Resetting the ordinary buffer locals reproduces an incorrect third
+connection; retaining the two transport fences prevents that state.
 
 The ordinary draft fixture now binds both transport pools. Its token-failure
 case remains; the superseded aggregate-budget rejection case is replaced by
