@@ -441,7 +441,10 @@ Set up desktop Git separately from the phone:
 
    A zero exit means this read-only remote check succeeded; it does not create
    a checkout or prove a phone push.  If Emacs Refresh names a missing setup
-   file, provision that file.  For the shell check, host-key failure means
+   file, provision that file.  If it reports this repository missing from
+   =assist-git-remotes.json=, add its operator-approved mapping; an existing
+   mapping for another repository does not authorize this one.
+   For the shell check, host-key failure means
    recheck the independent pin, never disable strict checking; public-key
    denial means the operator must verify the desktop key and source-bound
    grant; name resolution, timeout or no route means repair network/VPN access.
