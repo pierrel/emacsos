@@ -11,7 +11,7 @@ snapshot=
 reference_tmp=
 doas_tmp=
 lock=/run/emacsos-openrc-install.lock
-manifest_hash=56dbd81dc5344efba78a6718bb7f1669d79e3bf6edae9ed281eb47fc419c1ff2
+manifest_hash=d4f71ffc0436fb1bf2be95ce1fd4b39fb98d06a5c33502595c8693dc1f1c3081
 committed=0
 mutating=0
 lab_group_created=0
@@ -140,7 +140,8 @@ cleanup() {
                     rm -f -- /etc/nftables.d/49-emacsos-callback.nft
                     /usr/sbin/nft -f /etc/nftables.nft >/dev/null 2>&1 || true
                 fi
-                rm -f -- /etc/init.d/emacsos-ui \
+                rm -f -- /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf \
+                    /etc/init.d/emacsos-ui \
                     /etc/dbus-1/system.d/99-emacsos-waydroid.conf \
                     /usr/local/share/dbus-1/system-services/id.waydro.Container.service \
                     /usr/local/libexec/emacsos-waydroid-container \
@@ -220,7 +221,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
     [ -e "$path" ] || [ -L "$path" ] || continue
     name=${path##*/}
     case $name in
-        openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-session|openrc-session-power|openrc-power-monitor|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
+        openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
         *) fail "unexpected staged file: $name" ;;
     esac
     [ -f "$path" ] && [ ! -L "$path" ] || fail "unsafe staged file: $name"
@@ -234,12 +235,12 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
         fail "oversized staged file: $name"
     count=$((count + 1))
 done
-[ "$count" -eq 53 ] || fail 'staging directory is incomplete'
+[ "$count" -eq 54 ] || fail 'staging directory is incomplete'
 
 snapshot=$(mktemp -d /var/tmp/emacsos-openrc-install.XXXXXX)
 chown root:root "$snapshot"
 chmod 0700 "$snapshot"
-for name in openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config \
+for name in openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
     openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
@@ -286,6 +287,16 @@ render_ipv4_template "$snapshot/openrc-assist-web-url" '@ASSIST_WEB_SERVER_IP@' 
 render_ipv4_template "$snapshot/openrc-emacs-server.nft" '@DEPLOY_CLIENT_IP@' \
     "$deploy_client_ip"
 
+for directory in /etc/wireplumber /etc/wireplumber/wireplumber.conf.d; do
+    if [ -e "$directory" ] || [ -L "$directory" ]; then
+        [ -d "$directory" ] && [ ! -L "$directory" ] &&
+            [ "$(stat -c '%U:%G:%a:%F' "$directory")" = 'root:root:755:directory' ] ||
+            fail "unsafe WirePlumber configuration directory: $directory"
+    fi
+done
+[ ! -e /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf ] &&
+    [ ! -L /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf ] ||
+    fail 'EmacsOS capture default already exists'
 [ ! -e /var/lib/emacsos-openrc-state ] && [ ! -L /var/lib/emacsos-openrc-state ] ||
     fail 'boot state already exists'
 [ ! -e /etc/init.d/emacsos-ui ] && [ ! -L /etc/init.d/emacsos-ui ] ||
@@ -469,6 +480,13 @@ install -o root -g root -m 0755 "$snapshot/assist-web-git-helper.py" \
     /usr/local/share/emacsos-openrc/assist-web-git-helper.py
 install -o root -g root -m 0644 "$snapshot/openrc-init.el" \
     /usr/local/share/emacsos-openrc/init.el
+for directory in /etc/wireplumber /etc/wireplumber/wireplumber.conf.d; do
+    [ -d "$directory" ] || install -d -o root -g root -m 0755 "$directory"
+done
+install -o root -g root -m 0644 "$snapshot/openrc-wireplumber.conf" \
+    /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
+cmp -s "$snapshot/openrc-wireplumber.conf" \
+    /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
 install -o root -g root -m 0644 "$snapshot/openrc-sway.config" \
     /usr/local/share/emacsos-openrc/sway.config
 install -o root -g root -m 0755 "$snapshot/openrc-session" \

@@ -68,6 +68,7 @@ scp -q "$@" \
     "$deploy_dir/dtach-shell.el" \
     "$deploy_dir/dtach-shell-init.el" \
     "$deploy_dir/openrc-sway.config" \
+    "$deploy_dir/openrc-wireplumber.conf" \
     "$deploy_dir/openrc-session" \
     "$deploy_dir/openrc-session-power" \
     "$deploy_dir/openrc-power-monitor" \

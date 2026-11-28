@@ -29,7 +29,7 @@ addgroup -S user
 adduser -S -D -H -h /home/user -s /bin/sh -G user user
 install -d -o user -g user -m 0700 /home/user /home/user/.cache \
     /home/user/.cache/emacsos-openrc-stage
-for name in openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config \
+for name in openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
     openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
@@ -405,7 +405,8 @@ rm -f /tmp/fail-ui-stuck
 rc-service emacsos-ui stop >/dev/null
 rm -rf /var/lib/emacsos-openrc-state /usr/local/share/emacsos-openrc \
     /var/lib/emacsos-lab /etc/emacsos-openrc
-rm -f /etc/init.d/emacsos-ui \
+rm -f /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf \
+    /etc/init.d/emacsos-ui \
     /etc/dbus-1/system.d/99-emacsos-waydroid.conf \
     /usr/local/share/dbus-1/system-services/id.waydro.Container.service \
     /usr/local/libexec/emacsos-waydroid-container \
@@ -497,6 +498,7 @@ fi
 [ -f /usr/local/share/dbus-1/system-services/id.waydro.Container.service ]
 [ -f /etc/dbus-1/system.d/99-emacsos-waydroid.conf ]
 [ -x /usr/local/libexec/emacsos-waydroid-container ]
+cmp -s /source/openrc-wireplumber.conf /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
 cmp -s /source/openrc-doas.conf /etc/doas.d/95-emacsos-ui.conf
 [ "$(stat -c '%U:%G:%a:%h:%F' /etc/doas.d/95-emacsos-ui.conf)" = \
     'root:root:600:1:regular file' ]
@@ -808,6 +810,13 @@ assert_preflight_rejection() {
     fi
 }
 
+# Configuration parents must not redirect this new root-owned payload.
+mv /etc/wireplumber/wireplumber.conf.d /etc/wireplumber/real-conf
+ln -s /etc/wireplumber/real-conf /etc/wireplumber/wireplumber.conf.d
+assert_preflight_rejection wireplumber-directory-symlink
+rm /etc/wireplumber/wireplumber.conf.d
+mv /etc/wireplumber/real-conf /etc/wireplumber/wireplumber.conf.d
+
 awk '
     /^preflight_destination_directories$/ { destination = NR }
     /^preflight_backup_sources$/ { backup = NR }
@@ -949,6 +958,10 @@ rm -f /usr/local/bin/wvkbd-emacos \
     /usr/local/share/licenses/wvkbd-emacos/wordninja.txt
 rmdir /usr/local/share/licenses/wvkbd-emacos
 
+# A failed update restores the previous native default and preserves user volume.
+printf '%s\n' old-capture-default >/etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
+install -d -o emacsos-lab -g emacsos-lab -m 0700 /var/lib/emacsos-lab/.local/state/wireplumber
+printf '%s\n' user-selected-volume >/var/lib/emacsos-lab/.local/state/wireplumber/default-routes
 printf '%s\n' old-session >/usr/local/share/emacsos-openrc/session
 printf '%s\n' old-sway-after >/usr/local/share/emacsos-openrc/sway.config
 printf '%s\n' old-power-after >/usr/local/share/emacsos-openrc/session-power
@@ -967,6 +980,8 @@ if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=use
     printf '%s\n' 'injected update failure was accepted' >&2
     exit 1
 fi
+[ "$(cat /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf)" = old-capture-default ]
+[ "$(cat /var/lib/emacsos-lab/.local/state/wireplumber/default-routes)" = user-selected-volume ]
 [ "$(cat /usr/local/share/emacsos-openrc/session)" = old-session ]
 [ "$(cat /usr/local/share/emacsos-openrc/sway.config)" = old-sway-after ]
 [ "$(cat /usr/local/share/emacsos-openrc/session-power)" = old-power-after ]
@@ -979,6 +994,8 @@ fi
 
 DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
     /bin/sh /tmp/openrc-update-root
+cmp -s /source/openrc-wireplumber.conf /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
+[ "$(cat /var/lib/emacsos-lab/.local/state/wireplumber/default-routes)" = user-selected-volume ]
 cmp -s /source/emacsos-ui.initd /etc/init.d/emacsos-ui
 cmp -s /source/openrc-process-group /usr/local/share/emacsos-openrc/process-group
 [ "$(stat -c '%U:%G:%a:%h:%F' /etc/init.d/emacsos-ui)" = \

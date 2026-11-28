@@ -1,0 +1,53 @@
+#+title: Native PinePhone microphone default
+#+date: 2026-11-28
+
+* Problem and evidence
+
+A cellular call used Voice Call (Earpiece, Mic), Mic1 capture and the AIF2 modem
+route with ADC digital gain +24 dB. A native source-volume adjustment reduced
+only that ADC gain to 0 dB. A later real call retained 0 dB after the profile
+transition, with the other measured analog/AIF2 controls unchanged. The user
+reported a large clarity improvement and accepted keeping this setting. This
+does not establish that all remaining background noise is fixed.
+
+* Smallest durable change
+
+Ship a native WirePlumber configuration fragment through the authenticated
+initial installer and updater. WirePlumber 0.5.10 applies its source-volume
+default only when the selected route lacks saved channel volumes. The chosen
+linear value 0.063095734 corresponds to the measured Pulse base volume 26090
+and A64 ADC 0 dB. Native route persistence continues to own later user choices.
+There is no per-call writer, custom policy hook, new service or DSP.
+
+The setting is global to WirePlumber instances loading the fragment, including
+other input routes without saved volume. Version 0.5.10 does not have the newer
+per-device default override. Adding custom Lua solely to narrow this fallback
+would introduce machinery without an observed requirement. Existing saved
+volumes, even a historical 100%, are preserved because their provenance is
+unknown. No migration guesses whether a saved value was intentional.
+
+* Validation and limits
+
+The native-policy fixture loads the actual configuration in an isolated Alpine
+WirePlumber process. It executes that distro's actual apply-routes hook with
+synthetic device/event I/O for a fresh input route, a stored channel-balanced
+user choice, and a stored 100% choice. The first takes the fallback; both stored
+choices win. This is policy evidence, not synthetic phone hardware.
+
+The installer transaction fixture checks the installed fragment, rejects a
+symlink configuration parent, restores the prior fragment after failed UI
+activation, and preserves a synthetic per-user audio-state file through failed
+and successful updates. VM validation and real post-installation/reboot checks
+must be reported separately; a VM cannot establish A64 modem audio quality.
+
+* Historical supersessions
+
+This replaces the diagnosis-only and temporary-test boundary in the November 26
+call-audio diagnosis and November 27 native-volume test proposal. Active-call
+gain and user listening acceptance are now known, and Pierre authorized durable
+installation. Their mixed-recording and broader-noise attribution limits remain.
+
+* Native contracts
+
+- [[https://github.com/PipeWire/wireplumber/blob/0.5.10/src/scripts/device/apply-routes.lua][WirePlumber 0.5.10 apply-routes.lua]] applies the fallback only without channelVolumes.
+- [[https://github.com/PipeWire/wireplumber/blob/0.5.10/src/scripts/device/state-routes.lua][WirePlumber route state]] restores stored route properties before application.

@@ -146,6 +146,14 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
 
 ** Calls and attention
 
+The native cellular audio path is distinct from E15's assistant bridge. The
+existing call UI selects a native callaudiod/UCM profile; A64 microphone audio
+reaches the modem through the codec's AIF2 hardware route. The authenticated
+[[file:../deploy/pinephone/openrc-wireplumber.conf][WirePlumber capture default]] changes only the fallback volume for input
+routes without saved volume. Existing WirePlumber route state remains the owner
+of subsequent user adjustments. No Emacs audio processing or per-call gain
+writer is added. See the [[file:2026-11-28-native-microphone-default.org][microphone default evidence and validation]].
+
 - *E15 Call bridge.* [[file:../server/emacsos_server/call_bridge.py][call_bridge.py]]
   watches ModemManager incoming calls, controls its dedicated AT/PCM path and
   connects to Assist by authenticated WSS =/call=. It is separate from local
