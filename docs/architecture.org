@@ -84,6 +84,8 @@ actions.
   snapshots and provisional SSE text over its authenticated HTTPS phone API;
   =active_run= provides discovery, not permission to submit or approve work.
   E7's editable draft and cached projection are not durable server Run truth.
+  Provisional output is inserted at the protected prompt boundary, independent
+  of the reader's cursor in history, so history cannot become editable input.
   The [[file:phone-send-draft-review.org][editable draft review]] describes the merged
   editable input and pending HTTP identity; E8 retains execution authority.
 - *E9 Model endpoint.* The local server's embedded Assist Thread selects an
