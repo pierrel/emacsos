@@ -14,6 +14,9 @@
 (defvar emacsos-notifications--unavailable nil
   "Cached journal failure, displayed without storage access during redisplay.")
 
+(defvar emacsos-notifications--source-unavailable nil
+  "Cached Assist discovery failure, independent of journal storage health.")
+
 (defun emacsos-notifications--storage-error (problem)
   "Cache storage failure PROBLEM for the attention line, then preserve the error."
   (setq emacsos-notifications--unavailable t)
@@ -100,9 +103,12 @@
         (emacsos-notifications--cache rows))
     (error (emacsos-notifications--storage-error problem))))
 
-(defun emacsos-notifications--record (source reason event id)
+(defun emacsos-notifications--record
+    (source reason event id &optional target created-at)
   "Persist a lifecycle EVENT with SOURCE, explicit REASON and correlation ID.
-A retained recorded identity is a no-op, retaining metadata, read state and capacity."
+A retained recorded identity preserves metadata, read state and capacity.
+Optional TARGET stores navigation metadata.
+CREATED-AT retains the source creation time."
   (unless (and (symbolp source) (<= (length (symbol-name source)) 40)
                (not (string-match-p "[[:cntrl:]]" (symbol-name source)))
                (emacsos-notifications-valid-reason-p reason))
@@ -117,7 +123,9 @@ A retained recorded identity is a no-op, retaining metadata, read state and capa
          (row (or original
                   `((at . ,(format-time-string "%Y-%m-%dT%H:%M:%SZ" nil t))
                     (id . ,id) (source . ,(symbol-name source))
-                    (event . ,event) (reason . ,reason)))))
+                    (event . ,event) (reason . ,reason)
+                    ,@(when target `((target . ,target)))
+                    ,@(when created-at `((created_at . ,created-at)))))))
     (unless original
       (emacsos-notifications--write-rows (append rows (list row)))))
   id)
@@ -150,9 +158,10 @@ A retained recorded identity is a no-op, retaining metadata, read state and capa
     (error nil)))
 
 (defun emacsos-notifications-mode-line-string ()
-  "Return cached generic attention or storage failure without journal I/O."
-  (if (or emacsos-notifications--unavailable emacsos-notifications--unread)
-      (propertize (if emacsos-notifications--unavailable
+  "Return cached generic attention or discovery/storage failure without I/O."
+  (if (or emacsos-notifications--unavailable emacsos-notifications--source-unavailable
+          emacsos-notifications--unread)
+      (propertize (if (or emacsos-notifications--unavailable emacsos-notifications--source-unavailable)
                       " ! Notifications unavailable "
                     " ● Notifications ")
                   'local-map emacsos-notifications--mode-line-map
@@ -242,11 +251,20 @@ recorded separately. Storage failure suppresses the feedback request."
       (let ((inhibit-read-only t))
         (erase-buffer)
         (insert "Notifications\n\n")
+        (when emacsos-notifications--source-unavailable
+          (insert "Assist approval/alert status unavailable.\n\n"))
         (if alerts
             (dolist (alert (reverse alerts))
               (insert (format "%s  %s\n  %s\n\n"
-                              (alist-get 'at alert) (alist-get 'source alert)
-                              (alist-get 'reason alert))))
+                              (or (alist-get 'created_at alert) (alist-get 'at alert)) (alist-get 'source alert)
+                              (alist-get 'reason alert)))
+              (when-let ((target (alist-get 'target alert)))
+                (let ((current target))
+                  (insert-text-button "Review approval" 'follow-link t
+                                      'action (lambda (_)
+                                                (require 'phone-assist-notifications)
+                                                (emacsos-phone-notifications-open-approval current)))
+                  (insert "\n\n"))))
           (insert "No recorded notifications.\n")))
       (goto-char (point-min))
       (special-mode)

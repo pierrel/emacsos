@@ -6,6 +6,7 @@
   `(let* ((directory (make-temp-file "notifications-test-" t))
           (emacsos-notifications-file (expand-file-name "state/notifications.jsonl" directory))
           (emacsos-notifications--unavailable nil)
+         (emacsos-notifications--source-unavailable nil)
           (emacsos-notifications--unread nil))
      (unwind-protect (progn ,@body) (delete-directory directory t))))
 

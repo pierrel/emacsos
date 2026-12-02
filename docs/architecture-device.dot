@@ -16,7 +16,8 @@ digraph Device {
   E14 [label="E14  SMS forward\nHTTPS handoff + outbound listener"];
   E8 [label="E8  Assist Web service\nSMS/voice/alert endpoints", fillcolor="#f3f3f3"];
   E15 [label="E15  Call bridge\nMM ring → AT/PCM ↔ WSS"];
-  E16 [label="E16  Alert client\nAssist poll/ack + local feedback"];
+  E16 [label="E16  Alert client\nAssist poll/ack + exact approval links"];
+  E7 [label="E7  Assist Web client\nfresh exact approval review"];
 
   E17 [label="E17  Local contacts YAML\nprivate Git checkout · manual pull", fillcolor="#fff4d7"];
 
@@ -31,4 +32,6 @@ digraph Device {
   E12 -> E15 [label="call ring signal", constraint=false];
   E15 -> E8 [label="voice WSS", constraint=false];
   E16 -> E8 [label="alert GET / ACK", constraint=false];
+  E16 -> E7 [label="thread + opaque proposal identity"];
+  E7 -> E8 [label="fresh approvals GET / explicit decisions", constraint=false];
 }

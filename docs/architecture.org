@@ -168,6 +168,13 @@ writer is added. See the [[file:2026-11-28-native-microphone-default.org][microp
   this map describes merged code, not a proved sustained call.
 - *E16 Alert client.* [[file:../phone-assist-notifications.el][phone-assist-notifications.el]]
   polls the Assist phone API for reasoned alerts and ACKs each exact alert.
+  The same poll now includes supported pending approvals from E8's existing
+  authoritative collection. E16 stores only thread/opaque identity for the
+  =Review approval= action, which enters E7's guarded fresh approval GET.
+  Opening an alert changes its local read state; E7/E8 retain all decision
+  authority. Per-thread current-pending receipt sets deduplicate independent
+  approvals without retaining their full history. See
+  [[file:2026-12-01-approval-notifications.org][approval notification review guide]].
   [[file:../phone-notifications.el][phone-notifications.el]] records the local
   reason and requests bounded feedback. This is distinct from E13's local
   incoming-SMS alert claim and from E8's durable alert receipt.

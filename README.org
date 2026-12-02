@@ -1098,6 +1098,16 @@ visible Calendar keeps the dynamic OS attention line after native month updates;
 desktop Calendar and panes that intentionally hide the modeline keep their
 existing behavior.
 
+Pending supported Assist approvals use the same view automatically, including
+unopened threads and background requests. Their generic reason omits proposal
+content. =Review approval= fetches the thread's authoritative approvals and opens
+only the exact linked proposal. Reading Notifications marks the alert read;
+existing explicit confirmation still owns any approval or rejection. Retained
+results show their actual state; a removed proposal is reported as unavailable.
+The receipt set for each thread retains current pending identities, so several
+independent approvals cannot replace one another or repeat feedback on retries.
+See [[file:docs/2026-12-01-approval-notifications.org][approval notification design and review guide]].
+
 Journal unread state is initialized outside redisplay and updated after durable
 writes. A storage failure caches a visible *Notifications unavailable* action;
 redisplay performs no journal reads, retries, repairs or diagnostic messages.

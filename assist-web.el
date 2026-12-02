@@ -4806,8 +4806,9 @@ Desktop Assist leaves phone SMS proposals for review on the phone."
           (insert "\n\n")))))
     (switch-to-buffer buffer)))
 
-(defun emacsos-assist-web-review-approval (&optional source)
-  "Fetch a complete proposal, ordered across SOURCE's same-thread peers."
+(defun emacsos-assist-web-review-approval (&optional source notification-id)
+  "Fetch a complete proposal, ordered across SOURCE's same-thread peers.
+Optional NOTIFICATION-ID selects only that exact fresh proposal identity."
   (interactive)
   (setq source (or source (current-buffer)))
   (when (buffer-live-p source)
@@ -4831,7 +4832,11 @@ Desktop Assist leaves phone SMS proposals for review on the phone."
            (if error
                (message "Approval unavailable: %s" error)
              (condition-case problem
-                 (if-let ((proposals (emacsos-assist-web--approval-response value tid)))
+                 (if-let ((proposals (let ((all (emacsos-assist-web--approval-response value tid)))
+                                      (if notification-id
+                                          (seq-filter (lambda (proposal)
+                                                        (equal notification-id (alist-get 'notification_id proposal))) all)
+                                        all))))
                      (if (> (length proposals) 1)
                          (emacsos-assist-web--approval-choose source tid proposals)
                        (let ((proposal (car proposals)))
@@ -4850,7 +4855,8 @@ Desktop Assist leaves phone SMS proposals for review on the phone."
                                       (buffer-local-value 'emacsos-assist-web--approval old-preview))))
                      (kill-buffer old-preview))
                    (emacsos-assist-web-refresh-thread source)
-                   (message "This thread has no supported pending approval"))
+                   (message (if notification-id "This approval is no longer available; refresh the thread for current approvals"
+                              "This thread has no supported pending approval")))
                (error (message "%s" (error-message-string problem)))))))))))
 
 (defun emacsos-assist-web--approval-disarm ()
