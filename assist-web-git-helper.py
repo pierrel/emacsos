@@ -132,7 +132,10 @@ def configured_source(config: Path, repo_key: str) -> str:
     if (not isinstance(remotes, dict) or len(remotes) > 100
             or any(not isinstance(key, str) or not KEY.fullmatch(key) for key in remotes)):
         raise Refusal("Git repository map is invalid")
-    return approved_url(remotes.get(repo_key))
+    if repo_key not in remotes:
+        raise Refusal("Git setup is missing this repository in assist-git-remotes.json; "
+                      "provision its approved SSH URL")
+    return approved_url(remotes[repo_key])
 
 
 def local_environment() -> dict[str, str]:
