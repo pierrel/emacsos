@@ -93,6 +93,45 @@
        (should (equal observed '("third-run" "second-run")))
        (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line"))))))
 
+(ert-deftest test-observation-discovery-keeps-history-out-of-the-editable-draft ()
+  "Discovering a Run while reading history must append above the real prompt."
+  (test-observation--with-thread
+   (let ((snapshot (test-observation--snapshot "First answer" "separate-run"))
+         (status "running") observed)
+     ;; A visible reader can be in old output when the canonical GET returns.
+     (goto-char (point-min))
+     (search-forward "First")
+     (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                (lambda (_method path _payload callback &rest _)
+                  (funcall callback
+                           (if (equal path "threads/observed-thread") snapshot
+                             `((id . "separate-run") (thread_id . "observed-thread")
+                               (status . ,status))) nil)))
+               ((symbol-function 'emacsos-assist-web--observe-run)
+                (lambda (_buffer) (setq observed emacsos-assist-web--run-id))))
+       (emacsos-assist-web--observe-thread (current-buffer))
+       (should (equal observed "separate-run"))
+       (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line"))
+       (should (<= (marker-position emacsos-assist-web--assistant-end)
+                  (marker-position emacsos-assist-web--prompt-marker)))
+       (emacsos-assist-web--dispatch-event
+        (current-buffer) "assistant-reset" "{\"attempt\":1}")
+       (emacsos-assist-web--dispatch-event
+        (current-buffer) "assistant-delta"
+        "{\"attempt\":1,\"index\":1,\"text\":\"Live output\"}")
+       (should (string-match-p "First answer" (buffer-string)))
+       (should (string-match-p "Live output" (buffer-string)))
+       (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line"))
+       (should (emacsos-assist-web--save-draft))
+       (should (equal (alist-get 'text (emacsos-assist-web--read-cache
+                                       "drafts/observed-thread.json"))
+                      "unsent café 🐟\nsecond line"))
+       (setq status "success" snapshot (test-observation--snapshot "Canonical answer"))
+       (emacsos-assist-web--dispatch-event
+        (current-buffer) "terminal" "{\"status\":\"success\"}")
+       (should (string-match-p "Canonical answer" (buffer-string)))
+       (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line"))))))
+
 (ert-deftest test-observation-live-stream-keeps-midturn-send-and-server-admission ()
   (test-observation--with-thread
    (setq emacsos-assist-web--run-id "current-run"
