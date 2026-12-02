@@ -935,3 +935,111 @@
         (dolist (process processes) (when (process-live-p process) (delete-process process)))
         (dolist (response responses) (when (buffer-live-p response) (kill-buffer response)))
         (delete-directory emacsos-assist-web-cache-directory t)))))
+
+(ert-deftest test-observation-failed-close-keeps-native-buffer-owner ()
+  "Native teardown cannot discard a transport whose close failed."
+  (dolist (teardown '(kill mode returned-startup))
+    (let ((emacsos-assist-web--stream-buffers nil)
+          (emacsos-assist-web--requests nil)
+          (emacsos--assist-active-surface nil)
+          (emacsos-assist-web-cache-directory (make-temp-file "failed-close-" t))
+          (emacsos-assist-web-api-url "https://assist.invalid/api/v1/phone")
+          (owner (generate-new-buffer " *failed-close-owner*"))
+          (response (generate-new-buffer " *failed-close-response*"))
+          (native-delete (symbol-function 'delete-process)) process)
+      (unwind-protect
+          (progn
+            (with-current-buffer owner
+              (emacsos-assist-web-mode)
+              (emacsos-assist-web--stop-thread-observation)
+              (setq emacsos-assist-web--thread-id "thread-failed-close"
+                    emacsos-assist-web--run-id "run-failed-close"
+                    emacsos-assist-web--pending-accepted-p t)
+              (emacsos-assist-web--write-prompt)
+              (insert "draft before failed close"))
+            (setq process (make-pipe-process :name "failed-close" :buffer response :noquery t))
+            (cl-letf (((symbol-function 'delete-process)
+                       (lambda (active)
+                         (if (eq active process) (error "Synthetic close failure")
+                           (funcall native-delete active))))
+                      ((symbol-function 'emacsos-assist-web--read-token) (lambda () "synthetic-token"))
+                      ((symbol-function 'emacsos-assist-web--trustfiles) (lambda () nil))
+                      ((symbol-function 'url-retrieve)
+                       (lambda (&rest _)
+                         (fundamental-mode)
+                         response)))
+              (with-current-buffer owner
+                (if (eq teardown 'returned-startup)
+                    (progn
+                      (setq emacsos-assist-web--in-flight t)
+                      (emacsos-assist-web--observe-run owner))
+                  (setq emacsos-assist-web--stream-process process
+                        emacsos-assist-web--stream-response response
+                        emacsos-assist-web--stream-buffers (list owner)))
+                (condition-case nil
+                    (if (eq teardown 'mode) (fundamental-mode) (kill-buffer owner))
+                  (error nil)))
+              (should (buffer-live-p owner))
+              (should (process-live-p process))
+              (should (memq owner emacsos-assist-web--stream-buffers))
+              (should (eq process (buffer-local-value 'emacsos-assist-web--stream-process owner)))
+              (should (eq response (buffer-local-value 'emacsos-assist-web--stream-response owner)))
+              (when (eq teardown 'returned-startup)
+                (should (equal (alist-get 'text (emacsos-assist-web--read-cache
+                                               "drafts/thread-failed-close.json"))
+                               "draft before failed close")))
+              (unless (eq teardown 'returned-startup)
+                (with-current-buffer owner
+                  (should (eq major-mode 'emacsos-assist-web-mode))
+                  (should (equal emacsos-assist-web--run-id "run-failed-close"))
+                  (should emacsos-assist-web--pending-accepted-p)
+                  (should (equal (emacsos-assist-web--input) "draft before failed close")))))
+            ;; A subsequent ordinary teardown can retry the exact native close.
+            (when (eq teardown 'mode)
+              (with-current-buffer owner
+                (fundamental-mode)
+                (should (eq major-mode 'fundamental-mode))))
+            (kill-buffer owner)
+            (should-not (buffer-live-p owner))
+            (should-not (process-live-p process))
+            (should-not emacsos-assist-web--stream-buffers))
+        (when (process-live-p process) (funcall native-delete process))
+        (when (buffer-live-p owner) (kill-buffer owner))
+        (when (buffer-live-p response) (kill-buffer response))
+        (delete-directory emacsos-assist-web-cache-directory t)))))
+
+(ert-deftest test-observation-pending-startup-owner-cannot-be-killed ()
+  "An unreturned URL transport keeps its native owner until startup settles."
+  (let ((emacsos-assist-web--stream-buffers nil)
+        (emacsos-assist-web--requests nil)
+        (emacsos--assist-active-surface nil)
+        (emacsos-assist-web-cache-directory (make-temp-file "pending-owner-" t))
+        (emacsos-assist-web-api-url "https://assist.invalid/api/v1/phone")
+        ;; with-temp-buffer suppresses native buffer hooks, so use a real owner.
+        (owner (generate-new-buffer " *pending-owner*")) response process killed)
+    (unwind-protect
+        (cl-letf (((symbol-function 'emacsos-assist-web--read-token) (lambda () "synthetic-token"))
+                  ((symbol-function 'emacsos-assist-web--trustfiles) (lambda () nil))
+                  ((symbol-function 'url-retrieve)
+                   (lambda (&rest _)
+                     (setq response (generate-new-buffer " *pending-owner-response*")
+                           process (make-pipe-process :name "pending-owner" :buffer response :noquery t)
+                           killed (kill-buffer owner))
+                     response)))
+          (with-current-buffer owner
+            (emacsos-assist-web-mode)
+            (emacsos-assist-web--stop-thread-observation)
+            (setq emacsos-assist-web--in-flight t
+                  emacsos-assist-web--thread-id "thread-pending-owner"
+                  emacsos-assist-web--run-id "active-run")
+            (emacsos-assist-web--observe-run owner))
+          (should-not killed)
+          (should (buffer-live-p owner))
+          (should-not (process-live-p process))
+          (should-not emacsos-assist-web--stream-buffers)
+          (should (kill-buffer owner))
+          (should-not (buffer-live-p owner)))
+      (when (process-live-p process) (delete-process process))
+      (when (buffer-live-p owner) (kill-buffer owner))
+      (when (buffer-live-p response) (kill-buffer response))
+      (delete-directory emacsos-assist-web-cache-directory t))))

@@ -2254,15 +2254,27 @@ do not ask the phone shell to redraw a dying buffer."
         (emacsos--render-page)))))
 
 (defun emacsos-assist-web--buffer-killed ()
-  "Release local active-stream ownership when this thread buffer is killed.
+  "Close this buffer's observer before native teardown discards its handles.
 
-The canonical server Run continues independently; a later snapshot or reopen
-observes its durable state."
+A known transport that cannot close prevents teardown.  A yielding startup may
+still change mode; its permanent ownership fences survive until it returns.
+The canonical server Run continues independently."
   (when (timerp emacsos-assist-web--draft-save-timer)
     (cancel-timer emacsos-assist-web--draft-save-timer))
   (unwind-protect
       (emacsos-assist-web--save-draft)
-    (emacsos-assist-web--stream-cleanup t t)))
+    (emacsos-assist-web--stream-cleanup t t))
+  (when (process-live-p emacsos-assist-web--stream-process)
+    (user-error "Assist observer transport is still open")))
+
+(defun emacsos-assist-web--buffer-kill-query ()
+  "Keep this buffer alive until its exact observer reservation is released."
+  (emacsos-assist-web--buffer-killed)
+  (not (memq (current-buffer) emacsos-assist-web--stream-buffers)))
+
+;; A returning startup can acquire a failed-close handle after a mode change.
+(put 'emacsos-assist-web--buffer-killed 'permanent-local-hook t)
+(put 'emacsos-assist-web--buffer-kill-query 'permanent-local-hook t)
 
 (defun emacsos-assist-web--stream-finish
     (buffer &optional run-still-active verified-outcome verified-start-epoch)
@@ -4690,7 +4702,7 @@ ordinary interactive `find-file' prompt and navigation."
   (add-hook 'post-command-hook #'emacsos-assist-web-git--sync-keys nil t)
   (add-hook 'post-command-hook #'emacsos-assist-web--remember-input-undo nil t)
   (add-hook 'kill-buffer-hook #'emacsos-assist-web-git--teardown nil t)
-  (add-hook 'kill-buffer-hook #'emacsos-assist-web--buffer-killed nil t)
+  (add-hook 'kill-buffer-query-functions #'emacsos-assist-web--buffer-kill-query nil t)
   (add-hook 'change-major-mode-hook #'emacsos-assist-web--buffer-killed nil t)
   (add-hook 'kill-buffer-hook #'emacsos-assist-web--asset-cleanup nil t))
 

@@ -149,7 +149,7 @@ composition file hashes with the exact test-image and installed-file receipts.
 Run =tests/test-pinephone-openrc-deploy.sh= to stage actual payload bytes,
 check every manifest row, and verify both installer/updater manifest pins.
 
-** Final Main integration and correction validation
+** Main integration baseline and correction validation
 
 The feature branch merges exact Main
 =70a791206b176baf4d6d3cdb08fb3f4c498fa98f= (tree
@@ -163,7 +163,7 @@ Main's complete manifest file list, hash the resulting =assist-web.el= and
 paragraphs, and regenerate SVG from DOT. No transport implementation is rewritten
 by those resolutions.
 
-The merged candidate's =assist-web.el= SHA-256 is
+The initial Main-merged =75559c51= candidate's =assist-web.el= SHA-256 is
 =6470be7d63ef6e7b6a4e786a3b293a5bf32139891f391091b7b7d826ec1f495b=;
 =chat.el= remains =014da437d94e90e6fe11b185722173241ab04b27c9a2080162fff64f2cc43c93=.
 The current-live validation composition =3b1fd7f80d5c72a9c21da686807ba187cf23a6ec=
@@ -176,3 +176,34 @@ private-access request integration remains the intentional overlapping delta.
 Guest-installed hashes are compared with each selected source, rather than
 assuming these different whole files are equal. A physical deployment receipt
 for the new correction is still separate from synthetic VM acceptance.
+
+** Native teardown retains an unclosed owner
+
+The subsequent teardown correction uses native =kill-buffer-query-functions=
+before buffer death. It runs the existing close/draft cleanup and denies death
+while this buffer still owns a stream reservation, including an unreturned
+startup. A known transport that remains live after cleanup also prevents a major
+mode change. An unknown yielding startup can still change mode as before.
+The query and change-mode hook functions have native =permanent-local-hook=
+properties, so a failed-close handle returned after that mode change still has
+an owner and cannot be discarded by a later teardown. Once the exact transport
+closes, ordinary teardown succeeds. There is no external ownership manager or
+retry machinery.
+
+Native regressions inject a close failure into an actual pipe process, then call
+real =kill-buffer= or =fundamental-mode=. They require the owner, exact transport
+and response handles and reservation to survive the failed teardown. The normal
+kill/mode cases also require the draft and accepted Run to remain intact;
+removing the injected failure allows ordinary teardown to close and release them.
+A returning-startup variant first changes mode, then checks that the permanent
+hooks protect its returned handle and its draft was saved before the mode reset. Another fixture attempts
+native buffer death while URL startup has not returned, requires the owner to
+survive, and then allows its invalidated transport to close and a later kill to
+succeed. These owners use =generate-new-buffer= because =with-temp-buffer=
+suppresses native buffer hooks and would not test this contract.
+
+For a source containing the teardown query, the provenance checker additionally
+requires that function and both permanent-hook properties to match the selected
+composition (22 forms). The earlier 19-form baseline proof does not establish
+that this later correction is installed. Its new payload hashes, paired VM
+acceptance and eventual physical receipt must each identify the new exact source.

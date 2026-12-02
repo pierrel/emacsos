@@ -59,6 +59,11 @@
                                 (put 'emacsos-assist-web--stream-generation 'permanent-local t)
                                 (add-hook 'buffer-list-update-hook #'emacsos-assist-web--note-view)
                                 (add-hook 'window-selection-change-functions #'emacsos-assist-web--note-view)))))
+       (names (append names
+                      (when (gethash "emacsos-assist-web--buffer-kill-query" left-forms)
+                        '("emacsos-assist-web--buffer-kill-query"
+                          "(put 'emacsos-assist-web--buffer-killed 'permanent-local-hook t)"
+                          "(put 'emacsos-assist-web--buffer-kill-query 'permanent-local-hook t)"))))
        (matches (mapcar (lambda (name)
                          (let ((a (gethash name left-forms)) (b (gethash name right-forms)))
                            (unless (and a b (equal a b))
