@@ -148,3 +148,31 @@ For each new source/composition pair, run the same checker and compare its
 composition file hashes with the exact test-image and installed-file receipts.
 Run =tests/test-pinephone-openrc-deploy.sh= to stage actual payload bytes,
 check every manifest row, and verify both installer/updater manifest pins.
+
+** Final Main integration and correction validation
+
+The feature branch merges exact Main
+=70a791206b176baf4d6d3cdb08fb3f4c498fa98f= (tree
+=14f92fd4dd50e08096cce7b12cd93eff1fce7d26=) after its independent virtual-phone,
+Git helper, audio, catalog and composer changes landed. This is an ordinary
+ancestry merge retaining the reviewed =fb8ccdad= correction; it does not add the
+separate unmerged private-entry or notification features to this PR.
+The application merge was automatic. The only manual conflict resolutions take
+Main's complete manifest file list, hash the resulting =assist-web.el= and
+=chat.el= bytes, repin both scripts, combine the catalog and budget architecture
+paragraphs, and regenerate SVG from DOT. No transport implementation is rewritten
+by those resolutions.
+
+The merged candidate's =assist-web.el= SHA-256 is
+=6470be7d63ef6e7b6a4e786a3b293a5bf32139891f391091b7b7d826ec1f495b=;
+=chat.el= remains =014da437d94e90e6fe11b185722173241ab04b27c9a2080162fff64f2cc43c93=.
+The current-live validation composition =3b1fd7f80d5c72a9c21da686807ba187cf23a6ec=
+(tree =ab334e4974bbe22010cdc78853cce232382a7802=) applies the complete
+=9645d45..fb8ccdad= correction to the installed =624dca= baseline. Its
+=assist-web.el= hash is
+=7298386ea81480769c3a1da6fd40148303d5c804928ef54ffa1e7983bb356b57=.
+The same 19-form checker compares these exact sources; the separately documented
+private-access request integration remains the intentional overlapping delta.
+Guest-installed hashes are compared with each selected source, rather than
+assuming these different whole files are equal. A physical deployment receipt
+for the new correction is still separate from synthetic VM acceptance.

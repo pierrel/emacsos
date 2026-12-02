@@ -207,6 +207,28 @@ active, and the existing timer retries later. External power still prevents
 deep suspend. The modem is identified by its internal USB controller, port and
 EG25 hardware IDs, without depending on the bus number assigned at boot.
 
+* PinePhone microphone default
+
+Installation and ordinary UI updates install a native WirePlumber fragment at
+=/etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf=. For input routes
+without a saved volume, it defaults to =0.063095734= linear volume. On the A64
+PinePhone's built-in microphone this maps to ADC capture 0 dB, instead of the
+previous +24 dB. A controlled cellular call confirmed that setting on the actual
+modem uplink and the user reported substantially clearer speech.
+
+WirePlumber's existing saved route volume takes precedence. Later user volume
+and channel-balance adjustments survive updates and restarts; there is no
+per-call reset, DSP filter or new service. This fallback applies to all unsaved
+input routes, including other capture devices. Existing saved 100% volumes are
+preserved too: their origin cannot distinguish a deliberate choice from an old
+default. They require an explicit native volume adjustment if unwanted.
+
+The installer authenticates this fragment with the other payloads. Update
+rollback restores its prior contents or absence without replacing user audio
+state. An upgrade does not rewrite analog boost, modem gain or routes. Hardware
+gain after an installation/reboot still needs observation on a real phone;
+container/VM checks establish native configuration behavior, not call quality.
+
 * Chat Server
 
 =emacsos-server= (in =server/=) is a small FastAPI process that handles
@@ -441,7 +463,10 @@ Set up desktop Git separately from the phone:
 
    A zero exit means this read-only remote check succeeded; it does not create
    a checkout or prove a phone push.  If Emacs Refresh names a missing setup
-   file, provision that file.  For the shell check, host-key failure means
+   file, provision that file.  If it reports this repository missing from
+   =assist-git-remotes.json=, add its operator-approved mapping; an existing
+   mapping for another repository does not authorize this one.
+   For the shell check, host-key failure means
    recheck the independent pin, never disable strict checking; public-key
    denial means the operator must verify the desktop key and source-bound
    grant; name resolution, timeout or no route means repair network/VPN access.
