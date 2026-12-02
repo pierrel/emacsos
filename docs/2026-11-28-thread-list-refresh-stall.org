@@ -1,0 +1,77 @@
+#+title: Interrupted thread-list refresh startup
+
+* Problem and observed evidence
+
+The phone's thread list remained on "refreshing" while its catalog was still
+marked current. There was no live catalog HTTP request or request-timeout timer.
+One unrelated Run event stream remained open with successful response headers;
+the server was healthy. Settling the old catalog refresh through the existing
+failure function and performing an ordinary Refresh recovered the list without
+restarting the UI or cancelling the unrelated Run.
+
+The original interruption was not traced, so its exact keystroke or exception
+cannot be reconstructed. The reproducible defect is a gap between claiming a
+refresh and entering the request transport: initial list rendering, mode-line
+update and request startup could unwind while leaving the claim set. A later
+Refresh saw that claim and returned without issuing a request.
+
+* Reproduction and counterexamples
+
+An isolated fixture loaded the actual installed client in a disposable native
+Emacs 30.1 guest, with synthetic state and no external requests. It interrupted
+the initial render using a pending =quit-flag=, matching native user-quit
+semantics. The result matched the phone's orphaned state: refreshing true,
+catalog current, zero catalog requests or timers, the unrelated response retained,
+and another Refresh ignored. A normal rendering error produced the same state.
+
+| Boundary interrupted | Result before the correction |
+|----------------------+------------------------------|
+| Initial rendering, pending native quit or error | Orphaned claim; another Refresh skipped |
+| Transport startup, error or quit | Existing completion clears the claim; Retry remains possible |
+| Catalog validation, normal error | Existing failure path clears the claim |
+| Catalog callback, pending native quit | Transport completion defers quit; claim is already cleared |
+
+A forced explicit =signal 'quit= in the callback also orphaned the claim, but
+that differs from native pending user quit. No production path requiring that
+extra callback change was established, so the correction remains at startup.
+
+* Small correction
+
+=emacsos-assist-web-refresh-threads= now catches startup errors and quit through
+its existing =emacsos-assist-web--catalog-refresh-failed= path. Cleanup inhibits
+another pending quit long enough to release the claim. The cached catalog is
+preserved, failed new-thread intent is discarded as before, and the next
+ordinary Refresh can start normally. The existing transport, timeout and callback
+completion code are reused. There is no retry, scheduler or request-manager layer.
+
+This remains inside component E7 in [[file:architecture.org][the current architecture]]. It changes no
+network endpoint, request limit, authorization rule or server Run lifetime.
+
+* Regression and validation at this record
+
+=test-assist-web-catalog-startup-interruption-releases-refresh-claim= tests both
+a rendering error and pending native quit. It asserts that no request started,
+the cached catalog and unrelated response are preserved, the claim and pending
+new-thread intent clear, and an ordinary second Refresh succeeds. The new test
+fails against the old source and passes against the correction. The full local
+Lisp suite passes 885 tests.
+
+The native Emacs 30.1 reproduction above establishes the old failure and the
+callback counterexample. The corrected candidate still needs its affected real
+virtual-phone checks in isolated and current-live source contexts, followed by
+Root's physical delivery and client verification. No phone source or service was
+changed by this investigation.
+
+* Deferred adjacent observations
+
+The configured request limit was four, with one established event stream at the
+time of inspection. Established streams remain registered, although the option's
+docstring describes bounded requests and pre-header handshakes. A hidden buffer's
+existing stream also remains open; periodic canonical observation avoids hidden
+buffers, while buffer teardown closes its observer. These are separate capacity
+and documentation observations. Neither establishes historical slot exhaustion
+as the cause of this incident; this correction changes neither policy nor limit.
+
+* Historical supersessions
+
+None. This records a new incident and its bounded startup correction.

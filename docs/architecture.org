@@ -76,6 +76,10 @@ actions.
   canonical history replaces provisional text; unchanged history avoids
   redraw/cache/draft writes while settled read receipts remain revision-fenced.
   These additions use the merged PR #89 editable-draft runtime.
+  E7 owns the shared catalog's startup claim and releases it on an interrupted
+  launch; its existing bounded HTTP transport owns started-request completion
+  and timeouts. Failed startup preserves the cached catalog and unrelated Run
+  observers. Component boundaries and request paths are unchanged.
   [[file:../assist-web-git.el][assist-web-git.el]] retains the separate
   local Git/SSH checkout flow. E7 does not pass through E3 or create E4's
   local =assist.Thread=.
