@@ -5,11 +5,15 @@
 (defvar emacsos-phone-notifications--owner nil)
 (defvar emacsos-phone-notifications--timer nil)
 
+(defun emacsos-phone-notifications--valid-alert-id-p (id)
+  "Accept only an opaque 32-character hexadecimal alert ID."
+  (and (stringp id) (string-match-p "\\`[0-9a-f]\\{32\\}\\'" id)))
+
 (defun emacsos-phone-notifications--valid-alert-p (alert)
   "Accept only bounded identifiers and a display-safe reason from Assist."
   (let ((id (alist-get 'id alert)) (reason (alist-get 'reason alert)))
     (and (emacsos-assist-web--valid-id-p (alist-get 'thread_id alert))
-         (stringp id) (string-match-p "\\`[0-9a-f]\\{32\\}\\'" id)
+         (emacsos-phone-notifications--valid-alert-id-p id)
          (emacsos-notifications-valid-reason-p reason))))
 
 (defun emacsos-phone-notifications--consume (alerts owner &optional active)
@@ -29,18 +33,15 @@ ACTIVE maps each emitted thread to its complete current pending identity set."
                  (previous (emacsos-assist-web--read-cache name)))
             ;; An unreadable existing receipt is not evidence of a new alert.
             (when (and (not approval) (file-exists-p (emacsos-assist-web--cache-path name))
-                       (not (and (stringp (alist-get 'id previous))
-                                 (string-match-p "\\`[0-9a-f]\\{32\\}\\'" (alist-get 'id previous)))))
+                       (not (emacsos-phone-notifications--valid-alert-id-p (alist-get 'id previous))))
               (error "Phone alert receipt unavailable"))
             (when approval
               (unless (and (listp ids) (member id ids)
-                           (seq-every-p (lambda (value)
-                                          (and (stringp value)
-                                               (string-match-p "\\`[0-9a-f]\\{32\\}\\'" value))) ids))
+                           (seq-every-p #'emacsos-phone-notifications--valid-alert-id-p ids))
                 (error "Approval notification identities unavailable"))
               (when (and (file-exists-p (emacsos-assist-web--cache-path name))
-                         (not (and (assq 'ids previous) (listp (alist-get 'ids previous))
-                                   (seq-every-p #'stringp (alist-get 'ids previous)))))
+                         (not (and (assq 'ids previous) (consp (alist-get 'ids previous))
+                                   (seq-every-p #'emacsos-phone-notifications--valid-alert-id-p (alist-get 'ids previous)))))
                 (error "Approval notification receipt unavailable")))
             (unless (if approval (member id (alist-get 'ids previous))
                       (equal (alist-get 'id previous) id))
@@ -111,7 +112,7 @@ ACTIVE maps each emitted thread to its complete current pending identity set."
   "Open TARGET through fresh authoritative approval discovery, never submit a decision."
   (let ((tid (alist-get 'thread_id target)) (id (alist-get 'id target)))
     (unless (and (emacsos-assist-web--valid-id-p tid)
-                 (stringp id) (string-match-p "\\`[0-9a-f]\\{32\\}\\'" id))
+                 (emacsos-phone-notifications--valid-alert-id-p id))
       (user-error "Invalid approval notification target"))
     (emacsos-assist-web--show-thread `((id . ,tid) (description . "Approval") (repo_label . "Loading")))
     (let ((source (emacsos-assist-web--thread-buffer tid)))
