@@ -45,6 +45,7 @@ test-pinephone-scripts:
 	tests/test-pinephone-openrc-deploy.sh
 	tests/test-pinephone-openrc-boot-mode.sh
 	tests/test-pinephone-openrc-installer.sh
+	tests/test-pinephone-audio-default.sh
 	tests/test-pinephone-openrc-call.sh
 	tests/test-pinephone-openrc-network.sh
 	tests/test-pinephone-openrc-wifi-connect.sh
