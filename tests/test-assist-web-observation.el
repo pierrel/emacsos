@@ -688,29 +688,45 @@
        (kill-buffer other)))))
 
 (ert-deftest test-observation-eviction-during-handshake-start-cannot-leak-transport ()
-  "A URL startup that yields to another view cannot install a retired stream."
-  (test-observation--with-thread
-   (let (response process)
-     (unwind-protect
-         (cl-letf (((symbol-function 'emacsos-assist-web--read-token) (lambda () "synthetic-token"))
-                   ((symbol-function 'emacsos-assist-web--trustfiles) (lambda () nil))
-                   ((symbol-function 'url-retrieve)
-                    (lambda (&rest _)
-                      ;; Model a native visit/third admission while startup yields.
-                      (setq emacsos-assist-web--stream-evicted-p t)
-                      (emacsos-assist-web--stream-cleanup t t)
-                      (setq response (generate-new-buffer " *retired-startup*"))
-                      (setq process (make-pipe-process :name "retired-startup" :buffer response :noquery t))
-                      response)))
-           (setq emacsos-assist-web--in-flight t
-                 emacsos-assist-web--run-id "active-run")
-           (emacsos-assist-web--observe-run (current-buffer))
-           (should-not emacsos-assist-web--stream-response)
-           (should-not (process-live-p process))
-           (should-not (buffer-live-p response))
-           (should-not emacsos-assist-web--stream-buffers))
-       (when (process-live-p process) (delete-process process))
-       (when (buffer-live-p response) (kill-buffer response))))))
+  "A retired URL startup closes before releasing ownership, even with C-g."
+  (dolist (pending-quit '(nil t))
+    (test-observation--with-thread
+     (let ((quit-flag nil) response process interrupted
+           (native-set-sentinel (symbol-function 'set-process-sentinel)))
+       (unwind-protect
+           (cl-letf (((symbol-function 'emacsos-assist-web--read-token) (lambda () "synthetic-token"))
+                     ((symbol-function 'emacsos-assist-web--trustfiles) (lambda () nil))
+                     ((symbol-function 'set-process-sentinel)
+                      (lambda (active sentinel)
+                        (prog1 (funcall native-set-sentinel active sentinel)
+                          (when (and pending-quit (eq active process) (null sentinel) (not interrupted))
+                            (setq interrupted t quit-flag t)))))
+                     ((symbol-function 'url-retrieve)
+                      (lambda (&rest _)
+                        ;; Model a native visit/third admission while startup yields.
+                        (setq emacsos-assist-web--stream-evicted-p t)
+                        (emacsos-assist-web--stream-cleanup t t)
+                        (setq response (generate-new-buffer " *retired-startup*"))
+                        (setq process (make-pipe-process :name "retired-startup" :buffer response :noquery t))
+                        response)))
+             (setq emacsos-assist-web--in-flight t
+                   emacsos-assist-web--run-id "active-run"
+                   emacsos-assist-web--pending-accepted-p t)
+             (condition-case nil
+                 (progn (emacsos-assist-web--observe-run (current-buffer)) (setq quit-flag nil))
+               (quit (setq quit-flag nil)))
+             (should (eq (and interrupted t) pending-quit))
+             (should-not emacsos-assist-web--stream-response)
+             (should-not (process-live-p process))
+             (should-not (buffer-live-p response))
+             (should-not emacsos-assist-web--stream-buffers)
+             (should (equal emacsos-assist-web--run-id "active-run"))
+             (should emacsos-assist-web--pending-accepted-p)
+             (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line")))
+         (let ((inhibit-quit t))
+           (setq quit-flag nil)
+           (when (process-live-p process) (delete-process process))
+           (when (buffer-live-p response) (kill-buffer response))))))))
 
 (ert-deftest test-observation-handshake-startup-quit-releases-reservation ()
   (test-observation--with-thread

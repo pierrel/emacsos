@@ -77,15 +77,15 @@
                                          (not (and allow-status
 @@ -194,7 +211,7 @@
                                                response-buffer allow-status array-type object-type)))
- 				   ((error quit)
- 				    (setq problem
--					  (error-message-string parse-error)))))
-+					  (error-message-string parse-error))))))
- 			       ;; Buffer hooks are optional presentation cleanup.  Even if
- 			       ;; one signals, finish must fence a failed canonical read and
- 			       ;; deliver its callback exactly once.
+                                   ((error quit)
+                                    (setq problem
+-                                         (error-message-string parse-error)))))
++                                         (error-message-string parse-error))))))
+                               ;; Buffer hooks are optional presentation cleanup.  Even if
+                               ;; one signals, finish must fence a failed canonical read and
+                               ;; deliver its callback exactly once.
 @@ -212,11 +229,11 @@
- 			       (finish value problem status
+                               (finish value problem status
                                         (if (plist-get transport-status :error)
                                             'transport 'parse)
 -                                       (when (memq
@@ -104,9 +104,9 @@
                                     (not git-typed-error) run-owner
 -                                   request-tid git-get-owner)))
 +                                   request-tid access-owner)))
- 			  (set-process-filter active nil)
- 			  (set-process-sentinel active nil)
- 			  (when (process-live-p active) (delete-process active))
+                          (set-process-filter active nil)
+                          (set-process-sentinel active nil)
+                          (when (process-live-p active) (delete-process active))
 @@ -278,7 +295,7 @@
                                      (or git-failure-notified
                                          (emacsos-assist-web--http-access-status

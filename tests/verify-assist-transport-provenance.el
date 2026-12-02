@@ -2,6 +2,7 @@
 
 (require 'cl-lib)
 (require 'json)
+(require 'subr-x)
 
 (defun provenance--revision (revision)
   "Resolve REVISION to the exact commit recorded in the receipt."

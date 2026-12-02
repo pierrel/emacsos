@@ -61,7 +61,10 @@ connection; retaining the two transport fences prevents that state.
 A separate eviction regression requests native quit while detaching the old
 process sentinel. The old code freed its slot but left that process alive,
 allowing three live transports. The corrected cleanup retains a peak of two
-and preserves the evicted buffer's draft and exact server Run.
+and preserves the evicted buffer's draft and exact server Run. The pre-return
+handshake fixture repeats native quit at the same boundary and also requires
+that its retired process and response close before ownership is released,
+while the draft and accepted Run remain intact.
 
 The ordinary draft fixture now binds both transport pools. Its token-failure
 case remains; the superseded aggregate-budget rejection case is replaced by
@@ -129,7 +132,7 @@ The installed composition also preserves the existing private-entry feature,
 Git helper correction =2d4666f=, audio default =b5cb100=, catalog guard =01478ca=,
 and composer anchor =cef6f53=. Those feature inclusions account for other
 whole-file differences. The budget change's mechanical =--request= integration
-is recorded verbatim in [[file:phone-assist-connection-budget-request-integration.diff][the request integration delta]]: shared
+is recorded with tabs expanded for display in [[file:phone-assist-connection-budget-request-integration.diff][the request integration delta]]: shared
 =access-record/access-owner= replaces the Git-only owner, all four status paths
 retain that owner, and private-entry 409 parsing/allowlisted error details remain
 alongside the unchanged budget reservation and completion logic. The source

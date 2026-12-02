@@ -2763,11 +2763,18 @@ for explicit Refresh without opening another stream."
                           (/= generation (buffer-local-value 'emacsos-assist-web--stream-generation buffer)))
                       ;; URL startup may yield while this reservation is evicted.
                       ;; Close only its returned transport, not a replacement observer.
-                      (emacsos-assist-web--close-internal-process process)
-                      (emacsos-assist-web--kill-internal-response response)
-                      (setq emacsos-assist-web--stream-buffers
-                            (delq buffer emacsos-assist-web--stream-buffers))
-                      (emacsos-assist-web--sync-active-surface))
+                      (let ((inhibit-quit t))
+                        (emacsos-assist-web--close-internal-process process)
+                        (if (process-live-p process)
+                            ;; Retain the exact returned handle for later cleanup.
+                            (when (buffer-live-p buffer)
+                              (with-current-buffer buffer
+                                (setq emacsos-assist-web--stream-process process
+                                      emacsos-assist-web--stream-response response)))
+                          (emacsos-assist-web--kill-internal-response response)
+                          (setq emacsos-assist-web--stream-buffers
+                                (delq buffer emacsos-assist-web--stream-buffers))
+                          (emacsos-assist-web--sync-active-surface))))
                      ((not process)
                       (emacsos-assist-web--kill-internal-response response)
                       (emacsos-assist-web--stream-interrupted buffer "observation unavailable"))
@@ -2816,8 +2823,10 @@ for explicit Refresh without opening another stream."
              (if (and (buffer-live-p buffer)
                       (= generation (buffer-local-value 'emacsos-assist-web--stream-generation buffer)))
                  (emacsos-assist-web--stream-interrupted buffer (error-message-string error))
-               (setq emacsos-assist-web--stream-buffers
-                     (delq buffer emacsos-assist-web--stream-buffers))
+               (unless (and (buffer-live-p buffer)
+                            (process-live-p (buffer-local-value 'emacsos-assist-web--stream-process buffer)))
+                 (setq emacsos-assist-web--stream-buffers
+                       (delq buffer emacsos-assist-web--stream-buffers)))
                (emacsos-assist-web--sync-active-surface))))))))))
 
 (defun emacsos-assist-web--reserve-stream ()
