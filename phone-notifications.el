@@ -15,7 +15,8 @@
   "Cached journal failure, displayed without storage access during redisplay.")
 
 (defvar emacsos-notifications--source-unavailable nil
-  "Cached Assist discovery failure, independent of journal storage health.")
+  "Cached Assist alert discovery or consumption failure.
+Journal storage health remains separate.")
 
 (defun emacsos-notifications--storage-error (problem)
   "Cache storage failure PROBLEM for the attention line, then preserve the error."

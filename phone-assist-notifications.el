@@ -62,6 +62,8 @@ ACTIVE maps each emitted thread to its complete current pending identity set."
                ;; A failed ACK is retried by a later poll, without another buzz.
                (emacsos-phone-notifications--consume (cdr alerts) owner active))))
         (error
+         (setq emacsos-notifications--source-unavailable t)
+         (force-mode-line-update t)
          (message "Assist phone alert unavailable; no unrecorded vibration requested.")
          (emacsos-phone-notifications--consume (cdr alerts) owner active))))))
 
