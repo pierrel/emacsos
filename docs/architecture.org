@@ -77,7 +77,7 @@ actions.
   redraw/cache/draft writes while settled read receipts remain revision-fenced.
   These additions use the merged PR #89 editable-draft runtime.
   The connection-budget change stays inside E7's existing transport and buffer
-  lifecycle: two SSE reservations (including handshakes) are independent of two
+  lifecycle: two SSE reservations (including handshakes) are independent of five
   ordinary HTTP slots. A third stream evicts the least recently viewed owner
   through normal observer cleanup, preserving E8's Run and the local draft.
   Native buffer/window visits update recency; hidden evicted observers resume

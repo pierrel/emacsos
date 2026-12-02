@@ -8,7 +8,7 @@ Enough open streams prevented Refresh, Send and other ordinary HTTP operations.
 The old option's docstring incorrectly described only handshakes as occupying
 the shared budget; established streams kept their slots too.
 
-The requested change is two streaming slots and two independent ordinary HTTP
+The requested change is two streaming slots and five independent ordinary HTTP
 slots. A third stream replaces the least recently viewed observer. The server
 keeps executing its Run; the hidden buffer and editable draft remain. Local
 chat's existing exclusive surface ownership remains in force. Catalog startup
@@ -21,6 +21,9 @@ The change stays inside [[file:../assist-web.el][the existing E7 client]] and it
 reserve their slot before URL startup can yield and release it exactly once.
 SSE handshakes reserve one of two buffer-owned slots before connecting. Normal
 completion, disconnect, buffer death and mode changes use existing cleanup.
+Cleanup defers native quit until the transport closes, then releases its slot.
+If closure fails, the slot and process handle remain owned; the Run and draft
+are retained.
 
 Native selected-buffer/window hooks record actual visits. Stream events do not
 change that order. A connected revisit retains its stream. Capacity eviction
@@ -41,7 +44,7 @@ major-mode change cannot release a pending handshake or reuse its old generation
 * Deterministic acceptance
 
 [[file:../tests/test-assist-web-observation.el][Observation tests]] use synthetic buffers and pipe processes to keep two SSE
-handshakes pending while two ordinary GETs run. A third ordinary request is
+handshakes pending while five ordinary GETs run. A sixth ordinary request is
 rejected; a third stream evicts the least recently viewed owner while retaining
 its draft, exact Run and accepted state. Revisiting the first owner before
 background activity on the second confirms that activity does not renew recency.
@@ -55,6 +58,10 @@ handshake still owns its socket. The latter also changes the oldest view's major
 mode during startup, counts live processes at each startup and requires a peak
 of two. Resetting the ordinary buffer locals reproduces an incorrect third
 connection; retaining the two transport fences prevents that state.
+A separate eviction regression requests native quit while detaching the old
+process sentinel. The old code freed its slot but left that process alive,
+allowing three live transports. The corrected cleanup retains a peak of two
+and preserves the evicted buffer's draft and exact server Run.
 
 The ordinary draft fixture now binds both transport pools. Its token-failure
 case remains; the superseded aggregate-budget rejection case is replaced by
@@ -73,7 +80,7 @@ require authoritative final history without resending. Record exact source
 identities, fixture logs and screenshots; VM evidence cannot establish physical
 modem or network behavior.
 
-The initial candidate passed this flow in both contexts with real guest-local
+The earlier two-HTTP candidate passed this flow in both contexts with real guest-local
 HTTPS/SSE and native keyboard input. Two observers remained connected during
 catalog Refresh and Send; a third observer evicted the least recently viewed
 thread without cancelling it. The hidden observer stayed disconnected, and a
@@ -82,3 +89,59 @@ intact. Runtime source hashes matched each selected context. The still-running
 evicted-return branch is covered by the deterministic authoritative-read test;
 the VM directly exercised the completed-return branch. The fixture used only
 synthetic data and did not implement modem or phone-alert services.
+
+
+* Source and installed-payload provenance
+
+The previously reviewed PR head =9645d45a35ca580bd0bc07fe1a9dc78a651f86f5=
+(tree =8dce82bd23f4f50714e468ef5b8d81696e62d5a4=) is an ancestor of installed
+composition =624dca34075874e56f6c22455b270e6109392be9=
+(tree =e6afdf6714ab1aab89eeb94f00cfd3ae48dc22bf=). The current five-HTTP and
+interrupted-eviction correction changes that runtime and requires new exact
+composition validation; prior installation is not evidence for those changes.
+
+The byte hashes below are independently reproducible from Git blobs. The
+composition values equal the recorded physical deployment's installed-file
+hashes; the deployment receipt records all 49 runtime files matched, ordinary
+catalog Refresh succeeded, and private configuration/SMS data were preserved.
+
+| File | PR 9645d45 SHA-256 | Installed 624dca SHA-256 |
+|------+-------------------+-------------------------|
+| assist-web.el | ed338094bb17789692244f61afdf4f970acf86c559a6203b99f4bbc365067f08 | 1e07567696bd3f4409a2ca06c2661a88fe85cae65f241a0a67b92936f9fb1f85 |
+| chat.el | 014da437d94e90e6fe11b185722173241ab04b27c9a2080162fff64f2cc43c93 | 014da437d94e90e6fe11b185722173241ab04b27c9a2080162fff64f2cc43c93 |
+
+Run this read-only checker in a clone retaining both commit objects:
+
+#+begin_src sh
+emacs -Q --batch -l tests/verify-assist-transport-provenance.el 9645d45 624dca
+git diff 9645d45 624dca -- assist-web.el chat.el
+git show 624dca:assist-web.el | sha256sum
+git show 624dca:chat.el | sha256sum
+#+end_src
+
+The checker resolves full commit identities, hashes exact file bytes, and
+compares 15 transport definitions plus the two permanent-local properties and
+two view-hook registrations. All 19 match between that PR head and the installed
+composition. It deliberately exposes =--request= as a separate overlap instead
+of asserting whole-file equality.
+
+The installed composition also preserves the existing private-entry feature,
+Git helper correction =2d4666f=, audio default =b5cb100=, catalog guard =01478ca=,
+and composer anchor =cef6f53=. Those feature inclusions account for other
+whole-file differences. The budget change's mechanical =--request= integration
+is recorded verbatim in [[file:phone-assist-connection-budget-request-integration.diff][the request integration delta]]: shared
+=access-record/access-owner= replaces the Git-only owner, all four status paths
+retain that owner, and private-entry 409 parsing/allowlisted error details remain
+alongside the unchanged budget reservation and completion logic. The source
+references in the delta identify extracted function bodies; it is review data.
+
+The retained physical delivery receipt has SHA-256
+=fa87a19f72cc5f60b2cc8f1adb7ed940de8bbb76fac981353713fec2ed239f47=;
+its installed-file map has SHA-256
+=d0d04eeb0914061057e933b73da7bcf90898753896b417c0e0022ad9424839f7=.
+These identify the private operator receipts without publishing their contents.
+
+For each new source/composition pair, run the same checker and compare its
+composition file hashes with the exact test-image and installed-file receipts.
+Run =tests/test-pinephone-openrc-deploy.sh= to stage actual payload bytes,
+check every manifest row, and verify both installer/updater manifest pins.

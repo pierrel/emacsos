@@ -628,7 +628,7 @@ The caller owns both the exact Run GET and subsequent canonical commit."
   :type 'integer
   :group 'emacsos-assist-web)
 
-(defcustom emacsos-assist-web-max-concurrent-requests 2
+(defcustom emacsos-assist-web-max-concurrent-requests 5
   "Maximum simultaneous ordinary HTTP operations, independent of SSE streams."
   :type 'integer
   :group 'emacsos-assist-web)
@@ -2214,42 +2214,44 @@ interruption and truncation leave a nonempty body intact."
       ((error quit) nil))))
 
 (defun emacsos-assist-web--stream-cleanup (&optional keep-pending no-render)
-  "Release this buffer's event stream.
+  "Close this buffer's event transport before releasing its stream slot.
 
 Retain retry identity when KEEP-PENDING is non-nil.  When NO-RENDER is non-nil,
 do not ask the phone shell to redraw a dying buffer."
-  (let ((process emacsos-assist-web--stream-process)
+  (let ((inhibit-quit t)
+        (process emacsos-assist-web--stream-process)
         (response emacsos-assist-web--stream-response))
     (cl-incf emacsos-assist-web--stream-generation)
-    (unless emacsos-assist-web--stream-starting-p
-      (setq emacsos-assist-web--stream-buffers
-            (delq (current-buffer) emacsos-assist-web--stream-buffers)))
-    (when (timerp emacsos-assist-web--stream-header-timer)
-      (cancel-timer emacsos-assist-web--stream-header-timer))
-    (setq emacsos-assist-web--stream-process nil
-          emacsos-assist-web--stream-response nil
-          emacsos-assist-web--stream-body-marker nil
-          emacsos-assist-web--stream-scan-marker nil
-          emacsos-assist-web--stream-unconsumed-bytes nil
-          emacsos-assist-web--stream-header-timer nil
-          emacsos-assist-web--stream-raw-bytes nil
-          emacsos-assist-web--stream-undecided-suffix nil
-          emacsos-assist-web--in-flight nil)
-    (emacsos-assist-web--sync-active-surface)
-    (when (process-live-p process)
-      (set-process-sentinel process nil)
-      (delete-process process))
-    ;; A terminal event is parsed inside RESPONSE.  Deferring its destruction
-    ;; keeps the URL filter's marker update valid, then reclaims it promptly.
-    (when (buffer-live-p response) (emacsos-assist-web--kill-buffer-later response))
-    (unless keep-pending
-      (setq emacsos-assist-web--pending-key nil
-            emacsos-assist-web--submitted-text nil
-            emacsos-assist-web--pending-accepted-p nil
-            emacsos-assist-web--run-id nil
-            emacsos-assist-web--stream-status nil))
-    (when (and (not no-render) (fboundp 'emacsos--render-page))
-      (emacsos--render-page))))
+    ;; Defer native C-g until the exact transport is closed and ownership settled.
+    ;; A failed close keeps both its slot and handle for ordinary cleanup later.
+    (emacsos-assist-web--close-internal-process process)
+    (unless (process-live-p process)
+      (unless emacsos-assist-web--stream-starting-p
+        (setq emacsos-assist-web--stream-buffers
+              (delq (current-buffer) emacsos-assist-web--stream-buffers)))
+      (when (timerp emacsos-assist-web--stream-header-timer)
+        (cancel-timer emacsos-assist-web--stream-header-timer))
+      (setq emacsos-assist-web--stream-process nil
+            emacsos-assist-web--stream-response nil
+            emacsos-assist-web--stream-body-marker nil
+            emacsos-assist-web--stream-scan-marker nil
+            emacsos-assist-web--stream-unconsumed-bytes nil
+            emacsos-assist-web--stream-header-timer nil
+            emacsos-assist-web--stream-raw-bytes nil
+            emacsos-assist-web--stream-undecided-suffix nil
+            emacsos-assist-web--in-flight nil)
+      (emacsos-assist-web--sync-active-surface)
+      ;; A terminal event is parsed inside RESPONSE.  Defer buffer destruction
+      ;; until the URL filter has finished updating its markers.
+      (when (buffer-live-p response) (emacsos-assist-web--kill-buffer-later response))
+      (unless keep-pending
+        (setq emacsos-assist-web--pending-key nil
+              emacsos-assist-web--submitted-text nil
+              emacsos-assist-web--pending-accepted-p nil
+              emacsos-assist-web--run-id nil
+              emacsos-assist-web--stream-status nil))
+      (when (and (not no-render) (fboundp 'emacsos--render-page))
+        (emacsos--render-page)))))
 
 (defun emacsos-assist-web--buffer-killed ()
   "Release local active-stream ownership when this thread buffer is killed.

@@ -718,7 +718,7 @@ running work. Without that metadata, canonical history can still update but a
 reopened view cannot attach to provisional text automatically.
 
 Two event streams, including pending handshakes, have their own budget separate
-from two ordinary HTTP operations. Opening a third stream closes the stream for
+from five ordinary HTTP operations. Opening a third stream closes the stream for
 the least recently viewed thread. Incoming tokens do not count as a visit.
 The hidden buffer, draft and server Run remain intact; that observer stays
 disconnected until the thread is revisited, then checks authoritative state

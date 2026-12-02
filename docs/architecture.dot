@@ -16,7 +16,7 @@ digraph EmacsOS {
   E4 [label="E4  Assist embedder\nAgentSpec + checkpointed Thread"];
   E5 [label="E5  Phone callback\nEmacsBackend / eval_elisp"];
   E6 [label="E6  Config history\napply + Git versions", fillcolor="#fff4d7"];
-  E7 [label="E7  Assist Web client\nlocal drafts + observed history\n2 SSE + 2 HTTP slots; viewed LRU\nPR93 visible observation (unmerged)"];
+  E7 [label="E7  Assist Web client\nlocal drafts + observed history\n2 SSE + 5 HTTP slots; viewed LRU\nPR93 visible observation (unmerged)"];
   E8 [label="E8  Assist Web service\ncanonical threads + Runs (external)", fillcolor="#f3f3f3"];
   E9 [label="E9  Model endpoint\nOpenAI-compatible HTTP", fillcolor="#f3f3f3"];
 

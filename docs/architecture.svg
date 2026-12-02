@@ -128,7 +128,7 @@
 <path fill="#f2f7fc" stroke="#34506a" d="M717.11,-373.14C717.11,-373.14 468.5,-373.14 468.5,-373.14 462.5,-373.14 456.5,-367.14 456.5,-361.14 456.5,-361.14 456.5,-301.98 456.5,-301.98 456.5,-295.98 462.5,-289.98 468.5,-289.98 468.5,-289.98 717.11,-289.98 717.11,-289.98 723.11,-289.98 729.11,-295.98 729.11,-301.98 729.11,-301.98 729.11,-361.14 729.11,-361.14 729.11,-367.14 723.11,-373.14 717.11,-373.14"/>
 <text xml:space="preserve" text-anchor="middle" x="592.81" y="-348.81" font-family="DejaVu Sans" font-size="15.00">E7 &#160;Assist Web client</text>
 <text xml:space="preserve" text-anchor="middle" x="592.81" y="-333.06" font-family="DejaVu Sans" font-size="15.00">local drafts + observed history</text>
-<text xml:space="preserve" text-anchor="middle" x="592.81" y="-317.31" font-family="DejaVu Sans" font-size="15.00">2 SSE + 2 HTTP slots; viewed LRU</text>
+<text xml:space="preserve" text-anchor="middle" x="592.81" y="-317.31" font-family="DejaVu Sans" font-size="15.00">2 SSE + 5 HTTP slots; viewed LRU</text>
 <text xml:space="preserve" text-anchor="middle" x="592.81" y="-301.56" font-family="DejaVu Sans" font-size="15.00">PR93 visible observation (unmerged)</text>
 </g>
 <!-- E8 -->

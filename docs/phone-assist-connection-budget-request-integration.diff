@@ -1,0 +1,118 @@
+--- PR108-9645d45--request
++++ installed-624dca--request
+@@ -10,6 +10,7 @@
+ GIT-TYPED-ERROR opts only this caller into a bounded (:kind :status :text)
+ error instead of the legacy string.  A Git probe's nondiagnostic failure
+ does not downgrade a separate chat-accepted Git observation.
++Private secret POST failures may also include an allowlisted :secret-code.
+ RAW-RESPONSE reads bounded asset bytes/validators instead of JSON.
+ JSON strings may be Unicode text or pre-encoded UTF-8 bytes; normalize text
+ before serialization and turn headers/body into bytes at this boundary."
+@@ -28,15 +29,20 @@
+         (git-thread-get
+          (and git-typed-error (equal method "GET") request-tid
+               (equal path (concat "threads/" request-tid "/git"))))
+-        (git-access-record
+-         (when (or canonical-thread-get git-thread-get)
++        (secret-access-request
++         (and request-tid
++              (member path (list (concat "threads/" request-tid "/secrets")
++                                 (concat "threads/" request-tid "/secrets/unlock")))))
++        (access-record
++         (when (or canonical-thread-get git-thread-get secret-access-request)
+            (emacsos-assist-web--thread-safety-record request-tid t)))
+         (request-order
+-         (when git-access-record
+-           (cl-incf (plist-get git-access-record :git-request-order))))
+-        (git-get-owner (when git-thread-get (cons git-access-record request-order)))
++         (when access-record
++           (cl-incf (plist-get access-record :git-request-order))))
++        (access-owner (when (or git-thread-get secret-access-request)
++                        (cons access-record request-order)))
+         (canonical-get-owner
+-         (when canonical-thread-get (cons git-access-record request-order)))
++         (when canonical-thread-get (cons access-record request-order)))
+         token token-error)
+     (when canonical-thread-get (setq emacsos-assist-web--asset-refresh-pending nil))
+     (condition-case error
+@@ -108,7 +114,7 @@
+                              (condition-case nil
+                                  (emacsos-assist-web--http-access-status
+                                   origin method path status (not git-typed-error)
+-                                  run-owner request-tid git-get-owner)
++                                  run-owner request-tid access-owner)
+                                ((error quit) nil)))
+                        (when (and (not git-failure-notified)
+                                   canonical-thread-get
+@@ -165,7 +171,7 @@
+                            url
+                            (lambda (transport-status)
+                              (let ((response-buffer (current-buffer))
+-                                   value problem
++                                   value problem secret-code
+                                          (status (and (boundp 'url-http-response-status)
+                                                       url-http-response-status)))
+                                (unless (and (eql observed-http-status status)
+@@ -175,9 +181,20 @@
+                                            (condition-case nil
+                                                (emacsos-assist-web--http-access-status
+                                                 origin method path status nil
+-                                                run-owner request-tid git-get-owner)
++                                                run-owner request-tid access-owner)
+                                              ((error quit) nil)))))
+                                ;; url-http marks complete 4xx/5xx responses as errors.
++                               (if (and git-typed-error secret-access-request
++                                        (equal method "POST") (eql status 409))
++                                   (progn
++                                     (condition-case nil
++                                         (setq secret-code
++                                               (alist-get 'code
++                                                (alist-get 'detail
++                                                 (emacsos-assist-web--response-json
++                                                  response-buffer t))))
++                                       ((error quit) nil))
++                                     (setq problem "Private secret request rejected"))
+                                (if (and (plist-get transport-status :error)
+                                         (not (and raw-response (eql status 304)))
+                                         (not (and allow-status
+@@ -194,7 +211,7 @@
+                                               response-buffer allow-status array-type object-type)))
+ 				   ((error quit)
+ 				    (setq problem
+-					  (error-message-string parse-error)))))
++					  (error-message-string parse-error))))))
+ 			       ;; Buffer hooks are optional presentation cleanup.  Even if
+ 			       ;; one signals, finish must fence a failed canonical read and
+ 			       ;; deliver its callback exactly once.
+@@ -212,11 +229,11 @@
+ 			       (finish value problem status
+                                        (if (plist-get transport-status :error)
+                                            'transport 'parse)
+-                                       (when (memq
++                                       (or secret-code (when (memq
+                                               (car-safe
+                                                (plist-get transport-status :error))
+                                               '(tls gnutls-error))
+-                                         'trust))))
++                                         'trust)))))
+                            nil t t)))
+                   (unless finished
+                   (when (buffer-live-p response)
+@@ -262,7 +279,7 @@
+                                   (emacsos-assist-web--http-access-status
+                                    origin method path observed-http-status
+                                    (not git-typed-error) run-owner
+-                                   request-tid git-get-owner)))
++                                   request-tid access-owner)))
+ 			  (set-process-filter active nil)
+ 			  (set-process-sentinel active nil)
+ 			  (when (process-live-p active) (delete-process active))
+@@ -278,7 +295,7 @@
+                                     (or git-failure-notified
+                                         (emacsos-assist-web--http-access-status
+                                          origin method path status nil run-owner
+-                                         request-tid git-get-owner)))
++                                         request-tid access-owner)))
+                             ;; A non-denial status is parsed later.  It is
+                             ;; not evidence that malformed JSON or transport
+                             ;; failure proves thread access denial.
