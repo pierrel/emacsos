@@ -11,7 +11,7 @@ snapshot=
 reference_tmp=
 doas_tmp=
 lock=/run/emacsos-openrc-install.lock
-manifest_hash=4c5482b11e113b56762833452a27c98f3ada3804f0f23fd5ee529fb698570685
+manifest_hash=e82442d98002867197fa51788d54084578072bf1a0869d02aae6010c9088c03b
 committed=0
 mutating=0
 lab_group_created=0
@@ -411,6 +411,8 @@ for executable in /usr/bin/dbus-run-session /usr/bin/pipewire \
     [ -x "$executable" ] || fail "required executable is absent: $executable"
 done
 /usr/bin/python3 -I -c 'import dbus, sqlite3, requests, yaml' || fail 'SMS Python dependencies are absent'
+timeout -s TERM -k 1 15 /usr/bin/python3 -I "$snapshot/openrc-power-monitor" provider-check ||
+    fail 'native sleep dependency is not ready'
 for directory in /usr /usr/local /usr/local/sbin /etc /etc/doas.d; do
     check_safe_root_directory "$directory"
 done
