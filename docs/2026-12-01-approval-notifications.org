@@ -1,0 +1,52 @@
+#+title: Notifications open exact approval reviews
+#+date: 2026-12-01
+
+* Problem and existing boundary
+
+Pending approvals were visible inside Assist threads, but the phone's generic
+Notifications view had no automatic attention entry or actionable destination.
+A user should notice a pending request even before opening its thread, then
+review that exact request. Reading an alert must never authorize an operation.
+
+The existing single Assist alert poll and private notification journal already
+provide unread attention and finite feedback. The native Assist client already
+fetches complete authoritative approvals and guards callbacks by authentication
+epoch, thread identity and shared approval generation. Reuse both paths. A broad
+host/engine or asynchronous-path refactor is not required for this client change.
+
+* Implemented path
+
+E8 supplies generic pending-approval alerts with thread/opaque navigation
+identity. E16 records that minimal target in the existing journal and keeps a
+receipt set for each thread. Each newly admitted receipt intersects prior IDs
+with the server's complete current pending set, bounding storage by active work
+rather than approval history. Ordinary notify cycles retain their existing
+receipt format and separate cache namespace.
+
+Notifications marks only its displayed snapshot read. Its =Review approval=
+action opens a thread buffer even before catalog discovery, then calls E7's
+existing fresh approval GET with the exact navigation identity. Selection occurs
+inside the existing guarded callback, never from journal text or cached preview.
+Only a matching proposal opens. Retained results show their actual state; missing
+identities report an obsolete target without selecting another approval. SMS
+continues through its existing phone-only review surface. Decision and transport
+semantics are unchanged.
+
+The generic view retains available source creation times separately from local
+receipt time. The alert includes no proposal body, recipient, host or decision
+token. The notification identity is navigation metadata, not authorization.
+
+* Validation and focused review
+
+Use synthetic records only. Follow the actual UI from unread attention to
+Notifications and =Review approval=. Verify exact selection among multiple
+proposals, an unopened thread, resolved and removed requests, stale/auth-denied
+callbacks, read state and duplicate delivery. No decision POST should occur
+merely from reading or opening. Independently check receipt pruning, cache
+names, generic journal bounds, and the existing two-tap decision boundary.
+
+Graphical acceptance must cover both the isolated candidate and its explicit
+current-deployed-source composition. A temporary local HTTPS fixture may serve
+synthetic responses produced by the real server adapter; distinguish that wire
+and UI proof from a fully integrated real-server guest test. VM coverage does
+not establish hardware wake, physical vibration or real provider delivery.
