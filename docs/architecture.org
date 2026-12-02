@@ -76,6 +76,12 @@ actions.
   canonical history replaces provisional text; unchanged history avoids
   redraw/cache/draft writes while settled read receipts remain revision-fenced.
   These additions use the merged PR #89 editable-draft runtime.
+  The connection-budget change stays inside E7's existing transport and buffer
+  lifecycle: two SSE reservations (including handshakes) are independent of five
+  ordinary HTTP slots. A third stream evicts the least recently viewed owner
+  through normal observer cleanup, preserving E8's Run and the local draft.
+  Native buffer/window visits update recency; hidden evicted observers resume
+  only after a visit and an authoritative read. No scheduler or service is added.
   E7 owns the shared catalog's startup claim and releases it on an interrupted
   launch; its existing bounded HTTP transport owns started-request completion
   and timeouts. Failed startup preserves the cached catalog and unrelated Run

@@ -628,8 +628,8 @@ The caller owns both the exact Run GET and subsequent canonical commit."
   :type 'integer
   :group 'emacsos-assist-web)
 
-(defcustom emacsos-assist-web-max-concurrent-requests 4
-  "Maximum simultaneous bounded requests and pre-header SSE handshakes."
+(defcustom emacsos-assist-web-max-concurrent-requests 5
+  "Maximum simultaneous ordinary HTTP operations, independent of SSE streams."
   :type 'integer
   :group 'emacsos-assist-web)
 
@@ -682,7 +682,17 @@ The value is nil, `current', `cached', `refresh-failed', or
 (defvar emacsos-assist-web--catalog-refreshing-p nil)
 (defvar emacsos-assist-web--catalog-generation 0)
 (defvar emacsos-assist-web--new-thread-pending-p nil)
-(defvar emacsos-assist-web--requests nil)
+(defvar emacsos-assist-web--requests nil
+  "Ordinary response buffers or exact reservations during URL startup.")
+(defconst emacsos-assist-web--max-concurrent-streams 2
+  "Maximum event streams, including handshakes awaiting response headers.")
+(defvar emacsos-assist-web--stream-buffers nil
+  "Thread buffers owning a streaming transport reservation.")
+(defvar emacsos-assist-web--view-serial 0)
+(defvar emacsos-assist-web--viewed-buffer nil)
+(defvar-local emacsos-assist-web--last-view 0)
+(defvar-local emacsos-assist-web--stream-evicted-p nil
+  "Non-nil when observation was evicted and awaits another user visit.")
 
 
 (defvar-local emacsos-assist-web--run-check-generation 0
@@ -716,6 +726,8 @@ A failed or interrupted request retains its key for an explicit unchanged retry.
 (defvar-local emacsos-assist-web--approval-armed-window nil)
 (defvar-local emacsos-assist-web--stream-process nil)
 (defvar-local emacsos-assist-web--stream-response nil)
+(defvar-local emacsos-assist-web--stream-starting-p nil
+  "Non-nil until URL startup returns ownership of its transport.")
 (defvar-local emacsos-assist-web--stream-body-marker nil)
 (defvar-local emacsos-assist-web--stream-scan-marker nil)
 (defvar-local emacsos-assist-web--stream-unconsumed-bytes nil)
@@ -733,6 +745,10 @@ A failed or interrupted request retains its key for an explicit unchanged retry.
   "Non-nil after canonical history commits but its presentation fails.")
 (defvar-local emacsos-assist-web--send-generation 0)
 (defvar-local emacsos-assist-web--stream-generation 0)
+;; A mode change invalidates the observer before resetting other local state.
+;; Keep these fences until an in-progress URL startup returns its transport.
+(put 'emacsos-assist-web--stream-starting-p 'permanent-local t)
+(put 'emacsos-assist-web--stream-generation 'permanent-local t)
 (defvar-local emacsos-assist-web--stream-header-timer nil)
 (defvar-local emacsos-assist-web--prompt-marker nil)
 (defvar-local emacsos-assist-web--input-marker nil)
@@ -1928,6 +1944,7 @@ before serialization and turn headers/body into bytes at this boundary."
                (git-failure-notified nil)
                (asset-displayed nil)
                (finished nil)
+               (reservation (make-symbol "assist-http-request"))
                response process timer)
           (cl-labels
               ((finish (value problem &optional status kind detail)
@@ -1955,7 +1972,8 @@ before serialization and turn headers/body into bytes at this boundary."
                      (setq finished t)
                      (when (timerp timer) (cancel-timer timer))
                      (setq emacsos-assist-web--requests
-			   (delq response emacsos-assist-web--requests))
+                           (delq reservation
+                                 (delq response emacsos-assist-web--requests)))
                      (let ((emacsos-assist-web--asset-render-accepted
                             (and asset-intent
                                  (lambda ()
@@ -1978,6 +1996,8 @@ before serialization and turn headers/body into bytes at this boundary."
                            (emacsos-assist-web--refresh-assets))))))))
             (condition-case error
 		(progn
+                  ;; URL startup can yield to callbacks before returning a buffer.
+                  (push reservation emacsos-assist-web--requests)
                   (setq url-request-data
                         (and payload
                              (encode-coding-string
@@ -2048,6 +2068,7 @@ before serialization and turn headers/body into bytes at this boundary."
                                               '(tls gnutls-error))
                                          'trust))))
                            nil t t)))
+                  (unless finished
                   (when (buffer-live-p response)
                     (with-current-buffer response
                       (setq-local url-max-redirections 0
@@ -2055,7 +2076,8 @@ before serialization and turn headers/body into bytes at this boundary."
                                   url-debug nil
                                   url-automatic-caching nil
                                   emacsos-assist-web--request-origin origin))
-                    (push response emacsos-assist-web--requests))
+                    (setq emacsos-assist-web--requests
+                          (cons response (delq reservation emacsos-assist-web--requests))))
                   (setq process (and (buffer-live-p response)
                                      (get-buffer-process response)))
                   (setq timer
@@ -2110,7 +2132,7 @@ before serialization and turn headers/body into bytes at this boundary."
                             ;; A non-denial status is parsed later.  It is
                             ;; not evidence that malformed JSON or transport
                             ;; failure proves thread access denial.
-                            t)))))))
+                            t))))))))
               ((error quit)
                (let ((inhibit-quit t))
                  (emacsos-assist-web--close-internal-process process)
@@ -2192,51 +2214,67 @@ interruption and truncation leave a nonempty body intact."
       ((error quit) nil))))
 
 (defun emacsos-assist-web--stream-cleanup (&optional keep-pending no-render)
-  "Release this buffer's event stream.
+  "Close this buffer's event transport before releasing its stream slot.
 
 Retain retry identity when KEEP-PENDING is non-nil.  When NO-RENDER is non-nil,
 do not ask the phone shell to redraw a dying buffer."
-  (let ((process emacsos-assist-web--stream-process)
+  (let ((inhibit-quit t)
+        (process emacsos-assist-web--stream-process)
         (response emacsos-assist-web--stream-response))
     (cl-incf emacsos-assist-web--stream-generation)
-    (setq emacsos-assist-web--requests (delq response emacsos-assist-web--requests))
-    (when (timerp emacsos-assist-web--stream-header-timer)
-      (cancel-timer emacsos-assist-web--stream-header-timer))
-    (setq emacsos-assist-web--stream-process nil
-          emacsos-assist-web--stream-response nil
-          emacsos-assist-web--stream-body-marker nil
-          emacsos-assist-web--stream-scan-marker nil
-          emacsos-assist-web--stream-unconsumed-bytes nil
-          emacsos-assist-web--stream-header-timer nil
-          emacsos-assist-web--stream-raw-bytes nil
-          emacsos-assist-web--stream-undecided-suffix nil
-          emacsos-assist-web--in-flight nil)
-    (emacsos-assist-web--sync-active-surface)
-    (when (process-live-p process)
-      (set-process-sentinel process nil)
-      (delete-process process))
-    ;; A terminal event is parsed inside RESPONSE.  Deferring its destruction
-    ;; keeps the URL filter's marker update valid, then reclaims it promptly.
-    (when (buffer-live-p response) (emacsos-assist-web--kill-buffer-later response))
-    (unless keep-pending
-      (setq emacsos-assist-web--pending-key nil
-            emacsos-assist-web--submitted-text nil
-            emacsos-assist-web--pending-accepted-p nil
-            emacsos-assist-web--run-id nil
-            emacsos-assist-web--stream-status nil))
-    (when (and (not no-render) (fboundp 'emacsos--render-page))
-      (emacsos--render-page))))
+    ;; Defer native C-g until the exact transport is closed and ownership settled.
+    ;; A failed close keeps both its slot and handle for ordinary cleanup later.
+    (emacsos-assist-web--close-internal-process process)
+    (unless (process-live-p process)
+      (unless emacsos-assist-web--stream-starting-p
+        (setq emacsos-assist-web--stream-buffers
+              (delq (current-buffer) emacsos-assist-web--stream-buffers)))
+      (when (timerp emacsos-assist-web--stream-header-timer)
+        (cancel-timer emacsos-assist-web--stream-header-timer))
+      (setq emacsos-assist-web--stream-process nil
+            emacsos-assist-web--stream-response nil
+            emacsos-assist-web--stream-body-marker nil
+            emacsos-assist-web--stream-scan-marker nil
+            emacsos-assist-web--stream-unconsumed-bytes nil
+            emacsos-assist-web--stream-header-timer nil
+            emacsos-assist-web--stream-raw-bytes nil
+            emacsos-assist-web--stream-undecided-suffix nil
+            emacsos-assist-web--in-flight nil)
+      (emacsos-assist-web--sync-active-surface)
+      ;; A terminal event is parsed inside RESPONSE.  Defer buffer destruction
+      ;; until the URL filter has finished updating its markers.
+      (when (buffer-live-p response) (emacsos-assist-web--kill-buffer-later response))
+      (unless keep-pending
+        (setq emacsos-assist-web--pending-key nil
+              emacsos-assist-web--submitted-text nil
+              emacsos-assist-web--pending-accepted-p nil
+              emacsos-assist-web--run-id nil
+              emacsos-assist-web--stream-status nil))
+      (when (and (not no-render) (fboundp 'emacsos--render-page))
+        (emacsos--render-page)))))
 
 (defun emacsos-assist-web--buffer-killed ()
-  "Release local active-stream ownership when this thread buffer is killed.
+  "Close this buffer's observer before native teardown discards its handles.
 
-The canonical server Run continues independently; a later snapshot or reopen
-observes its durable state."
+A known transport that cannot close prevents teardown.  A yielding startup may
+still change mode; its permanent ownership fences survive until it returns.
+The canonical server Run continues independently."
   (when (timerp emacsos-assist-web--draft-save-timer)
     (cancel-timer emacsos-assist-web--draft-save-timer))
   (unwind-protect
       (emacsos-assist-web--save-draft)
-    (emacsos-assist-web--stream-cleanup t t)))
+    (emacsos-assist-web--stream-cleanup t t))
+  (when (process-live-p emacsos-assist-web--stream-process)
+    (user-error "Assist observer transport is still open")))
+
+(defun emacsos-assist-web--buffer-kill-query ()
+  "Keep this buffer alive until its exact observer reservation is released."
+  (emacsos-assist-web--buffer-killed)
+  (not (memq (current-buffer) emacsos-assist-web--stream-buffers)))
+
+;; A returning startup can acquire a failed-close handle after a mode change.
+(put 'emacsos-assist-web--buffer-killed 'permanent-local-hook t)
+(put 'emacsos-assist-web--buffer-kill-query 'permanent-local-hook t)
 
 (defun emacsos-assist-web--stream-finish
     (buffer &optional run-still-active verified-outcome verified-start-epoch)
@@ -2674,90 +2712,169 @@ interrupted.  If local chat owns the active surface, retain the accepted Run
 for explicit Refresh without opening another stream."
   (let ((token (condition-case nil (emacsos-assist-web--read-token)
                  (error nil))))
-    (if (or (eq emacsos--assist-active-surface 'chat)
-            (not (emacsos-assist-web--safe-token-p token))
-            (>= (length emacsos-assist-web--requests)
-                emacsos-assist-web-max-concurrent-requests))
-        (emacsos-assist-web--stream-interrupted
-         buffer (cond ((eq emacsos--assist-active-surface 'chat)
-                       "Local chat response active; Refresh checks the accepted Run later")
-                      ((emacsos-assist-web--safe-token-p token)
-                       "Too many Assist Web requests are already running")
-                      (t "token missing or invalid")))
+    (cond
+     ((memq buffer emacsos-assist-web--stream-buffers)
       (with-current-buffer buffer
-        (emacsos-assist-web--sync-active-surface)
-        (condition-case error
-            (let* ((generation (cl-incf emacsos-assist-web--stream-generation))
-                   (thread-id (emacsos-assist-web--require-id emacsos-assist-web--thread-id))
-                   (run-id (emacsos-assist-web--require-id emacsos-assist-web--run-id))
-                   (url-request-method "GET")
-                   (url-request-extra-headers
-                    `(("Authorization" . ,(concat "Bearer " token))
-                      ("Accept" . "text/event-stream")))
-                   (response
-                    (let ((url-mime-encoding-string "identity")
-                          (url-debug nil)
-                          (url-automatic-caching nil)
-                          (url-http-attempt-keepalives nil)
-                          (gnutls-trustfiles
-                           (emacsos-assist-web--trustfiles)))
-                      (emacsos-assist-web--close-idle-origin-connections)
-                      (url-retrieve
-                       (emacsos-assist-web--endpoint
-                        (format "threads/%s/runs/%s/events" thread-id run-id))
-                       (lambda (_status)
-                         ;; url-http can activate this callback from inside its
-                         ;; final filter call.  Let our wrapper drain that same
-                         ;; chunk before deciding that no terminal event arrived.
-                         (emacsos-assist-web--finish-observation-response
-                          buffer generation (current-buffer)))
-                       nil t t)))
-                   (process (and (buffer-live-p response) (get-buffer-process response))))
-              (if (not process)
-                  (emacsos-assist-web--stream-interrupted buffer "observation unavailable")
-                (with-current-buffer response
-                  (setq-local url-max-redirections 0
-                              url-http-no-retry t
-                              url-debug nil
-                              url-automatic-caching nil))
-                (push response emacsos-assist-web--requests)
-                (setq emacsos-assist-web--stream-response response
-                      emacsos-assist-web--stream-process process
-                      emacsos-assist-web--stream-header-timer
-                      (run-at-time
-                       emacsos-assist-web-request-timeout nil
-                       (lambda ()
-                         (when (and (buffer-live-p buffer)
-                                    (with-current-buffer buffer
-                                      (and (= generation emacsos-assist-web--stream-generation)
-                                           (buffer-live-p emacsos-assist-web--stream-response)
-                                           (with-current-buffer emacsos-assist-web--stream-response
-                                             (not (and (boundp 'url-http-end-of-headers)
-                                                       url-http-end-of-headers))))))
-                           (emacsos-assist-web--stream-interrupted
-                            buffer "Assist observation timed out")))))
-                (let* ((url-filter (process-filter process))
-                       (event-filter
-                        (emacsos-assist-web--event-filter url-filter buffer generation)))
-                  (set-process-filter
-                   process
-                   (emacsos-assist-web--guarded-filter
-                    event-filter
-                    (lambda (active problem)
-                      (if (and (buffer-live-p buffer)
-                               (with-current-buffer buffer
-                                 (and (= generation emacsos-assist-web--stream-generation)
-                                      (eq active emacsos-assist-web--stream-process))))
-                          (emacsos-assist-web--stream-interrupted buffer problem)
-                        (when (process-live-p active) (delete-process active))))
-                    t)))
-                (set-process-sentinel
-                 process
-                 (emacsos-assist-web--stream-sentinel
-                  (process-sentinel process) buffer generation))))
-          (error
-           (emacsos-assist-web--stream-interrupted buffer
-                                                  (error-message-string error))))))))
+        (unless emacsos-assist-web--stream-response
+          (setq emacsos-assist-web--in-flight nil))))
+     ((with-current-buffer buffer emacsos-assist-web--stream-evicted-p)
+      (with-current-buffer buffer
+        (setq emacsos-assist-web--in-flight nil)
+        (emacsos-assist-web--sync-active-surface)))
+     ((or (eq emacsos--assist-active-surface 'chat)
+          (not (emacsos-assist-web--safe-token-p token)))
+      (emacsos-assist-web--stream-interrupted
+       buffer (cond ((eq emacsos--assist-active-surface 'chat)
+                     "Local chat response active; Refresh checks the accepted Run later")
+                    (t "token missing or invalid"))))
+     (t
+      (with-current-buffer buffer
+        ;; Defer native quit until the returned transport is installed or closed.
+        (let ((generation (cl-incf emacsos-assist-web--stream-generation))
+              (inhibit-quit t))
+          (condition-case error
+              (if (not (emacsos-assist-web--reserve-stream))
+                  ;; An evicted handshake is still returning its transport.
+                  ;; The existing visible-view timer can observe this Run later.
+                  (progn
+                    (setq emacsos-assist-web--in-flight nil)
+                    (emacsos-assist-web--sync-active-surface))
+                (progn
+                  (emacsos-assist-web--sync-active-surface)
+                  (let* ((thread-id (emacsos-assist-web--require-id emacsos-assist-web--thread-id))
+                         (run-id (emacsos-assist-web--require-id emacsos-assist-web--run-id))
+                         (url-request-method "GET")
+                         (url-request-extra-headers
+                          `(("Authorization" . ,(concat "Bearer " token))
+                            ("Accept" . "text/event-stream")))
+                         (response
+                          (let ((url-mime-encoding-string "identity")
+                                (url-debug nil)
+                                (url-automatic-caching nil)
+                                (url-http-attempt-keepalives nil)
+                                (gnutls-trustfiles
+                                 (emacsos-assist-web--trustfiles)))
+                            (setq emacsos-assist-web--stream-starting-p t)
+                            (unwind-protect
+                                (progn
+                                  (emacsos-assist-web--close-idle-origin-connections)
+                                  (url-retrieve
+                                   (emacsos-assist-web--endpoint
+                                    (format "threads/%s/runs/%s/events" thread-id run-id))
+                                   (lambda (_status)
+                                     ;; url-http can activate this callback from inside its
+                                     ;; final filter call.  Let our wrapper drain that same
+                                     ;; chunk before deciding that no terminal event arrived.
+                                     (emacsos-assist-web--finish-observation-response
+                                      buffer generation (current-buffer)))
+                                   nil t t))
+                              (when (buffer-live-p buffer)
+                                (with-current-buffer buffer
+                                  (setq emacsos-assist-web--stream-starting-p nil))))))
+                         (process (and (buffer-live-p response) (get-buffer-process response))))
+                    (cond
+                     ((or (not (buffer-live-p buffer))
+                          (/= generation (buffer-local-value 'emacsos-assist-web--stream-generation buffer)))
+                      ;; URL startup may yield while this reservation is evicted.
+                      ;; Close only its returned transport, not a replacement observer.
+                      (let ((inhibit-quit t))
+                        (emacsos-assist-web--close-internal-process process)
+                        (if (process-live-p process)
+                            ;; Retain the exact returned handle for later cleanup.
+                            (when (buffer-live-p buffer)
+                              (with-current-buffer buffer
+                                (setq emacsos-assist-web--stream-process process
+                                      emacsos-assist-web--stream-response response)))
+                          (emacsos-assist-web--kill-internal-response response)
+                          (setq emacsos-assist-web--stream-buffers
+                                (delq buffer emacsos-assist-web--stream-buffers))
+                          (emacsos-assist-web--sync-active-surface))))
+                     ((not process)
+                      (emacsos-assist-web--kill-internal-response response)
+                      (emacsos-assist-web--stream-interrupted buffer "observation unavailable"))
+                     (t
+                      (with-current-buffer response
+                        (setq-local url-max-redirections 0
+                                    url-http-no-retry t
+                                    url-debug nil
+                                    url-automatic-caching nil))
+                      (setq emacsos-assist-web--in-flight t
+                            emacsos-assist-web--stream-response response
+                            emacsos-assist-web--stream-process process
+                            emacsos-assist-web--stream-header-timer
+                            (run-at-time
+                             emacsos-assist-web-request-timeout nil
+                             (lambda ()
+                               (when (and (buffer-live-p buffer)
+                                          (with-current-buffer buffer
+                                            (and (= generation emacsos-assist-web--stream-generation)
+                                                 (buffer-live-p emacsos-assist-web--stream-response)
+                                                 (with-current-buffer emacsos-assist-web--stream-response
+                                                   (not (and (boundp 'url-http-end-of-headers)
+                                                             url-http-end-of-headers))))))
+                                 (emacsos-assist-web--stream-interrupted
+                                  buffer "Assist observation timed out")))))
+                      (let* ((url-filter (process-filter process))
+                             (event-filter
+                              (emacsos-assist-web--event-filter url-filter buffer generation)))
+                        (set-process-filter
+                         process
+                         (emacsos-assist-web--guarded-filter
+                          event-filter
+                          (lambda (active problem)
+                            (if (and (buffer-live-p buffer)
+                                     (with-current-buffer buffer
+                                       (and (= generation emacsos-assist-web--stream-generation)
+                                            (eq active emacsos-assist-web--stream-process))))
+                                (emacsos-assist-web--stream-interrupted buffer problem)
+                              (when (process-live-p active) (delete-process active))))
+                          t)))
+                      (set-process-sentinel
+                       process
+                       (emacsos-assist-web--stream-sentinel
+                        (process-sentinel process) buffer generation)))))))
+            ((error quit)
+             (if (and (buffer-live-p buffer)
+                      (= generation (buffer-local-value 'emacsos-assist-web--stream-generation buffer)))
+                 (emacsos-assist-web--stream-interrupted buffer (error-message-string error))
+               (unless (and (buffer-live-p buffer)
+                            (process-live-p (buffer-local-value 'emacsos-assist-web--stream-process buffer)))
+                 (setq emacsos-assist-web--stream-buffers
+                       (delq buffer emacsos-assist-web--stream-buffers)))
+               (emacsos-assist-web--sync-active-surface))))))))))
+
+(defun emacsos-assist-web--reserve-stream ()
+  "Reserve a stream for this view, evicting the least recently viewed owner.
+Return nil while an evicted startup still owns its transport.  The existing
+visible-view observation retries after it closes.  Buffer, draft and Run survive."
+  (unless (memq (current-buffer) emacsos-assist-web--stream-buffers)
+    (when (>= (length emacsos-assist-web--stream-buffers)
+              emacsos-assist-web--max-concurrent-streams)
+      (when-let ((oldest
+             (car (sort (seq-filter #'buffer-live-p emacsos-assist-web--stream-buffers)
+                        (lambda (a b)
+                          (< (buffer-local-value 'emacsos-assist-web--last-view a)
+                             (buffer-local-value 'emacsos-assist-web--last-view b)))))))
+        (with-current-buffer oldest
+          (setq emacsos-assist-web--stream-evicted-p t)
+          (emacsos-assist-web--stream-cleanup t t))))
+    (when (< (length emacsos-assist-web--stream-buffers)
+             emacsos-assist-web--max-concurrent-streams)
+      (push (current-buffer) emacsos-assist-web--stream-buffers)
+      t)))
+
+(defun emacsos-assist-web--note-view (&optional _frame)
+  "Record a selected thread visit, independent of background stream activity."
+  (let ((buffer (window-buffer (selected-window))))
+    (unless (eq buffer emacsos-assist-web--viewed-buffer)
+      (setq emacsos-assist-web--viewed-buffer buffer)
+      (with-current-buffer buffer
+        (when (derived-mode-p 'emacsos-assist-web-mode)
+          (setq emacsos-assist-web--last-view
+                (cl-incf emacsos-assist-web--view-serial))
+          (when emacsos-assist-web--stream-evicted-p
+            (setq emacsos-assist-web--stream-evicted-p nil)
+            (emacsos-assist-web--observe-thread buffer)))))))
 
 (defun emacsos-assist-web--thread-label (thread &optional suffix)
   "Display THREAD in the requested thread-buffer format with optional SUFFIX."
@@ -4555,9 +4672,10 @@ ordinary interactive `find-file' prompt and navigation."
   "Reflect live response observation without reserving other thread sends."
   (unless (eq emacsos--assist-active-surface 'chat)
     (setq emacsos--assist-active-surface
-          (and (seq-some (lambda (buffer)
+          (and (or emacsos-assist-web--stream-buffers
+                   (seq-some (lambda (buffer)
                            (buffer-local-value 'emacsos-assist-web--in-flight buffer))
-                         (buffer-list))
+                         (buffer-list)))
                'web))))
 
 (defun emacsos-assist-web-save-draft ()
@@ -4586,7 +4704,8 @@ ordinary interactive `find-file' prompt and navigation."
   (add-hook 'post-command-hook #'emacsos-assist-web-git--sync-keys nil t)
   (add-hook 'post-command-hook #'emacsos-assist-web--remember-input-undo nil t)
   (add-hook 'kill-buffer-hook #'emacsos-assist-web-git--teardown nil t)
-  (add-hook 'kill-buffer-hook #'emacsos-assist-web--buffer-killed nil t)
+  (add-hook 'kill-buffer-query-functions #'emacsos-assist-web--buffer-kill-query nil t)
+  (add-hook 'change-major-mode-hook #'emacsos-assist-web--buffer-killed nil t)
   (add-hook 'kill-buffer-hook #'emacsos-assist-web--asset-cleanup nil t))
 
 (define-key emacsos-assist-web-mode-map (kbd "C-x C-s") #'emacsos-assist-web-save-draft)
@@ -5529,6 +5648,8 @@ no HTTP draft, retry key or user-message placeholder."
                                    (error-message-string error))))))))))))))))
 
 (add-hook 'emacsos-assist-web-mode-hook #'emacsos-assist-web--start-thread-observation)
+(add-hook 'buffer-list-update-hook #'emacsos-assist-web--note-view)
+(add-hook 'window-selection-change-functions #'emacsos-assist-web--note-view)
 
 (provide 'assist-web)
 ;;; assist-web.el ends here
