@@ -3830,44 +3830,51 @@ REJECTED is non-nil when a response failed validation."
                     (error-message-string problem)))))))))
 
 (defun emacsos-assist-web-refresh-threads ()
-  "Refresh the one shared Assist catalog asynchronously."
+  "Refresh the shared Assist catalog, releasing its claim if startup fails."
   (interactive)
   (unless emacsos-assist-web--catalog-refreshing-p
     (let ((generation emacsos-assist-web--catalog-generation))
-      (setq emacsos-assist-web--catalog-refreshing-p t)
-      (emacsos-assist-web--render-thread-list)
-      (force-mode-line-update t)
-      (message "Refreshing threads…")
-      (emacsos-assist-web--request
-       "GET" "threads" nil
-       (lambda (value error)
-         (if (/= generation emacsos-assist-web--catalog-generation)
-             (progn
-               (setq emacsos-assist-web--catalog-refreshing-p nil)
-               (emacsos-assist-web--render-thread-list)
-               (force-mode-line-update t))
-           (if error
-               (emacsos-assist-web--catalog-refresh-failed error nil)
-             (condition-case problem
-                 (let* ((catalog (emacsos-assist-web--require-catalog value))
-                        (cached
-                         ;; VALUE retains vector array identity so empty arrays
-                         ;; are serialized as [] rather than JSON null.
-                         (emacsos-assist-web--try-write-cache
-                          emacsos-assist-web--catalog-file value)))
-                   (setq emacsos-assist-web--catalog catalog
-                         emacsos-assist-web--catalog-refreshing-p nil
-                         emacsos-assist-web--catalog-state
-                         (if cached 'current 'cache-write-failed))
-                   (emacsos-assist-web--render-thread-list)
-                   (force-mode-line-update t)
-                   (message (if cached "Threads updated"
-                              "Threads updated; local cache write failed"))
-                   (emacsos-assist-web--open-pending-new-thread))
-               (error
-                (emacsos-assist-web--catalog-refresh-failed
-                 (error-message-string problem) t))))))
-       nil nil 'array 'hash-table))))
+      (condition-case startup-problem
+          (progn
+            (setq emacsos-assist-web--catalog-refreshing-p t)
+            (emacsos-assist-web--render-thread-list)
+            (force-mode-line-update t)
+            (message "Refreshing threads…")
+            (emacsos-assist-web--request
+             "GET" "threads" nil
+             (lambda (value error)
+               (if (/= generation emacsos-assist-web--catalog-generation)
+                   (progn
+                     (setq emacsos-assist-web--catalog-refreshing-p nil)
+                     (emacsos-assist-web--render-thread-list)
+                     (force-mode-line-update t))
+                 (if error
+                     (emacsos-assist-web--catalog-refresh-failed error nil)
+                   (condition-case problem
+                       (let* ((catalog (emacsos-assist-web--require-catalog value))
+                              (cached
+                               ;; VALUE retains vector array identity so empty arrays
+                               ;; are serialized as [] rather than JSON null.
+                               (emacsos-assist-web--try-write-cache
+                                emacsos-assist-web--catalog-file value)))
+                         (setq emacsos-assist-web--catalog catalog
+                               emacsos-assist-web--catalog-refreshing-p nil
+                               emacsos-assist-web--catalog-state
+                               (if cached 'current 'cache-write-failed))
+                         (emacsos-assist-web--render-thread-list)
+                         (force-mode-line-update t)
+                         (message (if cached "Threads updated"
+                                    "Threads updated; local cache write failed"))
+                         (emacsos-assist-web--open-pending-new-thread))
+                     (error
+                      (emacsos-assist-web--catalog-refresh-failed
+                       (error-message-string problem) t))))))
+             nil nil 'array 'hash-table))
+        ((error quit)
+         ;; Startup can stop before the transport owns a request or timer.
+         (let ((inhibit-quit t))
+           (emacsos-assist-web--catalog-refresh-failed
+            (error-message-string startup-problem) nil)))))))
 
 (defun emacsos-assist-web--read-catalog-cache ()
   "Return the validated local catalog cache, or nil when absent or invalid."
@@ -4301,6 +4308,7 @@ The Send callback owns separation of the accepted prefix from unsent input."
          (inhibit-read-only t))
     (when prompt-start
       (delete-region prompt-start (point-max))
+      (goto-char prompt-start)
       (let ((transcript-start (point))
             (start (point)) body-start)
         (when text

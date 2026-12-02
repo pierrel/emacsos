@@ -24,6 +24,14 @@ actions.
   and [[file:../network.el][network.el]] supply deterministic device commands;
   the user can invoke them directly, and the agent can invoke them through
   Emacs evaluation.
+  The PinePhone bootstrap also adapts native Calendar's month geometry and
+  date movement to one month, with native month/Today controls. Native segment
+  geometry is retained. One explicit window adapter preserves native fitting,
+  marking and cleanup-hook ordering while rendering one month; movement hooks
+  see the final selected date. The four remaining Emacs 30.1 replacement
+  contracts are documented in the README's native adapter boundary. This phone-only
+  setup is not loaded by the ordinary desktop shell. It also sets only native
+  buffer completion to recent-use ordering and case-insensitive name matching.
 - *E2 Local chat client.* [[file:../chat.el][chat.el]] sends =POST /chat= and
   renders bounded NDJSON token/status events without blocking the UI.
   [[file:../emacsos-assist.el][emacsos-assist.el]] also supports file-backed
@@ -68,6 +76,10 @@ actions.
   canonical history replaces provisional text; unchanged history avoids
   redraw/cache/draft writes while settled read receipts remain revision-fenced.
   These additions use the merged PR #89 editable-draft runtime.
+  E7 owns the shared catalog's startup claim and releases it on an interrupted
+  launch; its existing bounded HTTP transport owns started-request completion
+  and timeouts. Failed startup preserves the cached catalog and unrelated Run
+  observers. Component boundaries and request paths are unchanged.
   [[file:../assist-web-git.el][assist-web-git.el]] retains the separate
   local Git/SSH checkout flow. E7 does not pass through E3 or create E4's
   local =assist.Thread=.
@@ -76,6 +88,8 @@ actions.
   snapshots and provisional SSE text over its authenticated HTTPS phone API;
   =active_run= provides discovery, not permission to submit or approve work.
   E7's editable draft and cached projection are not durable server Run truth.
+  Provisional output is inserted at the protected prompt boundary, independent
+  of the reader's cursor in history, so history cannot become editable input.
   The [[file:phone-send-draft-review.org][editable draft review]] describes the merged
   editable input and pending HTTP identity; E8 retains execution authority.
 - *E9 Model endpoint.* The local server's embedded Assist Thread selects an
@@ -138,6 +152,14 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
 
 ** Calls and attention
 
+The native cellular audio path is distinct from E15's assistant bridge. The
+existing call UI selects a native callaudiod/UCM profile; A64 microphone audio
+reaches the modem through the codec's AIF2 hardware route. The authenticated
+[[file:../deploy/pinephone/openrc-wireplumber.conf][WirePlumber capture default]] changes only the fallback volume for input
+routes without saved volume. Existing WirePlumber route state remains the owner
+of subsequent user adjustments. No Emacs audio processing or per-call gain
+writer is added. See the [[file:2026-11-28-native-microphone-default.org][microphone default evidence and validation]].
+
 - *E15 Call bridge.* [[file:../server/emacsos_server/call_bridge.py][call_bridge.py]]
   watches ModemManager incoming calls, controls its dedicated AT/PCM path and
   connects to Assist by authenticated WSS =/call=. It is separate from local
@@ -149,3 +171,33 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
   [[file:../phone-notifications.el][phone-notifications.el]] records the local
   reason and requests bounded feedback. This is distinct from E13's local
   incoming-SMS alert claim and from E8's durable alert receipt.
+  [[file:../phone-notifications.el][phone-notifications.el]] projects logical
+  alert reasons/timestamps from the existing private journal. Its generic unread
+  modeline action opens the same view as =C-c e n= and marks only that displayed
+  snapshot read in existing rows. Retained identities do not write another row.
+  Feedback diagnostics and successful outgoing SMS are not separate alerts;
+  failed/unknown terminal SMS events add fixed reason-only alerts through the
+  existing lifecycle observer boundary. Journal failures are cached outside
+  redisplay; transport/approval state remains in E10/E13.
+  The phone bootstrap restores E1's dynamic line after native Calendar updates;
+  desktop Calendar and intentionally hidden modelines are not overridden.
+
+* Virtual development target
+
+V1 is the optional [[file:../deploy/virtual-phone/README.md][virtual phone target]].
+Its [[file:../deploy/virtual-phone/build][build]] provisions an Alpine/OpenRC guest
+from the candidate checkout and pinned keyboard archive. The
+[[file:../deploy/virtual-phone/start][launcher]] runs QEMU/KVM in an isolated
+container with a disposable disk overlay, private QMP/VNC sockets and
+container-local SSH. The [[file:../deploy/virtual-phone/session][guest session]]
+supplies only the virtual environment and executes the same physical
+[[file:../deploy/pinephone/openrc-session][runtime session]], sharing startup, window/server readiness probes and
+supervision. Both physical installers and the VM consume the digest-verified
+[[file:../deploy/pinephone/openrc-runtime][runtime dependencies and payload definition]]. Native BusyBox init supervises that session at the shared script path
+so the unchanged application restart command can restart its own process tree. E1 and E7 are real application code inside this guest.
+
+V1 does not connect to E3, E8 or E9: test endpoints point to guest loopback and
+QEMU/container networking blocks external access. No phone HOME or personal
+credentials enter the image. Physical audio, power, modem and device helpers
+are omitted, with unavailable UI states explicitly retained. This is a development
+instance boundary, not a replacement for physical device validation.
