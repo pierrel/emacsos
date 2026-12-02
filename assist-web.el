@@ -4301,6 +4301,7 @@ The Send callback owns separation of the accepted prefix from unsent input."
          (inhibit-read-only t))
     (when prompt-start
       (delete-region prompt-start (point-max))
+      (goto-char prompt-start)
       (let ((transcript-start (point))
             (start (point)) body-start)
         (when text
