@@ -728,7 +728,7 @@
 
 (ert-deftest test-observation-eviction-during-handshake-start-cannot-leak-transport ()
   "A retired URL startup closes before releasing ownership, even with C-g."
-  (dolist (pending-quit '(nil t))
+  (dolist (pending-quit '(nil after-detach before-return))
     (test-observation--with-thread
      (let ((quit-flag nil) response process interrupted
            (native-set-sentinel (symbol-function 'set-process-sentinel)))
@@ -738,7 +738,7 @@
                      ((symbol-function 'set-process-sentinel)
                       (lambda (active sentinel)
                         (prog1 (funcall native-set-sentinel active sentinel)
-                          (when (and pending-quit (eq active process) (null sentinel) (not interrupted))
+                          (when (and (eq pending-quit 'after-detach) (eq active process) (null sentinel) (not interrupted))
                             (setq interrupted t quit-flag t)))))
                      ((symbol-function 'url-retrieve)
                       (lambda (&rest _)
@@ -747,14 +747,16 @@
                         (emacsos-assist-web--stream-cleanup t t)
                         (setq response (generate-new-buffer " *retired-startup*"))
                         (setq process (make-pipe-process :name "retired-startup" :buffer response :noquery t))
-                        response)))
+                        (prog1 response
+                          (when (eq pending-quit 'before-return)
+                            (setq interrupted t quit-flag t))))))
              (setq emacsos-assist-web--in-flight t
                    emacsos-assist-web--run-id "active-run"
                    emacsos-assist-web--pending-accepted-p t)
              (condition-case nil
                  (progn (emacsos-assist-web--observe-run (current-buffer)) (setq quit-flag nil))
                (quit (setq quit-flag nil)))
-             (should (eq (and interrupted t) pending-quit))
+             (should (eq (and interrupted t) (and pending-quit t)))
              (should-not emacsos-assist-web--stream-response)
              (should-not (process-live-p process))
              (should-not (buffer-live-p response))

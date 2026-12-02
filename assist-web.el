@@ -2729,7 +2729,9 @@ for explicit Refresh without opening another stream."
                     (t "token missing or invalid"))))
      (t
       (with-current-buffer buffer
-        (let ((generation (cl-incf emacsos-assist-web--stream-generation)))
+        ;; Defer native quit until the returned transport is installed or closed.
+        (let ((generation (cl-incf emacsos-assist-web--stream-generation))
+              (inhibit-quit t))
           (condition-case error
               (if (not (emacsos-assist-web--reserve-stream))
                   ;; An evicted handshake is still returning its transport.

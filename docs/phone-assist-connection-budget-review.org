@@ -207,3 +207,15 @@ requires that function and both permanent-hook properties to match the selected
 composition (22 forms). The earlier 19-form baseline proof does not establish
 that this later correction is installed. Its new payload hashes, paired VM
 acceptance and eventual physical receipt must each identify the new exact source.
+
+** Returned-startup quit boundary
+
+Native quit is deferred across the complete observer startup through exact
+transport installation or stale transport closure. Protecting only closure was
+insufficient: a pending C-g as URL startup returned could clear the startup flag
+before its returned process was stored, then release its reservation through the
+stale error handler. The existing returning-startup regression now repeats native
+quit both after sentinel detachment and immediately before returning the actual
+pipe transport. Both paths must close that transport and response before releasing
+the slot, preserving the draft and accepted Run. Existing request/header deadlines
+and the native URL path are unchanged; no ownership manager or retry path is added.
