@@ -6,6 +6,30 @@
                              (file-name-directory load-file-name)))
 (require 'os)
 
+(ert-deftest emacsos-openrc-battery-title-uses-capacity-and-clears-stale-value ()
+  "Native battery updates read kernel capacity, including zero and read failure."
+  (require 'battery)
+  (let ((battery-status-function #'emacsos-pinephone-battery-status)
+        (battery-mode-line-format "%p%%")
+        (battery-mode-line-string "")
+        (battery-update-functions nil)
+        (capacity "73\n"))
+    (cl-letf (((symbol-function 'insert-file-contents)
+               (lambda (file &rest _)
+                 (should (equal file "/sys/class/power_supply/axp20x-battery/capacity"))
+                 (if capacity (insert capacity) (signal 'file-error '("Unavailable"))))))
+      (battery-update)
+      (should (equal battery-mode-line-string "73%"))
+      (setq capacity "0\n")
+      (battery-update)
+      (should (equal battery-mode-line-string "0%"))
+      (setq capacity "100\n")
+      (battery-update)
+      (should (equal battery-mode-line-string "100%"))
+      (setq capacity nil)
+      (battery-update)
+      (should (equal battery-mode-line-string "N/A%")))))
+
 (defmacro emacsos-test-with-notification-calendar (&rest body)
   "Run BODY in native Calendar with only a synthetic notification journal."
   `(progn

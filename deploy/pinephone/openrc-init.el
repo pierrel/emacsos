@@ -213,6 +213,32 @@ every agent-config load."
   (symbol-function 'emacsos-pinephone-enforce-frame-layout)
   "Platform function run after each persistent agent-config load attempt.")
 
+(defun emacsos-pinephone-battery-status ()
+  "Return the PinePhone kernel's capacity for native battery display."
+  ;; AXP20X exposes capacity, not the full/now pair used by battery-linux-sysfs.
+  (list (cons ?p (condition-case nil
+                     (with-temp-buffer
+                       (insert-file-contents
+                        "/sys/class/power_supply/axp20x-battery/capacity")
+                       (string-trim (buffer-string)))
+                   (file-error "N/A")))))
+
+(defun emacsos-pinephone-status-title ()
+  "Show local time and battery beside EmacsOS in its Sway tab."
+  (require 'time)
+  (require 'battery)
+  (setq display-time-format "%H:%M"
+        display-time-default-load-average nil
+        display-time-mail-function #'ignore
+        battery-status-function #'emacsos-pinephone-battery-status
+        battery-mode-line-format "%p%%"
+        frame-title-format '("EmacsOS " display-time-string battery-mode-line-string))
+  (display-time-mode 1)
+  (display-battery-mode 1)
+  ;; EmacsOS sets an explicit frame name during window setup.  Clear it after
+  ;; that setup so native time/battery updates can refresh the Sway title.
+  (set-frame-parameter nil 'name nil))
+
 (defun emacsos-pinephone-load-agent-config (file)
   "Attempt to load agent config FILE, then restore the PinePhone layout."
   (let ((finalizer emacsos-agent-config-applied-function))
@@ -1434,6 +1460,7 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
   (require 'phone-assist-notifications)
   (emacsos-phone-notifications-start)
   (require 'os)
+  (add-hook 'window-setup-hook #'emacsos-pinephone-status-title 90)
   (add-hook 'emacsos-call-sms-added-functions #'emacsos-pinephone-sms-added)
   (emacsos-pinephone-register-sms-completion)
   (emacsos-pinephone-sms-alert-sync)
