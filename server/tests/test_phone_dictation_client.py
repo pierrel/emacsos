@@ -28,6 +28,16 @@ def test_controls_cannot_become_keyboard_commands():
         dictation.Transcript().update("hello\nsubmit", True)
 
 
+@pytest.mark.parametrize("final", ["Hello, world again.", "hello world again."])
+def test_committed_punctuation_and_case_revisions_report_failure(final):
+    text = dictation.Transcript()
+    assert text.update("Hello world", False) == ""
+    assert text.update("Hello world again", False) == "Hello world "
+    with pytest.raises(RuntimeError, match="revised"):
+        text.update(final, True)
+    assert text.inserted == ["Hello", "world"]
+
+
 def test_release_drains_already_recorded_pcm_before_final_decode(monkeypatch):
     control_read, control_write = os.pipe()
     audio_read, audio_write = os.pipe()

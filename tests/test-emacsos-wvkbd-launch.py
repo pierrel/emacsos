@@ -78,14 +78,14 @@ os.read(3, 1)
         return json.loads(result.stdout)
 
     def test_absent_or_invalid_marker_runs_exact_baseline_without_learning_fd(self):
-        expected = [str(self.keyboard), "--mod-swipe", "-H", "300", "-L", "300"]
+        expected = [str(self.keyboard), "--mod-swipe", "-H", "300", "-L", "300", "--dictation-helper", "/usr/local/share/emacsos-openrc/phone-dictation.py"]
         self.assertEqual(self._run(), {"argv": expected, "fd3": {"open": False}})
         self.marker.write_text("not-an-epoch")
         self.marker.chmod(0o600)
         self.assertEqual(self._run(), {"argv": expected, "fd3": {"open": False}})
 
     def test_unsafe_marker_and_unready_collector_fall_back_without_hanging(self):
-        expected = [str(self.keyboard), "--mod-swipe", "-H", "300", "-L", "300"]
+        expected = [str(self.keyboard), "--mod-swipe", "-H", "300", "-L", "300", "--dictation-helper", "/usr/local/share/emacsos-openrc/phone-dictation.py"]
         target = self.root / "target"
         target.write_text("0123456789abcdef0123456789abcdef")
         self.marker.symlink_to(target)
@@ -117,6 +117,8 @@ time.sleep(60)
             "300",
             "-L",
             "300",
+            "--dictation-helper",
+            "/usr/local/share/emacsos-openrc/phone-dictation.py",
             "--glide-learning-fd",
             "3",
         ]
@@ -155,6 +157,7 @@ print(json.dumps({"argv": sys.argv, "snapshot": os.read(3, 5964).decode()}))
             {
                 "argv": [
                     str(self.keyboard), "--mod-swipe", "-H", "300", "-L", "300",
+                    "--dictation-helper", "/usr/local/share/emacsos-openrc/phone-dictation.py",
                     "--glide-learning-fd", "3",
                 ],
                 "snapshot": "feedback-v1\n",

@@ -62,9 +62,7 @@ class Transcript:
         words = text.split()
         if any(ord(character) < 32 or ord(character) == 127 for character in text):
             raise ValueError("Speech returned control characters")
-        if [word_key(w) for w in words[:len(self.inserted)]] != [
-            word_key(w) for w in self.inserted
-        ]:
+        if words[:len(self.inserted)] != self.inserted:
             raise RuntimeError("Speech revised already inserted text")
         accepted = len(words) if final else 0
         if not final:

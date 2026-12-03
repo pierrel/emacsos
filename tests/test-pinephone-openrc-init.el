@@ -548,7 +548,7 @@
     (should (equal directory "/"))
     (should (equal command
                    '("/usr/bin/pgrep" "-u" "emacsos-lab" "-f"
-                     "^/usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300( --glide-learning-fd 3)?$")))))
+                     "^/usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300( --dictation-helper /usr/local/share/emacsos-openrc/phone-dictation[.]py)?( --glide-learning-fd 3)?$")))))
 
 (ert-deftest emacsos-openrc-keyboard-validates-pid-locally ()
   (let (directory)
@@ -566,6 +566,22 @@
                                    "-L\0" "300\0")))))
         (should (emacsos-pinephone-valid-wvkbd-pid-p "43"))))
     (should (equal directory "/"))))
+
+(ert-deftest emacsos-openrc-keyboard-validates-dictation-argv-exactly ()
+  (let ((base (concat "/usr/local/bin/wvkbd-emacsos\0"
+                      "--mod-swipe\0-H\0" "300\0-L\0" "300\0"))
+        (dictation (concat "--dictation-helper\0"
+                           "/usr/local/share/emacsos-openrc/phone-dictation.py\0")))
+    (dolist (suffix (list dictation (concat dictation "--glide-learning-fd\0" "3\0")
+                         "--dictation-helper\0/tmp/other.py\0"))
+      (cl-letf (((symbol-function 'process-attributes)
+                 (lambda (_) '((comm . "wvkbd-emacsos") (user . "emacsos-lab"))))
+                ((symbol-function 'file-symlink-p)
+                 (lambda (_) "/usr/local/bin/wvkbd-emacsos"))
+                ((symbol-function 'insert-file-contents-literally)
+                 (lambda (_) (insert base suffix))))
+        (should (eq (not (null (emacsos-pinephone-valid-wvkbd-pid-p "43")))
+                    (not (string-match-p "other.py" suffix))))))))
 
 (ert-deftest emacsos-openrc-keyboard-rejects-stock-process ()
   (cl-letf (((symbol-function 'process-attributes)

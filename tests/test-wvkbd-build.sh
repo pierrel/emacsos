@@ -293,6 +293,18 @@ EOF
         su -s /bin/sh emacsos-lab -c "/usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300 --glide-learning-fd 3 >/dev/null 2>&1 & echo \$!" >/tmp/learning-keyboard-pid
         cat /tmp/learning-keyboard-pid >/tmp/openrc.emacsos-ui/cgroup.procs
         /usr/local/sbin/emacsos-wvkbd-transaction verify-current
+        for dictation_learning in none learning; do
+            suffix=
+            [ "$dictation_learning" != learning ] || suffix="--glide-learning-fd 3"
+            su -s /bin/sh emacsos-lab -c "/usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300 --dictation-helper /usr/local/share/emacsos-openrc/phone-dictation.py $suffix >/dev/null 2>&1 & echo \$!" >/tmp/dictation-keyboard-pid
+            cat /tmp/dictation-keyboard-pid >/tmp/openrc.emacsos-ui/cgroup.procs
+            /usr/local/sbin/emacsos-wvkbd-transaction verify-current
+            kill "$(cat /tmp/dictation-keyboard-pid)"
+        done
+        su -s /bin/sh emacsos-lab -c "/usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300 --dictation-helper /tmp/other.py >/dev/null 2>&1 & echo \$!" >/tmp/dictation-keyboard-pid
+        cat /tmp/dictation-keyboard-pid >/tmp/openrc.emacsos-ui/cgroup.procs
+        if /usr/local/sbin/emacsos-wvkbd-transaction verify-current 2>/dev/null; then exit 1; fi
+        kill "$(cat /tmp/dictation-keyboard-pid)"
         su -s /bin/sh emacsos-lab -c "/usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300 --glide-learning-fd 4 >/dev/null 2>&1 & echo \$!" >/tmp/invalid-keyboard-pid
         cat /tmp/invalid-keyboard-pid >/tmp/openrc.emacsos-ui/cgroup.procs
         if /usr/local/sbin/emacsos-wvkbd-transaction verify-current 2>/dev/null; then exit 1; fi
