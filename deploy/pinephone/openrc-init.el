@@ -165,6 +165,59 @@
        'fixed-pitch
      'variable-pitch)))
 
+(defun emacsos-pinephone-dired-columns (beg end)
+  "Display native Dired rows between BEG and END with filename first.
+Keep the underlying listing and filename properties intact for Dired commands."
+  (when dired-subdir-alist
+    (remove-overlays beg end 'emacsos-pinephone-dired-columns t)
+    (save-excursion
+      (goto-char beg)
+      (while (< (point) end)
+        (when-let* ((file (dired-get-filename nil t))
+                    (attributes (file-attributes file 'string)))
+          (dired-move-to-filename)
+          (let* ((start (point))
+                 (name-end (progn (dired-move-to-end-of-filename) (point)))
+                 (name-width (string-width (buffer-substring start name-end)))
+                 (prefix (make-overlay (+ (line-beginning-position) 2) start))
+                 (suffix (make-overlay (1- name-end) name-end)))
+            (overlay-put prefix 'emacsos-pinephone-dired-columns t)
+            (overlay-put prefix 'display "")
+            (overlay-put prefix 'evaporate t)
+            (overlay-put suffix 'emacsos-pinephone-dired-columns t)
+            (overlay-put suffix 'evaporate t)
+            (when (< name-end (line-end-position))
+              (let ((target (make-overlay name-end (line-end-position))))
+                (overlay-put target 'emacsos-pinephone-dired-columns t)
+                (overlay-put target 'display "")
+                (overlay-put target 'evaporate t)))
+            (overlay-put suffix 'after-string
+                         (format "%s %-13s %5s"
+                                 (make-string (max 0 (- 9 name-width)) ?\s)
+                                 (format-time-string "%Y-%m-%d"
+                                                     (file-attribute-modification-time attributes))
+                                 (file-size-human-readable
+                                  (file-attribute-size attributes))))))
+        (forward-line 1)))))
+
+(defun emacsos-pinephone-dired-setup ()
+  "Use compact filename-first columns in phone Dired buffers."
+  (setq-local dired-filename-display-length 9
+              truncate-lines t
+              header-line-format
+              (propertize "  File name Last modified  Size" 'face 'fixed-pitch))
+  (emacsos-pinephone-dired-columns (point-min) (point-max)))
+
+(defun emacsos-pinephone-dired-refresh ()
+  "Refresh phone columns after Dired has established directory identities."
+  (emacsos-pinephone-dired-columns (point-min) (point-max)))
+
+(with-eval-after-load 'dired
+  (advice-add 'dired-insert-set-properties :after
+              #'emacsos-pinephone-dired-columns)
+  (add-hook 'dired-after-readin-hook #'emacsos-pinephone-dired-refresh)
+  (add-hook 'dired-mode-hook #'emacsos-pinephone-dired-setup))
+
 (defun emacsos-pinephone-display-typography (frame)
   "Apply phone typography to every displayed buffer on FRAME.
 The global window-change hook receives a frame, including when a non-selected
