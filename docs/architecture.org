@@ -86,7 +86,7 @@ actions.
   credentials and an unlock phrase, then send them through E8's authenticated
   HTTPS phone API without adding them to the editable draft or transcript. A
   public agent request in the authenticated thread snapshot gives E7 an Add
-  requested login button that opens those same private prompts. The existing
+  requested login button that opens the same private login form. The existing
   Status page also offers manual Add login and Unlock logins actions, or the
   public requested-login destination, through those same private commands.
   Private entry and unlock retain the thread's authorization epoch and cancel

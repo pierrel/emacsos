@@ -122,8 +122,145 @@ Only acknowledged success and recognized refusal categories are conclusive."
              nil nil nil nil t)))
       (when passphrase (clear-string passphrase)))))
 
+(defvar-local emacsos-assist-web--secret-form-context nil
+  "Origin, thread, authorization epoch and public request for this form.")
+(defvar-local emacsos-assist-web--secret-form-fields nil
+  "Ephemeral native widgets for this private form.")
+(defvar-local emacsos-assist-web--secret-form-saving nil)
+
+(defun emacsos-assist-web--secret-form-cleanup ()
+  "Erase widget characters and properties without retaining undo or kill data."
+  (let ((inhibit-read-only t) (inhibit-modification-hooks t))
+    (erase-buffer)
+    (dolist (field emacsos-assist-web--secret-form-fields)
+      (widget-put (cdr field) :value ""))
+    (setq emacsos-assist-web--secret-form-fields nil))
+  (let ((origin (plist-get emacsos-assist-web--secret-form-context :origin)))
+    (when (and (not emacsos-assist-web--secret-form-saving) (buffer-live-p origin))
+      (with-current-buffer origin
+        (setq emacsos-assist-web--secret-add-pending-p nil))))
+  (setq emacsos-assist-web--secret-form-context nil))
+
+(defun emacsos-assist-web-secret-form-cancel ()
+  "Discard the private login form without submitting it."
+  (interactive)
+  (unless (derived-mode-p 'emacsos-assist-web-secret-form-mode)
+    (user-error "Open a private login form first"))
+  (let ((origin (plist-get emacsos-assist-web--secret-form-context :origin)))
+    (kill-buffer (current-buffer))
+    (when (buffer-live-p origin) (switch-to-buffer origin))))
+
+(defun emacsos-assist-web--secret-form-current-p ()
+  "Whether this form still belongs to its original authorized thread."
+  (let* ((context emacsos-assist-web--secret-form-context)
+         (origin (plist-get context :origin)))
+    (and (buffer-live-p origin)
+         (with-current-buffer origin
+           (emacsos-assist-web--secret-access-current-p
+            (plist-get context :tid) (plist-get context :auth))))))
+
+(defun emacsos-assist-web--secret-form-check ()
+  "Discard a form whose original thread authorization changed."
+  (unless (emacsos-assist-web--secret-form-current-p)
+    (emacsos-assist-web-secret-form-cancel)
+    (user-error "Secret entry canceled; thread access changed; refresh first")))
+
+(defun emacsos-assist-web--secret-origin-killed ()
+  "Discard private forms owned by the source buffer being killed."
+  (let ((origin (current-buffer)))
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer
+        (when (eq (plist-get emacsos-assist-web--secret-form-context :origin) origin)
+          (kill-buffer buffer))))))
+
+(defun emacsos-assist-web--secret-forms-invalidate ()
+  "Immediately erase private forms whose original access is no longer current."
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (when (and emacsos-assist-web--secret-form-context
+                 (not (emacsos-assist-web--secret-form-current-p)))
+        (kill-buffer buffer)))))
+
+(defun emacsos-assist-web-secret-form-submit ()
+  "Submit all private fields once through the existing private save endpoint."
+  (interactive)
+  (unless (derived-mode-p 'emacsos-assist-web-secret-form-mode)
+    (user-error "Open a private login form first"))
+  (emacsos-assist-web--secret-form-check)
+  (unless emacsos-assist-web--secret-form-saving
+    (let* ((form (current-buffer))
+           (context emacsos-assist-web--secret-form-context)
+           (origin (plist-get context :origin))
+           (tid (plist-get context :tid))
+           (request (plist-get context :request))
+           values)
+      (unwind-protect
+          (progn
+            (setq values (mapcar (lambda (field)
+                                   (cons (car field) (copy-sequence (widget-value (cdr field)))))
+                                 emacsos-assist-web--secret-form-fields))
+            (setq emacsos-assist-web--secret-form-saving t)
+            (message "Saving encrypted login; Git preparation and publication may take time")
+            (with-current-buffer origin
+              (emacsos-assist-web--request
+               "POST" (format "threads/%s/secrets" tid)
+               (append values (when request `((request_id . ,(alist-get 'id request)))))
+               (lambda (value problem)
+                 (when (buffer-live-p origin)
+                   (with-current-buffer origin
+                     (setq emacsos-assist-web--secret-add-pending-p nil)))
+                 (message "%s" (emacsos-assist-web--secret-notice 'save value problem))
+                 (when (and request (not problem) (alist-get 'id value)
+                            (buffer-live-p origin))
+                   (with-current-buffer origin (emacsos-assist-web-refresh-thread))))
+               nil nil nil nil t)))
+        (dolist (field values) (clear-string (cdr field)))
+        (when (buffer-live-p form) (kill-buffer form))
+        (when (buffer-live-p origin) (switch-to-buffer origin))))))
+
+(defvar emacsos-assist-web-secret-form-mode-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map widget-keymap)
+    (define-key map (kbd "C-c C-c") #'emacsos-assist-web-secret-form-submit)
+    (define-key map (kbd "C-c C-k") #'emacsos-assist-web-secret-form-cancel)
+    (define-key map (kbd "RET") #'widget-forward)
+    (define-key map [remap save-buffer] #'ignore)
+    (define-key map [remap write-file] #'ignore)
+    map))
+
+(define-derived-mode emacsos-assist-web-secret-form-mode fundamental-mode "Private login"
+  "Ephemeral native credential form; C-c C-c saves and C-c C-k cancels."
+  (buffer-disable-undo)
+  (setq-local buffer-auto-save-file-name nil)
+  (setq-local buffer-offer-save nil)
+  (setq-local create-lockfiles nil)
+  (setq-local select-active-regions nil)
+  (setq-local interprogram-cut-function #'ignore)
+  ;; Native secret widgets keep original characters in text properties.
+  ;; Do not copy any form text or properties into the kill ring or clipboard.
+  (setq-local filter-buffer-substring-function (lambda (begin end delete)
+                                                 (when delete (delete-region begin end))
+                                                 ""))
+  (add-hook 'kill-buffer-hook #'emacsos-assist-web--secret-form-cleanup nil t)
+  (add-hook 'pre-command-hook #'emacsos-assist-web--secret-form-check nil t)
+  (add-hook 'post-command-hook #'clear-this-command-keys nil t))
+
+(defun emacsos-assist-web--secret-form-inserted (begin end _old)
+  "Preserve literal mask characters before native widget masking BEGIN to END.
+Native widget masking skips an already equal mask character; it still needs
+its own original-character property, without inheriting a neighbor's value."
+  (when-let ((field (widget-field-find begin)))
+    (when (widget-get field :secret)
+      (with-silent-modifications
+        (remove-text-properties begin end '(secret nil))
+        (let ((position begin))
+          (while (< position end)
+            (when (eq (char-after position) (widget-get field :secret))
+              (put-text-property position (1+ position) 'secret (char-after position)))
+            (setq position (1+ position))))))))
+
 (defun emacsos-assist-web--secret-add-when-ready (origin tid auth-epoch request status error)
-  "Handle ORIGIN's private form only while TID's captured AUTH-EPOCH is current."
+  "Open one native private form for ORIGIN's exact TID and AUTH-EPOCH."
   (when (and (buffer-live-p origin)
              (buffer-local-value 'emacsos-assist-web--secret-add-pending-p origin))
     (if-let ((minibuffer-window (active-minibuffer-window)))
@@ -136,60 +273,50 @@ Only acknowledged success and recognized refusal categories are conclusive."
           (with-current-buffer (window-buffer minibuffer-window)
             (add-hook 'minibuffer-exit-hook resume nil t)))
       (with-current-buffer origin
-        (let (saving)
-          (unwind-protect
-              (catch 'secret-access-changed
-                (cl-labels ((check-access ()
-                              (unless (emacsos-assist-web--secret-access-current-p tid auth-epoch)
-                                (message "Secret entry canceled; thread access changed; refresh first")
-                                (throw 'secret-access-changed nil))))
-                  (when (and (equal tid emacsos-assist-web--thread-id)
-                             (eq (window-buffer (selected-window)) origin))
-                    (check-access)
-                    (if error
-                        (message "Secret store unavailable")
-                      (let (label login-url username password passphrase)
-                        (unwind-protect
-                            (progn
-                              ;; Raw public input is visible but not retained before validation.
-                              (let ((message-log-max nil))
-                                (setq label (if request (alist-get 'label request)
-                                              (read-string "Login label: " nil t)))
-                                (check-access)
-                                (setq login-url (if request (alist-get 'login_page request)
-                                                  (read-string "HTTPS login origin and path: " nil t)))
-                                (check-access))
-                              (setq username (read-passwd "Username (masked): "))
-                              (check-access)
-                              (setq password (read-passwd "Password: "))
-                              (check-access)
-                              (unless (alist-get 'unlocked status)
-                                (setq passphrase (read-passwd "Repository secret phrase (12 to 1024 UTF-8 bytes): ")))
-                              (check-access)
-                              (message "Saving encrypted login; Git preparation and publication may take time")
-                              (check-access)
-                              (emacsos-assist-web--request
-                               "POST" (format "threads/%s/secrets" tid)
-                               (append `((label . ,label) (login_url . ,login-url)
-                                         (username . ,username) (password . ,password))
-                                       (when passphrase `((passphrase . ,passphrase)))
-                                       (when request `((request_id . ,(alist-get 'id request)))))
-                               (lambda (value problem)
-                                 (when (buffer-live-p origin)
-                                   (with-current-buffer origin
-                                     (setq emacsos-assist-web--secret-add-pending-p nil)))
-                                 (message "%s" (emacsos-assist-web--secret-notice 'save value problem))
-                                 (when (and request (not problem) (alist-get 'id value)
-                                            (buffer-live-p origin))
-                                   (with-current-buffer origin
-                                     (emacsos-assist-web-refresh-thread))))
-                               nil nil nil nil t)
-                              (setq saving t))
-                          (when username (clear-string username))
-                          (when password (clear-string password))
-                          (when passphrase (clear-string passphrase))))))))
-            (unless saving
-              (setq emacsos-assist-web--secret-add-pending-p nil))))))))
+	(if (or error
+		(not (eq (window-buffer (selected-window)) origin))
+		(not (emacsos-assist-web--secret-access-current-p tid auth-epoch)))
+            (progn
+              (setq emacsos-assist-web--secret-add-pending-p nil)
+              (message "Secret store unavailable or thread access changed; refresh first"))
+          (add-hook 'kill-buffer-hook #'emacsos-assist-web--secret-origin-killed nil t)
+          (let ((form (generate-new-buffer "*Private login*")))
+            (with-current-buffer form
+              (emacsos-assist-web-secret-form-mode)
+              (setq emacsos-assist-web--secret-form-context
+                    (list :origin origin :tid tid :auth auth-epoch :request request))
+              (widget-insert "Private login: C-c C-c saves\nTab moves; C-c C-k cancels\n\n")
+              (dolist (spec (append '((label "Label" nil) (login_url "HTTPS login URL" nil)
+                                      (username "Username" t) (password "Password" t))
+                                    (unless (eq (alist-get 'unlocked status) t)
+                                      '((passphrase "Repository phrase (12 to 1024 UTF-8 bytes)" t)))))
+		(let* ((key (car spec))
+                       (initial (pcase key ('label (alist-get 'label request))
+                                       ('login_url (alist-get 'login_page request))))
+                       (map (copy-keymap widget-field-keymap)))
+                  (define-key map (kbd "RET") #'widget-forward)
+                  (define-key map (kbd "C-c C-c") #'emacsos-assist-web-secret-form-submit)
+                  (define-key map (kbd "C-c C-k") #'emacsos-assist-web-secret-form-cancel)
+                  (widget-insert (concat (cadr spec) ":\n"))
+                  (push (cons key (widget-create (if (and request (memq key '(label login_url)))
+                                                     'item 'editable-field) :format "%v\n" :value (or initial "")
+						     :secret (and (nth 2 spec) ?*) :keymap map
+						     :action #'ignore :notify #'ignore))
+			emacsos-assist-web--secret-form-fields)))
+              (setq emacsos-assist-web--secret-form-fields
+                    (nreverse emacsos-assist-web--secret-form-fields))
+              (widget-create 'push-button :keymap emacsos-assist-web-secret-form-mode-map :notify (lambda (&rest _) (emacsos-assist-web-secret-form-submit))
+                             "Save encrypted login")
+              (widget-insert " ")
+              (widget-create 'push-button :keymap emacsos-assist-web-secret-form-mode-map :notify (lambda (&rest _) (emacsos-assist-web-secret-form-cancel))
+                             "Cancel")
+              (widget-setup)
+              (buffer-disable-undo)
+              (add-hook 'after-change-functions #'emacsos-assist-web--secret-form-inserted nil t)
+              (goto-char (point-min))
+              (widget-forward 1)
+              (set-buffer-modified-p nil))
+            (switch-to-buffer form)))))))
 
 (defun emacsos-assist-web-secret-add (&optional request)
   "Privately add one encrypted login, using public REQUEST when supplied."
@@ -503,6 +630,7 @@ Close approval previews after latching denial on every peer."
         (unless (eq buffer source)
           (with-current-buffer buffer
             (emacsos-assist-web--canonical-denied-local status))))
+      (emacsos-assist-web--secret-forms-invalidate)
       (dolist (buffer targets)
         (when (buffer-live-p buffer)
           (with-current-buffer buffer
@@ -553,6 +681,7 @@ Only this buffer's observed server Run can claim the gate."
                         :origin new-owner)
                   emacsos-assist-web--run-outcome-uncertain))
           (setq emacsos-assist-web--denied 'run)
+          (emacsos-assist-web--secret-forms-invalidate)
           (emacsos-assist-web--lifecycle-warning
            "Run status unavailable; Refresh thread")
           (dolist (buffer (buffer-list))
@@ -618,7 +747,9 @@ Only this buffer's observed server Run can claim the gate."
                 ((error quit) nil)))))))
     (unless strong
       (setq emacsos-assist-web--denied 'run
-            emacsos-assist-web--run-recheck-needed epoch)
+            emacsos-assist-web--run-recheck-needed epoch))
+    (emacsos-assist-web--secret-forms-invalidate)
+    (unless strong
       (emacsos-assist-web--lifecycle-warning
        (format "Run status unavailable (%d); Refresh thread" status))
       ;; One newer thread GET determines access, not the Run outcome.

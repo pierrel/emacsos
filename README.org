@@ -527,16 +527,19 @@ encrypted repository login without asking the agent first. When a login request
 is pending, the same page shows =Add requested login= with its public label and
 HTTPS destination. =Unlock logins= opens the existing private unlock prompt.
 These actions return to the original thread before collecting private input.
-=C-c s= also privately adds a login. It masks the username,
-password and repository unlock phrase in the minibuffer. Label and login URL
-remain visible, but their prompts disable minibuffer history and message logging
-before validation. The phrase is entered
-once per thread and cached only in that thread's host-private directory. It must
+=C-c s= opens the same private login buffer, with label and HTTPS login URL
+visible and username, password and any needed repository phrase masked. Use
+=Tab= and =Shift-Tab= to move between fields. =C-c C-c= or =Save encrypted login=
+submits all fields together; =C-c C-k= or =Cancel= discards them. =RET= moves
+between fields without submitting. The form disables undo and autosave, keeps
+input out of minibuffer history, and prevents copying its text or secret
+properties into the kill ring or clipboard. Closing the form or losing its
+original authorization erases its fields. The phrase is entered once per thread and cached only in that thread's host-private directory. It must
 contain 12 to 1024 UTF-8 bytes. Rejections show fixed guidance for the failed
 validation without displaying submitted values or arbitrary response text; use
 =C-c u= to unlock an existing repository store in another thread.
 When the agent requests a new login using only its public site and label, the
-thread view offers an =Add requested login= button for those same masked prompts.
+thread view offers an =Add requested login= button for the same private form.
 The destination is fixed to the current agent request; a stale button cannot
 save to a later request. The store's ciphertext is committed in the server
 checkout and normally published on the
