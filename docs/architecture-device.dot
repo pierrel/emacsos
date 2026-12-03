@@ -19,6 +19,10 @@ digraph Device {
   E16 [label="E16  Alert client\nAssist poll/ack + local feedback"];
 
   E17 [label="E17  Local contacts YAML\nprivate Git checkout · manual pull", fillcolor="#fff4d7"];
+  E18 [label="E18  Native keyboard\nwvkbd hold-Space + visible status"];
+  E1 [label="E1  Focused application\nEmacs · browser · ordinary text input"];
+  E19 [label="E19  Dictation helper\nbounded in-memory PCM · append-only text"];
+  E20 [label="E20  PipeWire microphone\nexisting phone audio session", fillcolor="#f3f3f3"];
 
   { rank=same; E14; E15; E16; }
   E17 -> E10 [label="bounded local safe YAML read\nlabels only · Refresh"];
@@ -31,4 +35,8 @@ digraph Device {
   E12 -> E15 [label="call ring signal", constraint=false];
   E15 -> E8 [label="voice WSS", constraint=false];
   E16 -> E8 [label="alert GET / ACK", constraint=false];
+  E18 -> E19 [label="hold: spawn · release: EOF · cancel: TERM"];
+  E20 -> E19 [label="16 kHz mono PCM"];
+  E19 -> E8 [label="authenticated bounded PCM POST\ntranscript response", dir=both];
+  E19 -> E1 [label="wtype text in focused window\nno deletion or submission"];
 }

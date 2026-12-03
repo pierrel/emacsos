@@ -184,6 +184,25 @@ writer is added. See the [[file:2026-11-28-native-microphone-default.org][microp
 
 * Virtual development target
 
+** Hold-Space dictation candidate
+
+The candidate adds *E18 Native keyboard*, *E19 Dictation helper*, and the
+existing *E20 PipeWire microphone* to the device view. wvkbd owns the hold/tap
+decision and visible recording/finalization state. The platform
+[[file:../deploy/pinephone/phone-dictation.py][phone-dictation helper]] owns one 30-second in-memory capture and sends
+bounded PCM to E8's authenticated phone dictation endpoint. It appends prefixes
+agreed by successive decodes with native Wayland =wtype=, checks the focused
+window before insertion, and never deletes text or submits it. The user must
+keep the same editing window and insertion point during dictation. A changed
+confirmed prefix stops insertion and reports failure; agreement is no guarantee
+of recognition accuracy. Release stops capture, drains queued PCM, and requests
+the final suffix. Keyboard cancellation discards pending work.
+
+This path bypasses agent turns and does not enter E3's legacy local chat
+server. It is a development candidate, not a claim of physical microphone or
+real-speech acceptance. The [[file:2026-12-03-hold-space-dictation.org][dictation design and synthetic evidence boundary]]
+describe that distinction.
+
 V1 is the optional [[file:../deploy/virtual-phone/README.md][virtual phone target]].
 Its [[file:../deploy/virtual-phone/build][build]] provisions an Alpine/OpenRC guest
 from the candidate checkout and pinned keyboard archive. The

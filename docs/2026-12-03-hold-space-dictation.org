@@ -1,0 +1,74 @@
+#+title: Hold Space dictation
+#+date: 2026-12-03
+
+* Requested behavior
+
+Holding unmodified Space on the PinePhone keyboard should visibly start
+dictation and insert speech while the finger remains down. Releasing stops
+capture and finishes the text. A short tap remains Space. Existing modifiers,
+swipes, and ordinary typing remain available outside dictation.
+
+* Existing path and proposed adaptation
+
+The compositor-wide wvkbd keyboard owns touch interpretation and emits ordinary
+Wayland input. The phone session already owns PipeWire audio and supplies
+=wtype=. Assist already has a local-only, CPU int8 faster-whisper decoder in
+=manage/voice/speech.py=. No agent turn or new audio destination is needed.
+
+The proposed path is native hold classification in wvkbd, one phone capture
+helper, and an authenticated bounded PCM transcription endpoint on the existing
+Assist phone API. The helper appends confirmed text through ordinary Wayland
+input. Release closes capture and requests the final result. It never submits
+text or deletes existing text.
+
+Faster-whisper's upstream documentation points to
+[[https://github.com/ufal/whisper_streaming][WhisperStreaming]] for incremental recognition. That adapter uses agreement
+between successive decodes, timestamp alignment, and long-form buffer trimming.
+The proposed bounded press-session adaptation uses the same agreement policy
+with the existing decoder, without adding a long-form service or alternate
+model framework. Agreement is a latency/accuracy policy, not a correctness
+guarantee. Synthetic speech must establish useful visible latency before this
+approach is accepted. Final-versus-inserted discrepancies must remain visible
+and must not trigger destructive text replacement.
+
+* Verification boundary
+
+The first integration proof uses synthetic PCM and a guest-local transcription
+fixture. It must visibly distinguish tap, hold, incremental insertion, release,
+and failure. The isolated candidate and current-live composition both require
+real virtual-phone UI exercise before publication. Real CPU transcription
+qualification requires shared model admission. Physical microphone routing,
+latency, and speech quality remain separate hardware acceptance checks owned
+by Root with Pierre.
+
+* First integrated reproduction
+
+At 14:14 UTC the isolated virtual phone exercised the real compositor keyboard
+through QMP pointer input. A held Space changed both the key and its existing
+popup to Listening. The actual phone helper captured paced synthetic PCM from
+a guest-only recorder fixture and called a guest-loopback HTTP transcription
+fixture. Successive fixture responses appeared in the current draft before
+release. Releasing appended the last word and restored the Space key. The draft
+read: =Draft: Synthetic dictation appears while holding the space key =.
+
+The captures =hold-started.png=, =hold-incremental.png=, and
+=after-release.png= in that test's private virtual-phone state record the
+visible path. The fixture supplied canned transcripts, so this proves keyboard,
+capture, transport, agreement, and ordinary Wayland insertion integration. It
+does not prove recognition accuracy or real decoder latency. The shared model
+admission wrapper refused CPU qualification while production work was busy;
+no real-speech or physical-microphone acceptance is claimed.
+
+Independent review corrected queued PCM loss on release, stale glide-follow-up
+state after dictation, stale cancelled-key feedback, pending pointer holds
+after leaving Space, and inherited SIGCHLD handling with the optional learning
+collector. The helper never rewrites existing text. A changed confirmed prefix
+or focused window stops further insertion. Keyboard input remains held through
+finalization and a brief completion status; a 70-second overall watchdog is a
+visible failure cutoff, not a guarantee that every slow server will finish.
+
+* Historical supersessions
+
+The roadmap's Speech to text entry proposed one final WAV upload after release.
+This request requires incremental insertion during a hold. The voice-call Pi
+bridge and its hardware power gate are separate and remain paused.

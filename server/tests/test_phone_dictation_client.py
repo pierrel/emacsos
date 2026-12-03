@@ -1,0 +1,54 @@
+"""Synthetic dictation ownership, incremental text, and capture finalization."""
+import importlib.util
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+spec = importlib.util.spec_from_file_location(
+    "phone_dictation", Path(__file__).parents[2] / "deploy/pinephone/phone-dictation.py"
+)
+dictation = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(dictation)
+
+
+def test_incremental_agreement_and_final_suffix_never_delete():
+    text = dictation.Transcript()
+    assert text.update("Hello there", False) == ""
+    assert text.update("Hello there friend", False) == "Hello there "
+    assert text.update("Hello there friend.", True) == "friend. "
+    with pytest.raises(RuntimeError, match="revised"):
+        text.update("Goodbye there friend.", True)
+    assert text.inserted == ["Hello", "there", "friend."]
+
+
+def test_controls_cannot_become_keyboard_commands():
+    with pytest.raises(ValueError, match="control"):
+        dictation.Transcript().update("hello\nsubmit", True)
+
+
+def test_release_drains_already_recorded_pcm_before_final_decode(monkeypatch):
+    control_read, control_write = os.pipe()
+    audio_read, audio_write = os.pipe()
+    os.write(audio_write, b"\x00\x01" * 100)
+    os.close(control_write)
+    with os.fdopen(control_read, "rb", buffering=0) as control, os.fdopen(audio_read, "rb", buffering=0) as audio:
+        stopped = False
+        def stop():
+            nonlocal stopped
+            if not stopped:
+                os.close(audio_write)
+                stopped = True
+        recorder = SimpleNamespace(stdout=audio, terminate=stop)
+        decoded, inserted = [], []
+        monkeypatch.setattr(dictation.sys, "stdin", SimpleNamespace(buffer=control, fileno=control.fileno))
+        monkeypatch.setattr(dictation, "focused_window", lambda: 42)
+        def decode(_session, _url, sample):
+            decoded.append(sample)
+            return "synthetic speech"
+        monkeypatch.setattr(dictation, "decode", decode)
+        monkeypatch.setattr(dictation.subprocess, "run", lambda args, **kw: inserted.append((args, kw["input"])))
+        dictation.dictate(recorder, None, "unused")
+    assert decoded == [b"\x00\x01" * 100]
+    assert inserted == [(["wtype", "-"], b"synthetic speech ")]
