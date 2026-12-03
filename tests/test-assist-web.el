@@ -4747,6 +4747,44 @@ server clears only flags for a view that is still current."
                  (current-buffer) "GET" "threads/thread-1" nil t))
         (should uncertain)))))
 
+(ert-deftest test-assist-web-secret-auth-denial-fences-thread-views ()
+  (with-temp-buffer
+    (emacsos-assist-web-mode)
+    (setq emacsos-assist-web--thread-id "thread-1")
+    (let (denials)
+      (cl-letf (((symbol-function 'emacsos-assist-web--canonical-denied)
+                 (lambda (status) (push status denials))))
+        (dolist (status '(401 403 404))
+          (should (emacsos-assist-web--http-access-status
+                   (current-buffer) "GET" "threads/thread-1/secrets" status)))
+        (dolist (status '(401 403))
+          (should (emacsos-assist-web--http-access-status
+                   (current-buffer) "POST" "threads/thread-1/secrets" status))
+          (should (emacsos-assist-web--http-access-status
+                   (current-buffer) "POST" "threads/thread-1/secrets/unlock" status)))
+        (should (equal denials '(403 403 401 401 404 403 401)))
+        (should-not (emacsos-assist-web--http-access-status
+                     (current-buffer) "POST" "threads/thread-1/secrets" 409))
+        (should-not (emacsos-assist-web--http-access-status
+                     (current-buffer) "POST" "threads/thread-1/secrets" 404))))))
+
+(ert-deftest test-assist-web-new-canonical-success-supersedes-old-secret-denial ()
+  (let ((emacsos-assist-web--thread-safety (make-hash-table :test 'equal)))
+    (with-temp-buffer
+      (setq-local emacsos-assist-web--thread-id "thread-secret-auth")
+      (let* ((record (emacsos-assist-web--thread-safety-record
+                      "thread-secret-auth" t))
+             (owner (cons record 1))
+             (emacsos-assist-web--current-canonical-get-owner (cons record 2)))
+        (emacsos-assist-web--canonical-authorized emacsos-assist-web--auth-epoch)
+        (dolist (request '(("GET" "threads/thread-secret-auth/secrets" 401)
+                           ("POST" "threads/thread-secret-auth/secrets" 403)
+                           ("POST" "threads/thread-secret-auth/secrets/unlock" 401)))
+          (should-not (emacsos-assist-web--http-access-status
+                       (current-buffer) (nth 0 request) (nth 1 request)
+                       (nth 2 request) nil nil "thread-secret-auth" owner)))
+        (should-not emacsos-assist-web--denied)))))
+
 (ert-deftest test-assist-web-approval-delayed-get-after-accepted-post ()
   (let ((a (generate-new-buffer " *reviewer approval a*"))
         (b (generate-new-buffer " *reviewer approval b*"))
@@ -5439,3 +5477,415 @@ server clears only flags for a view that is still current."
     (should-not contacted)
     (should (equal problem "Assist Web JSON text must be valid UTF-8"))
     (should-not (string-match-p "synthetic-private-token" problem))))
+
+
+(defun test-assist-web--secret-form-fill ()
+  "Fill the current native form with invented data without submitting it."
+  (dolist (field emacsos-assist-web--secret-form-fields)
+    (widget-value-set (cdr field)
+                      (copy-sequence
+                       (pcase (car field)
+                         ('label "Synthetic site")
+                         ('login_url "https://synthetic.example/login")
+                         ('username "synthetic-user")
+                         ('password "synthetic-*river-8642 ")
+                         ('passphrase "synthetic unlock phrase only"))))))
+
+(defmacro test-assist-web--with-secret-form (&rest body)
+  "Open a synthetic form and execute BODY with FORM and ORIGIN bound."
+  (declare (indent 0))
+  `(let ((origin (generate-new-buffer " *secret-origin*"))
+          (emacsos-assist-web--thread-safety (make-hash-table :test 'equal)) form)
+     (unwind-protect
+         (save-window-excursion
+           (switch-to-buffer origin)
+           (emacsos-assist-web-mode)
+           (setq-local emacsos-assist-web--thread-id "synthetic-thread")
+           (setq-local emacsos-assist-web--secret-add-pending-p t)
+           (emacsos-assist-web--secret-add-when-ready origin "synthetic-thread" 0 nil nil nil)
+           (set-buffer (window-buffer (selected-window)))
+           (setq form (current-buffer))
+           ,@body)
+       (when (buffer-live-p form) (kill-buffer form))
+       (when (buffer-live-p origin) (kill-buffer origin)))))
+
+(ert-deftest test-assist-web-secret-add-masks-private-input-and-uses-thread-endpoint ()
+  "Only explicit commit sends the complete bundle; literal masks survive editing."
+  (test-assist-web--with-secret-form
+    (let ((posts 0) sent)
+      (test-assist-web--secret-form-fill)
+      (should-not (string-match-p "synthetic-user\\|synthetic-\\*river" (buffer-string)))
+      (should (string-match-p "https://synthetic.example/login" (buffer-string)))
+      (should (= (length emacsos-assist-web--secret-form-fields) 5))
+      (should (eq (key-binding (kbd "C-c C-c")) #'emacsos-assist-web-secret-form-submit))
+      (should (eq (key-binding (kbd "RET")) #'widget-forward))
+      (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                 (lambda (method path payload callback &rest options)
+                   (should (equal method "POST"))
+                   (should (equal path "threads/synthetic-thread/secrets"))
+                   (should (car (last options)))
+                   (cl-incf posts)
+                   (setq sent (json-encode payload))
+                   (funcall callback '((id . "synthetic-id")) nil))))
+        (should (= posts 0))
+        (emacsos-assist-web-secret-form-submit))
+      (should (= posts 1))
+      (should (string-match-p "synthetic-\\*river-8642 " sent))
+      (should (string-match-p "synthetic unlock phrase only" sent))
+      (should-not (buffer-live-p form))
+      (should-not (buffer-local-value 'emacsos-assist-web--secret-add-pending-p origin)))))
+
+(ert-deftest test-assist-web-secret-entry-cancels-when-authorization-changes ()
+  "A denial while the form is idle immediately erases it, without a POST."
+  (test-assist-web--with-secret-form
+    (test-assist-web--secret-form-fill)
+    (let ((fields emacsos-assist-web--secret-form-fields) posted)
+      (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                 (lambda (&rest _) (setq posted t))))
+        (with-current-buffer origin (emacsos-assist-web--canonical-denied 403)))
+      (should-not (buffer-live-p form))
+      (should-not posted)
+      (should-not (buffer-local-value 'emacsos-assist-web--secret-add-pending-p origin))
+      (dolist (field fields) (should (equal (widget-get (cdr field) :value) ""))))))
+
+(ert-deftest test-assist-web-secret-form-reentry-cannot-open-a-second-save ()
+  "The origin remains gated until the one asynchronous POST completes."
+  (test-assist-web--with-secret-form
+    (test-assist-web--secret-form-fill)
+    (let ((posts 0) complete)
+      (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                 (lambda (_method _path _payload callback &rest _)
+                   (cl-incf posts) (setq complete callback))))
+        (emacsos-assist-web-secret-form-submit)
+        (with-current-buffer origin (emacsos-assist-web-secret-add)))
+      (should (= posts 1))
+      (should (buffer-local-value 'emacsos-assist-web--secret-add-pending-p origin))
+      (funcall complete nil '(:kind timeout))
+      (should-not (buffer-local-value 'emacsos-assist-web--secret-add-pending-p origin)))))
+
+(ert-deftest test-assist-web-secret-form-quit-clears-pending-and-private-values ()
+  "Copy and kill never export widget secret properties; cancel erases the form."
+  (test-assist-web--with-secret-form
+    (let* ((kill-ring '("keep-existing-clipboard"))
+           (kill-ring-yank-pointer kill-ring)
+           (history (copy-tree minibuffer-history)))
+      (test-assist-web--secret-form-fill)
+      (should (eq interprogram-cut-function #'ignore))
+      (should (eq buffer-undo-list t))
+      (should-not buffer-auto-save-file-name)
+      (let* ((field (alist-get 'password emacsos-assist-web--secret-form-fields))
+             (begin (widget-field-start field)) (end (widget-field-end field)))
+        (kill-new (filter-buffer-substring begin end))
+        (should-not (string-match-p "synthetic" (prin1-to-string kill-ring)))
+        (filter-buffer-substring begin end t)
+        (should (equal (widget-value field) "")))
+      (should (equal minibuffer-history history))
+      (let ((fields emacsos-assist-web--secret-form-fields))
+        (emacsos-assist-web-secret-form-cancel)
+        (should-not (buffer-live-p form))
+        (dolist (field fields) (should (equal (widget-get (cdr field) :value) ""))))
+      (should-not (buffer-local-value 'emacsos-assist-web--secret-add-pending-p origin)))))
+
+(ert-deftest test-assist-web-secret-request-form-preserves-public-binding ()
+  "Requested metadata stays visible, fixed and unchanged after private cleanup."
+  (test-assist-web--with-secret-form
+    (emacsos-assist-web-secret-form-cancel)
+    (let* ((request (list (cons 'id "synthetic-request")
+                          (cons 'label (copy-sequence "Synthetic site"))
+                          (cons 'login_page (copy-sequence "https://synthetic.example/login"))))
+           (original (copy-tree request t)) sent)
+      (with-current-buffer origin
+        (setq emacsos-assist-web--secret-add-pending-p t)
+        (emacsos-assist-web--secret-add-when-ready origin "synthetic-thread" 0 request '((unlocked . t)) nil))
+      (set-buffer (window-buffer (selected-window)))
+      (setq form (current-buffer))
+      (should-not (assq 'passphrase emacsos-assist-web--secret-form-fields))
+      (should (eq (widget-type (alist-get 'label emacsos-assist-web--secret-form-fields)) 'item))
+      (dolist (key '(username password))
+        (widget-value-set (alist-get key emacsos-assist-web--secret-form-fields) "invented*value"))
+      (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                 (lambda (_method _path payload callback &rest _)
+                   (setq sent (json-encode payload))
+                   (funcall callback nil '(:kind http :status 409 :secret-code "repository_busy")))))
+        (emacsos-assist-web-secret-form-submit))
+      (should (string-match-p "synthetic-request" sent))
+      (should (equal request original)))))
+
+(ert-deftest test-assist-web-secret-origin-death-erases-native-form ()
+  "Killing the original thread erases its private form immediately."
+  (test-assist-web--with-secret-form
+    (test-assist-web--secret-form-fill)
+    (let ((fields emacsos-assist-web--secret-form-fields))
+      (kill-buffer origin)
+      (should-not (buffer-live-p form))
+      (dolist (field fields) (should (equal (widget-get (cdr field) :value) ""))))))
+
+(ert-deftest test-assist-web-secret-peer-run-denial-fences-peers-before-form-cleanup ()
+  "A peer Run denial fences all views before erasing the original private form."
+  (test-assist-web--with-secret-form
+    (test-assist-web--secret-form-fill)
+    (let ((peer (generate-new-buffer " *secret-peer*")))
+      (unwind-protect
+          (progn
+            (bury-buffer form)
+            (with-current-buffer peer
+              (emacsos-assist-web-mode)
+              (setq-local emacsos-assist-web--thread-id "synthetic-thread")
+              (cl-letf (((symbol-function 'run-at-time) #'ignore))
+                (emacsos-assist-web--run-access-uncertain 403 "synthetic-run")))
+            (should-not (buffer-live-p form))
+            (should-not (buffer-local-value 'emacsos-assist-web--secret-add-pending-p origin)))
+        (kill-buffer peer)))))
+
+(ert-deftest test-assist-web-secret-cleanup-error-cannot-interrupt-peer-denial-latches ()
+  "Form cleanup runs only after every thread view has its authority fence."
+  (test-assist-web--with-secret-form
+    (let ((peer (generate-new-buffer " *secret-denial-peer*")))
+      (unwind-protect
+          (progn
+            (with-current-buffer peer
+              (emacsos-assist-web-mode)
+              (setq-local emacsos-assist-web--thread-id "synthetic-thread"))
+            (with-current-buffer origin
+              (cl-letf (((symbol-function 'emacsos-assist-web--secret-forms-invalidate)
+                         (lambda () (error "synthetic cleanup failure"))))
+                (should-error (emacsos-assist-web--canonical-denied 403))))
+            (dolist (buffer (list origin peer))
+              (should (eq (buffer-local-value 'emacsos-assist-web--denied buffer) t))
+              (should (= (buffer-local-value 'emacsos-assist-web--auth-epoch buffer) 1))))
+        (kill-buffer peer)))))
+
+(ert-deftest test-assist-web-secret-save-timeout-retains-draft-and-reports-uncertainty ()
+  (let ((emacsos-assist-web--requests nil)
+        (emacsos-assist-web--thread-safety (make-hash-table :test #'equal))
+        (response (generate-new-buffer " *private-save-timeout*"))
+        (request-function (symbol-function 'emacsos-assist-web--request))
+        timer notices (posts 0))
+    (unwind-protect
+        (with-temp-buffer
+          (emacsos-assist-web-mode)
+          (setq-local emacsos-assist-web--thread-id "synthetic-thread")
+          (cl-letf (((symbol-function 'read-string)
+                     (lambda (prompt &rest _)
+                       (if (string-match-p "label" prompt) "Synthetic"
+                         "https://synthetic.example/login")))
+                    ((symbol-function 'read-passwd)
+                     (lambda (&rest _) (copy-sequence "invented-private-value")))
+                    ((symbol-function 'emacsos-assist-web--read-token)
+                     (lambda () "synthetic-token"))
+                    ((symbol-function 'url-retrieve)
+                     (lambda (&rest _) (cl-incf posts) response))
+                    ((symbol-function 'run-at-time)
+                     (lambda (delay repeat callback &rest args)
+                       (cond ((zerop delay) (apply callback args))
+                             ((not repeat)
+                              (should (= delay 30))
+                              (setq timer callback)))))
+                    ((symbol-function 'emacsos-assist-web--request)
+                     (lambda (method path payload callback &rest options)
+                       (if (equal method "GET")
+                           (funcall callback '((unlocked . t)) nil)
+                         (apply request-function method path payload callback options))))
+                    ((symbol-function 'message)
+                     (lambda (format-string &rest args)
+                       (push (apply #'format format-string args) notices))))
+            (save-window-excursion
+              (switch-to-buffer (current-buffer))
+              (emacsos-assist-web-secret-add)
+              (set-buffer (window-buffer (selected-window)))
+              (test-assist-web--secret-form-fill)
+              (emacsos-assist-web-secret-form-submit))
+            (should emacsos-assist-web--secret-add-pending-p)
+            (should (seq-some (lambda (notice) (string-prefix-p "Saving encrypted" notice)) notices))
+            (with-temp-buffer
+              (emacsos-assist-web-mode)
+              (setq-local emacsos-assist-web--thread-id "synthetic-thread")
+              (cl-letf (((symbol-function 'emacsos-assist-web--input)
+                         (lambda () "synthetic chat draft")))
+                (emacsos-assist-web-send))
+              (should-not emacsos-assist-web--http-draft))
+            (should (= posts 1))
+            (should (string-match-p "editable draft retained" (car notices)))
+            (funcall timer)
+            (should-not emacsos-assist-web--secret-add-pending-p)
+            (should (string-match-p "timed out; saving may continue" (car notices)))
+            (should-not (seq-some (lambda (notice) (string-match-p "invented-private-value" notice)) notices))))
+      (when (buffer-live-p response) (kill-buffer response)))))
+
+
+(ert-deftest test-assist-web-secret-unlock-cancels-when-authorization-changes ()
+  (dolist (stage '(denied reauthorized thread))
+    (with-temp-buffer
+      (setq-local emacsos-assist-web--thread-id "synthetic-thread")
+      (let ((emacsos-assist-web--thread-safety (make-hash-table :test #'equal))
+            phrase posted)
+        (cl-letf (((symbol-function 'read-passwd)
+                   (lambda (&rest _)
+                     (setq phrase (copy-sequence "invented-private-phrase"))
+                     (if (eq stage 'thread)
+                         (setq emacsos-assist-web--thread-id "another-thread")
+                       (emacsos-assist-web--canonical-denied-local 403)
+                       (when (eq stage 'reauthorized)
+                         (emacsos-assist-web--canonical-authorized
+                          emacsos-assist-web--auth-epoch)))
+                     phrase))
+                  ((symbol-function 'emacsos-assist-web--request)
+                   (lambda (&rest _) (setq posted t))))
+          (emacsos-assist-web-secret-unlock))
+        (should-not posted)
+        (should (cl-every #'zerop (string-to-list phrase)))))))
+
+
+
+(ert-deftest test-assist-web-secret-save-errors-use-fixed-safe-notices ()
+  (should (string-match-p "unconfirmed" (emacsos-assist-web--secret-notice 'save
+                                        nil '(:kind http :status 409 :text "private-body"))))
+  (dolist (problem '((:kind http :status 503 :text "private-body")
+                     (:kind transport :text "private-body")
+                     (:kind parse :text "private-body")))
+    (let ((notice (emacsos-assist-web--secret-notice 'save nil problem)))
+      (should (string-match-p "unconfirmed" notice))
+      (should-not (string-match-p "private-body" notice)))))
+
+
+
+
+(ert-deftest test-assist-web-agent-request-renders-private-entry-button ()
+  (with-temp-buffer
+    (emacsos-assist-web-mode)
+    (let* ((request '((id . "0123456789abcdef0123456789abcdef")
+                     (label . "Synthetic site")
+                     (login_page . "https://synthetic.example/login")))
+           (snapshot (copy-tree test-assist-web--snapshot))
+           selected)
+      (setf (alist-get 'private_entry_request (alist-get 'thread snapshot)) request)
+      (cl-letf (((symbol-function 'emacsos-assist-web-secret-add)
+                 (lambda (&optional offered) (setq selected offered))))
+        (emacsos-assist-web--render snapshot)
+        (let ((button (test-assist-web--approval-button "Add requested login")))
+          (should button)
+          (should (string-match-p "https://synthetic.example/login"
+                                  (buffer-string)))
+          (button-activate button)))
+      (should (equal selected request)))))
+
+(ert-deftest test-assist-web-invalid-optional-request-keeps-thread-readable ()
+  (let ((snapshot (copy-tree test-assist-web--snapshot)))
+    (setf (alist-get 'private_entry_request (alist-get 'thread snapshot))
+          '((id . "0123456789abcdef0123456789abcdef")
+            (label . "site\nother")
+            (login_page . "https://synthetic.example/login")))
+    (emacsos-assist-web--require-snapshot snapshot "thread-1")
+    (should-not (alist-get 'private_entry_request (alist-get 'thread snapshot)))
+    (setf (alist-get 'private_entry_request (alist-get 'thread snapshot))
+          `((id . "0123456789abcdef0123456789abcdef")
+            (label . "Synthetic site")
+            (login_page . ,(concat "https://synthetic.example/lo"
+                                   (string #x034f) "gin"))))
+    (emacsos-assist-web--require-snapshot snapshot "thread-1")
+    (should-not (alist-get 'private_entry_request (alist-get 'thread snapshot)))))
+
+
+(ert-deftest test-assist-web-private-rejections-keep-only-fixed-codes ()
+  "Actual 409 callbacks distinguish a short phrase without exposing a body."
+  (dolist (code '("invalid_phrase_length" "no_store" "repository_busy" "invented-private-body"))
+    (with-temp-buffer
+      (setq-local emacsos-assist-web--thread-id "synthetic-thread")
+      (let ((emacsos-assist-web--requests nil) result)
+        (cl-letf (((symbol-function 'emacsos-assist-web--read-token) (lambda () "token"))
+                  ((symbol-function 'emacsos-assist-web--trustfiles) (lambda () nil))
+                  ((symbol-function 'run-at-time) (lambda (&rest _) nil))
+                  ((symbol-function 'url-retrieve)
+                   (lambda (_url callback &rest _)
+                     (let ((response (generate-new-buffer " *private-409*")))
+                       (with-current-buffer response
+                         (insert "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\n\r\n")
+                         (setq-local url-http-response-status 409
+                                     url-http-content-type "application/json"
+                                     url-http-end-of-headers (copy-marker (point)))
+                         (insert (json-encode `((detail . ((code . ,code) (extra . "invented-private-body"))))))
+                         (funcall callback '(:error (error http 409))))
+                       response))))
+          (emacsos-assist-web--request
+           "POST" "threads/synthetic-thread/secrets" nil
+           (lambda (value problem) (setq result (list value problem))) nil nil nil nil t))
+        (should-not (car result))
+        (should (eql (plist-get (cadr result) :status) 409))
+        (should (equal (plist-get (cadr result) :secret-code)
+                       (and (assoc code emacsos-assist-web--secret-rejections) code)))
+        (let ((notice (emacsos-assist-web--secret-notice 'save nil (cadr result))))
+          (should-not (string-match-p "invented-private-body" notice))
+          (when (equal code "invalid_phrase_length")
+            (should (string-match-p "12 to 1024 UTF-8 bytes" notice))
+            (should-not (string-match-p "busy" notice))))))))
+
+(ert-deftest test-assist-web-secret-unlock-unknown-outcome-is-not-a-rejection ()
+  (dolist (problem '((:kind timeout) (:kind transport) (:kind http :status 503)))
+    (with-temp-buffer
+      (setq-local emacsos-assist-web--thread-id "synthetic-thread")
+      (let (notice (posts 0))
+        (cl-letf (((symbol-function 'read-passwd)
+                   (lambda (&rest _) (copy-sequence "invented phrase only")))
+                  ((symbol-function 'message)
+                   (lambda (format-string &rest args)
+                     (setq notice (apply #'format format-string args))))
+                  ((symbol-function 'emacsos-assist-web--request)
+                   (lambda (_method _path _payload callback &rest _)
+                     (cl-incf posts)
+                     (funcall callback nil problem))))
+          (emacsos-assist-web-secret-unlock))
+        (should (= posts 1))
+        (should (string-match-p "unknown\\|unconfirmed" notice))
+        (should-not (string-match-p "rejected\\|failed" notice))))))
+
+
+(ert-deftest test-assist-web-secret-notices-separate-refusals-and-unknowns ()
+  (dolist (operation '(save unlock))
+    (dolist (problem '((:kind http :status 413 :text "invented-private-body")
+                       (:kind http :status 422 :text "invented-private-body")
+                       (:kind http :status 409 :secret-code "invalid_phrase_length")
+                       (:kind http :status 409 :secret-code "repository_busy")))
+      (let ((notice (emacsos-assist-web--secret-notice operation nil problem)))
+        (should (string-match-p "rejected" notice))
+        (should-not (string-match-p "invented-private-body" notice))))
+    (dolist (problem '((:kind http :status 409 :secret-code "store_unavailable")
+                       (:kind http :status 409 :secret-code "invented-private-body")
+                       (:kind http :status 500) (:kind parse) (:kind transport)))
+      (let ((notice (emacsos-assist-web--secret-notice operation nil problem)))
+        (should (string-match-p "unconfirmed.*unknown" notice))
+        (should-not (string-match-p "rejected\\|invented-private-body" notice)))))
+  (should (string-match-p "unconfirmed"
+           (emacsos-assist-web--secret-notice 'unlock nil nil)))
+  (should (equal "Secrets unlocked for this thread"
+           (emacsos-assist-web--secret-notice 'unlock '((unlocked . t)) nil))))
+
+(ert-deftest test-assist-web-private-body-refusals-use-fixed-http-notices ()
+  "Actual 413/422 callbacks retain refusal status without parsing raw input."
+  (dolist (status '(413 422))
+    (dolist (operation '(save unlock))
+      (with-temp-buffer
+        (setq-local emacsos-assist-web--thread-id "synthetic-thread")
+        (let ((emacsos-assist-web--requests nil) result)
+          (cl-letf (((symbol-function 'emacsos-assist-web--read-token) (lambda () "token"))
+                    ((symbol-function 'emacsos-assist-web--trustfiles) (lambda () nil))
+                    ((symbol-function 'run-at-time) (lambda (&rest _) nil))
+                    ((symbol-function 'url-retrieve)
+                     (lambda (_url callback &rest _)
+                       (let ((response (generate-new-buffer " *private-body-refusal*")))
+                         (with-current-buffer response
+                           (insert (format "HTTP/1.1 %d Refused\r\nContent-Type: application/json\r\n\r\n" status))
+                           (setq-local url-http-response-status status
+                                       url-http-content-type "application/json"
+                                       url-http-end-of-headers (copy-marker (point)))
+                           (insert "{\"detail\":\"invented-private-body\"}")
+                           (funcall callback `(:error (error http ,status))))
+                         response))))
+            (emacsos-assist-web--request
+             "POST" (concat "threads/synthetic-thread/secrets"
+                            (if (eq operation 'unlock) "/unlock" "")) nil
+             (lambda (value problem) (setq result (list value problem))) nil nil nil nil t))
+          (should-not (car result))
+          (should (eql (plist-get (cadr result) :status) status))
+          (let ((notice (emacsos-assist-web--secret-notice operation nil (cadr result))))
+            (should (string-match-p "rejected" notice))
+            (should-not (string-match-p "invented-private-body" notice))))))))

@@ -33,6 +33,308 @@
 (require 'url-util)
 (require 'wid-edit)
 
+(defvar-local emacsos-assist-web--secret-add-pending-p nil
+  "Whether this buffer is entering a private login or awaiting its save.")
+
+(defun emacsos-assist-web--secret-pending-p ()
+  "Return whether a live buffer is opening or saving this thread's login."
+  (let ((tid emacsos-assist-web--thread-id))
+    (and tid
+         (seq-some
+          (lambda (buffer)
+            (with-current-buffer buffer
+              (and (equal tid emacsos-assist-web--thread-id)
+                   emacsos-assist-web--secret-add-pending-p)))
+          (buffer-list)))))
+
+(defun emacsos-assist-web--secret-access-current-p (tid auth-epoch)
+  "Whether private entry still belongs to authorized TID at AUTH-EPOCH."
+  (and (equal tid emacsos-assist-web--thread-id)
+       (eql auth-epoch emacsos-assist-web--auth-epoch)
+       (not (eq emacsos-assist-web--denied t))))
+
+(defconst emacsos-assist-web--secret-rejections
+  '(("invalid_login_page" . "Use an HTTPS login URL without embedded credentials")
+    ("invalid_entry" . "Check label (1 to 80 characters), username (up to 320 UTF-8 bytes), and password (1 to 1024 UTF-8 bytes)")
+    ("invalid_phrase_length" . "Repository secret phrase must be 12 to 1024 UTF-8 bytes")
+    ("incorrect_phrase" . "Repository secret phrase is incorrect")
+    ("no_store" . "No secret store in this repository; use Add login to create it")
+    ("locked" . "Unlock this repository in this thread first")
+    ("request_changed" . "Private entry request changed; refresh before retry")
+    ("repository_busy" . "Repository is busy; wait for its work to finish before retry")
+    ("unlock_busy" . "Secret unlock is busy; retry when it finishes")
+    ("store_full" . "Repository secret store is full")
+    ("no_repository" . "This thread has no configured repository")
+    ("store_unavailable" . "Secret store needs verification; inspect Git status before retry"))
+  "Fixed notices for the private secret API's allowlisted failure codes.")
+
+(defun emacsos-assist-web--secret-notice (operation value problem)
+  "Describe private OPERATION's VALUE or PROBLEM using fixed safe text.
+Only acknowledged success and recognized refusal categories are conclusive."
+  (let ((action (if (eq operation 'unlock) "Secret unlock" "Login save"))
+        (code (plist-get problem :secret-code)))
+    (cond
+     ((and (not problem) (eq operation 'unlock)
+           (eq (alist-get 'unlocked value) t))
+      "Secrets unlocked for this thread")
+     ((and (not problem) (eq operation 'save) (alist-get 'id value))
+      (if (alist-get 'result_branch value)
+          "Encrypted login committed on a result branch; inspect Git status"
+        "Encrypted login saved to this thread's Git branch"))
+     ((eq (plist-get problem :kind) 'timeout)
+      (if (eq operation 'save)
+          "Login save timed out; saving may continue and chat may stay busy. Outcome unknown; inspect Git status before retry"
+        "Secret unlock timed out; outcome unknown. Unlocking may still complete"))
+     ((and (eql (plist-get problem :status) 409)
+           (not (equal code "store_unavailable"))
+           (assoc code emacsos-assist-web--secret-rejections))
+      (concat action " rejected: "
+              (cdr (assoc code emacsos-assist-web--secret-rejections))))
+     ((eql (plist-get problem :status) 413)
+      (concat action " rejected: private form exceeds the server request-size limit"))
+     ((eql (plist-get problem :status) 422)
+      (concat action " rejected: private form is invalid; reopen it before retry"))
+     ((memq (plist-get problem :status) '(401 403 404))
+      (concat action " rejected: access unavailable; reopen this thread before retry"))
+     ((memq (plist-get problem :kind) '(credentials busy))
+      (concat action " not submitted; check credentials or request budget"))
+     (t (concat action " unconfirmed; outcome unknown. Inspect Git status before retry; the operation may still complete")))))
+
+(defun emacsos-assist-web-secret-unlock ()
+  "Privately unlock this thread's credentials while its authorization is current."
+  (interactive)
+  (unless emacsos-assist-web--thread-id
+    (user-error "Open a repository thread first"))
+  (let ((tid emacsos-assist-web--thread-id)
+        (auth-epoch emacsos-assist-web--auth-epoch)
+        passphrase)
+    (unwind-protect
+        (if (not (emacsos-assist-web--secret-access-current-p tid auth-epoch))
+            (message "Secret entry canceled; thread access changed; refresh first")
+          (setq passphrase (read-passwd "Repository secret phrase (12 to 1024 UTF-8 bytes): "))
+          (if (not (emacsos-assist-web--secret-access-current-p tid auth-epoch))
+              (message "Secret entry canceled; thread access changed; refresh first")
+            (emacsos-assist-web--request
+             "POST" (format "threads/%s/secrets/unlock" tid)
+             `((passphrase . ,passphrase))
+             (lambda (value problem)
+               (message "%s" (emacsos-assist-web--secret-notice 'unlock value problem)))
+             nil nil nil nil t)))
+      (when passphrase (clear-string passphrase)))))
+
+(defvar-local emacsos-assist-web--secret-form-context nil
+  "Origin, thread, authorization epoch and public request for this form.")
+(defvar-local emacsos-assist-web--secret-form-fields nil
+  "Ephemeral native widgets for this private form.")
+(defvar-local emacsos-assist-web--secret-form-saving nil)
+
+(defun emacsos-assist-web--secret-form-cleanup ()
+  "Erase widget characters and properties without retaining undo or kill data."
+  (let ((inhibit-read-only t) (inhibit-modification-hooks t))
+    (erase-buffer)
+    (dolist (field emacsos-assist-web--secret-form-fields)
+      (widget-put (cdr field) :value ""))
+    (setq emacsos-assist-web--secret-form-fields nil))
+  (let ((origin (plist-get emacsos-assist-web--secret-form-context :origin)))
+    (when (and (not emacsos-assist-web--secret-form-saving) (buffer-live-p origin))
+      (with-current-buffer origin
+        (setq emacsos-assist-web--secret-add-pending-p nil))))
+  (setq emacsos-assist-web--secret-form-context nil))
+
+(defun emacsos-assist-web-secret-form-cancel ()
+  "Discard the private login form without submitting it."
+  (interactive)
+  (unless (derived-mode-p 'emacsos-assist-web-secret-form-mode)
+    (user-error "Open a private login form first"))
+  (let ((origin (plist-get emacsos-assist-web--secret-form-context :origin)))
+    (kill-buffer (current-buffer))
+    (when (buffer-live-p origin) (switch-to-buffer origin))))
+
+(defun emacsos-assist-web--secret-form-current-p ()
+  "Whether this form still belongs to its original authorized thread."
+  (let* ((context emacsos-assist-web--secret-form-context)
+         (origin (plist-get context :origin)))
+    (and (buffer-live-p origin)
+         (with-current-buffer origin
+           (emacsos-assist-web--secret-access-current-p
+            (plist-get context :tid) (plist-get context :auth))))))
+
+(defun emacsos-assist-web--secret-form-check ()
+  "Discard a form whose original thread authorization changed."
+  (unless (emacsos-assist-web--secret-form-current-p)
+    (emacsos-assist-web-secret-form-cancel)
+    (user-error "Secret entry canceled; thread access changed; refresh first")))
+
+(defun emacsos-assist-web--secret-origin-killed ()
+  "Discard private forms owned by the source buffer being killed."
+  (let ((origin (current-buffer)))
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer
+        (when (eq (plist-get emacsos-assist-web--secret-form-context :origin) origin)
+          (kill-buffer buffer))))))
+
+(defun emacsos-assist-web--secret-forms-invalidate ()
+  "Immediately erase private forms whose original access is no longer current."
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer
+      (when (and emacsos-assist-web--secret-form-context
+                 (not (emacsos-assist-web--secret-form-current-p)))
+        (kill-buffer buffer)))))
+
+(defun emacsos-assist-web-secret-form-submit ()
+  "Submit all private fields once through the existing private save endpoint."
+  (interactive)
+  (unless (derived-mode-p 'emacsos-assist-web-secret-form-mode)
+    (user-error "Open a private login form first"))
+  (emacsos-assist-web--secret-form-check)
+  (unless emacsos-assist-web--secret-form-saving
+    (let* ((form (current-buffer))
+           (context emacsos-assist-web--secret-form-context)
+           (origin (plist-get context :origin))
+           (tid (plist-get context :tid))
+           (request (plist-get context :request))
+           values)
+      (unwind-protect
+          (progn
+            (setq values (mapcar (lambda (field)
+                                   (cons (car field) (copy-sequence (widget-value (cdr field)))))
+                                 emacsos-assist-web--secret-form-fields))
+            (setq emacsos-assist-web--secret-form-saving t)
+            (message "Saving encrypted login; Git preparation and publication may take time")
+            (with-current-buffer origin
+              (emacsos-assist-web--request
+               "POST" (format "threads/%s/secrets" tid)
+               (append values (when request `((request_id . ,(alist-get 'id request)))))
+               (lambda (value problem)
+                 (when (buffer-live-p origin)
+                   (with-current-buffer origin
+                     (setq emacsos-assist-web--secret-add-pending-p nil)))
+                 (message "%s" (emacsos-assist-web--secret-notice 'save value problem))
+                 (when (and request (not problem) (alist-get 'id value)
+                            (buffer-live-p origin))
+                   (with-current-buffer origin (emacsos-assist-web-refresh-thread))))
+               nil nil nil nil t)))
+        (dolist (field values) (clear-string (cdr field)))
+        (when (buffer-live-p form) (kill-buffer form))
+        (when (buffer-live-p origin) (switch-to-buffer origin))))))
+
+(defvar emacsos-assist-web-secret-form-mode-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map widget-keymap)
+    (define-key map (kbd "C-c C-c") #'emacsos-assist-web-secret-form-submit)
+    (define-key map (kbd "C-c C-k") #'emacsos-assist-web-secret-form-cancel)
+    (define-key map (kbd "RET") #'widget-forward)
+    (define-key map [remap save-buffer] #'ignore)
+    (define-key map [remap write-file] #'ignore)
+    map))
+
+(define-derived-mode emacsos-assist-web-secret-form-mode fundamental-mode "Private login"
+  "Ephemeral native credential form; C-c C-c saves and C-c C-k cancels."
+  (buffer-disable-undo)
+  (setq-local buffer-auto-save-file-name nil)
+  (setq-local buffer-offer-save nil)
+  (setq-local create-lockfiles nil)
+  (setq-local select-active-regions nil)
+  (setq-local interprogram-cut-function #'ignore)
+  ;; Native secret widgets keep original characters in text properties.
+  ;; Do not copy any form text or properties into the kill ring or clipboard.
+  (setq-local filter-buffer-substring-function (lambda (begin end delete)
+                                                 (when delete (delete-region begin end))
+                                                 ""))
+  (add-hook 'kill-buffer-hook #'emacsos-assist-web--secret-form-cleanup nil t)
+  (add-hook 'pre-command-hook #'emacsos-assist-web--secret-form-check nil t)
+  (add-hook 'post-command-hook #'clear-this-command-keys nil t))
+
+(defun emacsos-assist-web--secret-form-inserted (begin end _old)
+  "Preserve literal mask characters before native widget masking BEGIN to END.
+Native widget masking skips an already equal mask character; it still needs
+its own original-character property, without inheriting a neighbor's value."
+  (when-let ((field (widget-field-find begin)))
+    (when (widget-get field :secret)
+      (with-silent-modifications
+        (remove-text-properties begin end '(secret nil))
+        (let ((position begin))
+          (while (< position end)
+            (when (eq (char-after position) (widget-get field :secret))
+              (put-text-property position (1+ position) 'secret (char-after position)))
+            (setq position (1+ position))))))))
+
+(defun emacsos-assist-web--secret-add-when-ready (origin tid auth-epoch request status error)
+  "Open one native private form for ORIGIN's exact TID and AUTH-EPOCH."
+  (when (and (buffer-live-p origin)
+             (buffer-local-value 'emacsos-assist-web--secret-add-pending-p origin))
+    (if-let ((minibuffer-window (active-minibuffer-window)))
+        (let (resume)
+          (setq resume
+                (lambda ()
+                  (remove-hook 'minibuffer-exit-hook resume t)
+                  (run-at-time 0 nil #'emacsos-assist-web--secret-add-when-ready
+                               origin tid auth-epoch request status error)))
+          (with-current-buffer (window-buffer minibuffer-window)
+            (add-hook 'minibuffer-exit-hook resume nil t)))
+      (with-current-buffer origin
+	(if (or error
+		(not (eq (window-buffer (selected-window)) origin))
+		(not (emacsos-assist-web--secret-access-current-p tid auth-epoch)))
+            (progn
+              (setq emacsos-assist-web--secret-add-pending-p nil)
+              (message "Secret store unavailable or thread access changed; refresh first"))
+          (add-hook 'kill-buffer-hook #'emacsos-assist-web--secret-origin-killed nil t)
+          (let ((form (generate-new-buffer "*Private login*")))
+            (with-current-buffer form
+              (emacsos-assist-web-secret-form-mode)
+              (setq emacsos-assist-web--secret-form-context
+                    (list :origin origin :tid tid :auth auth-epoch :request request))
+              (widget-insert "Private login: C-c C-c saves\nTab moves; C-c C-k cancels\n\n")
+              (dolist (spec (append '((label "Label" nil) (login_url "HTTPS login URL" nil)
+                                      (username "Username" t) (password "Password" t))
+                                    (unless (eq (alist-get 'unlocked status) t)
+                                      '((passphrase "Repository phrase (12 to 1024 UTF-8 bytes)" t)))))
+		(let* ((key (car spec))
+                       (initial (pcase key ('label (alist-get 'label request))
+                                       ('login_url (alist-get 'login_page request))))
+                       (map (copy-keymap widget-field-keymap)))
+                  (define-key map (kbd "RET") #'widget-forward)
+                  (define-key map (kbd "C-c C-c") #'emacsos-assist-web-secret-form-submit)
+                  (define-key map (kbd "C-c C-k") #'emacsos-assist-web-secret-form-cancel)
+                  (widget-insert (concat (cadr spec) ":\n"))
+                  (push (cons key (widget-create (if (and request (memq key '(label login_url)))
+                                                     'item 'editable-field) :format "%v\n" :value (or initial "")
+						     :secret (and (nth 2 spec) ?*) :keymap map
+						     :action #'ignore :notify #'ignore))
+			emacsos-assist-web--secret-form-fields)))
+              (setq emacsos-assist-web--secret-form-fields
+                    (nreverse emacsos-assist-web--secret-form-fields))
+              (widget-create 'push-button :keymap emacsos-assist-web-secret-form-mode-map :notify (lambda (&rest _) (emacsos-assist-web-secret-form-submit))
+                             "Save encrypted login")
+              (widget-insert " ")
+              (widget-create 'push-button :keymap emacsos-assist-web-secret-form-mode-map :notify (lambda (&rest _) (emacsos-assist-web-secret-form-cancel))
+                             "Cancel")
+              (widget-setup)
+              (buffer-disable-undo)
+              (add-hook 'after-change-functions #'emacsos-assist-web--secret-form-inserted nil t)
+              (goto-char (point-min))
+              (widget-forward 1)
+              (set-buffer-modified-p nil))
+            (switch-to-buffer form)))))))
+
+(defun emacsos-assist-web-secret-add (&optional request)
+  "Privately add one encrypted login, using public REQUEST when supplied."
+  (interactive)
+  (unless emacsos-assist-web--thread-id
+    (user-error "Open a repository thread first"))
+  (unless (emacsos-assist-web--secret-pending-p)
+    (let ((tid emacsos-assist-web--thread-id)
+          (auth-epoch emacsos-assist-web--auth-epoch)
+          (origin (current-buffer)))
+      (setq emacsos-assist-web--secret-add-pending-p t)
+      (emacsos-assist-web--request
+       "GET" (format "threads/%s/secrets" tid) nil
+       (lambda (status error)
+         ;; The HTTP callback may run in a process sentinel.
+         (run-at-time 0 nil #'emacsos-assist-web--secret-add-when-ready
+                      origin tid auth-epoch request status error))))))
+
 (declare-function emacsos--render-page "os")
 (declare-function emacsos--fit-pixel-width "os" (text pixels &optional face))
 (defvar url-http-content-type)
@@ -328,6 +630,7 @@ Close approval previews after latching denial on every peer."
         (unless (eq buffer source)
           (with-current-buffer buffer
             (emacsos-assist-web--canonical-denied-local status))))
+      (emacsos-assist-web--secret-forms-invalidate)
       (dolist (buffer targets)
         (when (buffer-live-p buffer)
           (with-current-buffer buffer
@@ -378,6 +681,7 @@ Only this buffer's observed server Run can claim the gate."
                         :origin new-owner)
                   emacsos-assist-web--run-outcome-uncertain))
           (setq emacsos-assist-web--denied 'run)
+          (emacsos-assist-web--secret-forms-invalidate)
           (emacsos-assist-web--lifecycle-warning
            "Run status unavailable; Refresh thread")
           (dolist (buffer (buffer-list))
@@ -443,7 +747,9 @@ Only this buffer's observed server Run can claim the gate."
                 ((error quit) nil)))))))
     (unless strong
       (setq emacsos-assist-web--denied 'run
-            emacsos-assist-web--run-recheck-needed epoch)
+            emacsos-assist-web--run-recheck-needed epoch))
+    (emacsos-assist-web--secret-forms-invalidate)
+    (unless strong
       (emacsos-assist-web--lifecycle-warning
        (format "Run status unavailable (%d); Refresh thread" status))
       ;; One newer thread GET determines access, not the Run outcome.
@@ -1050,6 +1356,21 @@ MAX-MESSAGES and MAX-BYTES override the ordinary wire-snapshot limits."
                      (alist-get 'thread value)))
         (messages (and (emacsos-assist-web--object-p value)
                        (alist-get 'messages value))))
+    (when (emacsos-assist-web--object-p thread)
+      (let ((request (alist-get 'private_entry_request thread)))
+        (unless (or (null request)
+                    (and (emacsos-assist-web--object-p request)
+                         (stringp (alist-get 'id request))
+                         (string-match-p "\\`[0-9a-f]\\{32\\}\\'"
+                                         (alist-get 'id request))
+                         (emacsos-assist-web--valid-catalog-text-p
+                          (alist-get 'label request))
+                         (<= (length (alist-get 'label request)) 80)
+                         (let ((page (alist-get 'login_page request)))
+                           (and (stringp page) (<= (length page) 2048)
+                                (emacsos-conversation-valid-text-p page)
+                                (string-match-p "\\`https://[^[:space:]]+\\'" page)))))
+          (setf (alist-get 'private_entry_request thread) nil))))
     (unless (and (emacsos-assist-web--object-p thread)
                  (assq 'messages value)
                  (emacsos-assist-web--valid-id-p (alist-get 'id thread))
@@ -1523,9 +1844,9 @@ nil or a signal leaves that status unacknowledged for a later bounded retry."
        (eql (plist-get owner :terminal-generation) emacsos-assist-web--run-check-generation)))
 
 (defun emacsos-assist-web--http-access-status
-    (origin method path status &optional early-failure run-owner request-tid git-get-owner)
-  "Classify ORIGIN's thread, approval, Run GET or read-receipt access failure.
-METHOD and PATH identify the exact endpoint, including the thread Git GET.
+    (origin method path status &optional early-failure run-owner request-tid access-owner)
+  "Classify ORIGIN's thread, approval, Run, Git, or secret access failure.
+METHOD and PATH identify the exact endpoint.
 STATUS is read before JSON
 parsing, so a malformed denial body cannot hide a 401, 403, or 404.
 EARLY-FAILURE applies only to the canonical thread GET.  Approval GETs
@@ -1533,7 +1854,7 @@ classify only definitive 401, 403, or 404 access denials.
 RUN-OWNER prevents a retired or superseded exact Run GET from relatching Run denial.
 REQUEST-TID is the trusted origin thread captured before an async request; it
 lets a definitive denial fence a live same-T peer if ORIGIN was killed.
-GIT-GET-OWNER binds a Git GET to shared thread request-start order. A
+ACCESS-OWNER binds a Git or secret request to shared thread request-start order. A
 definitive denial wins unless a later-started canonical GET validated access.
 Return non-nil when the access notification completed or the exact Run
 status is safely ignored as stale; nil permits a bounded later retry."
@@ -1541,14 +1862,16 @@ status is safely ignored as stale; nil permits a bounded later retry."
                  (and (equal method "POST")
                       (memq status '(401 403))
                       (stringp path)
-                      (string-match-p "\\`threads/[^/]+/open\\'" path)))
+                      (string-match-p
+                       "\\`threads/[^/]+/\\(?:open\\|secrets\\(?:/unlock\\)?\\)\\'"
+                       path)))
              (or (memq status '(401 403 404)) early-failure)
              (stringp path)
-             (or (not git-get-owner)
+             (or (not access-owner)
                  (when-let ((record (emacsos-assist-web--thread-safety-record
                                      request-tid)))
-                   (and (eq (car git-get-owner) record)
-                        (> (cdr git-get-owner)
+                   (and (eq (car access-owner) record)
+                        (> (cdr access-owner)
                            (plist-get record :git-auth-floor))))))
     (condition-case nil
         (let ((thread-get (or (and (equal method "POST")
@@ -1557,7 +1880,7 @@ status is safely ignored as stale; nil permits a bounded later retry."
                                       (string-match "\\`threads/\\([^/]+\\)/assets\\(?:\\?.*\\)?\\'" path))
                             (string-match
                            (if (memq status '(401 403 404))
-                               "\\`threads/\\([^/]+\\)\\(?:/approvals?\\|/git\\)?\\'"
+                               "\\`threads/\\([^/]+\\)\\(?:/approvals?\\|/git\\|/secrets\\(?:/unlock\\)?\\)?\\'"
                              "\\`threads/\\([^/]+\\)\\'") path)))
               (tid nil)
               (run-id nil))
@@ -1595,9 +1918,13 @@ status is safely ignored as stale; nil permits a bounded later retry."
       ((error quit) nil))))
 
 (defun emacsos-assist-web--git-request-error (status kind &optional detail)
-  "Return a bounded typed Git error for STATUS, KIND and local DETAIL.
+  "Return a bounded typed Git error for STATUS, KIND and safe DETAIL.
+DETAIL is a local failure category or an allowlisted private rejection code.
 The ordinary chat callback continues to receive its original error string."
-  (list :kind (cond ((and (integerp status) (<= 400 status 599)) 'http)
+  (list :secret-code (and (stringp detail)
+                          (assoc detail emacsos-assist-web--secret-rejections)
+                          detail)
+        :kind (cond ((and (integerp status) (<= 400 status 599)) 'http)
                     ((memq detail '(busy timeout trust)) detail)
                     (t kind))
         :status (and (integerp status) status)
@@ -1844,6 +2171,7 @@ ARRAY-TYPE defaults to `list' and OBJECT-TYPE defaults to `alist'.
 GIT-TYPED-ERROR opts only this caller into a bounded (:kind :status :text)
 error instead of the legacy string.  A Git probe's nondiagnostic failure
 does not downgrade a separate chat-accepted Git observation.
+Private secret POST failures may also include an allowlisted :secret-code.
 RAW-RESPONSE reads bounded asset bytes/validators instead of JSON.
 JSON strings may be Unicode text or pre-encoded UTF-8 bytes; normalize text
 before serialization and turn headers/body into bytes at this boundary."
@@ -1862,15 +2190,20 @@ before serialization and turn headers/body into bytes at this boundary."
         (git-thread-get
          (and git-typed-error (equal method "GET") request-tid
               (equal path (concat "threads/" request-tid "/git"))))
-        (git-access-record
-         (when (or canonical-thread-get git-thread-get)
+        (secret-access-request
+         (and request-tid
+              (member path (list (concat "threads/" request-tid "/secrets")
+                                 (concat "threads/" request-tid "/secrets/unlock")))))
+        (access-record
+         (when (or canonical-thread-get git-thread-get secret-access-request)
            (emacsos-assist-web--thread-safety-record request-tid t)))
         (request-order
-         (when git-access-record
-           (cl-incf (plist-get git-access-record :git-request-order))))
-        (git-get-owner (when git-thread-get (cons git-access-record request-order)))
+         (when access-record
+           (cl-incf (plist-get access-record :git-request-order))))
+        (access-owner (when (or git-thread-get secret-access-request)
+                        (cons access-record request-order)))
         (canonical-get-owner
-         (when canonical-thread-get (cons git-access-record request-order)))
+         (when canonical-thread-get (cons access-record request-order)))
         token token-error)
     (when canonical-thread-get (setq emacsos-assist-web--asset-refresh-pending nil))
     (condition-case error
@@ -1941,7 +2274,7 @@ before serialization and turn headers/body into bytes at this boundary."
                              (condition-case nil
                                  (emacsos-assist-web--http-access-status
                                   origin method path status (not git-typed-error)
-                                  run-owner request-tid git-get-owner)
+                                  run-owner request-tid access-owner)
                                ((error quit) nil)))
                        (when (and (not git-failure-notified)
                                   canonical-thread-get
@@ -1995,7 +2328,7 @@ before serialization and turn headers/body into bytes at this boundary."
                            url
                            (lambda (transport-status)
                              (let ((response-buffer (current-buffer))
-                                   value problem
+                                   value problem secret-code
                                          (status (and (boundp 'url-http-response-status)
                                                       url-http-response-status)))
                                (unless (and (eql observed-http-status status)
@@ -2005,9 +2338,20 @@ before serialization and turn headers/body into bytes at this boundary."
                                            (condition-case nil
                                                (emacsos-assist-web--http-access-status
                                                 origin method path status nil
-                                                run-owner request-tid git-get-owner)
+                                                run-owner request-tid access-owner)
                                              ((error quit) nil)))))
                                ;; url-http marks complete 4xx/5xx responses as errors.
+                               (if (and git-typed-error secret-access-request
+                                        (equal method "POST") (eql status 409))
+                                   (progn
+                                     (condition-case nil
+                                         (setq secret-code
+                                               (alist-get 'code
+                                                (alist-get 'detail
+                                                 (emacsos-assist-web--response-json
+                                                  response-buffer t))))
+                                       ((error quit) nil))
+                                     (setq problem "Private secret request rejected"))
                                (if (and (plist-get transport-status :error)
                                         (not (and raw-response (eql status 304)))
                                         (not (and allow-status
@@ -2024,7 +2368,7 @@ before serialization and turn headers/body into bytes at this boundary."
                                               response-buffer allow-status array-type object-type)))
 				   ((error quit)
 				    (setq problem
-					  (error-message-string parse-error)))))
+					  (error-message-string parse-error))))))
 			       ;; Buffer hooks are optional presentation cleanup.  Even if
 			       ;; one signals, finish must fence a failed canonical read and
 			       ;; deliver its callback exactly once.
@@ -2042,11 +2386,11 @@ before serialization and turn headers/body into bytes at this boundary."
 			       (finish value problem status
                                        (if (plist-get transport-status :error)
                                            'transport 'parse)
-                                       (when (memq
+                                       (or secret-code (when (memq
                                               (car-safe
                                                (plist-get transport-status :error))
                                               '(tls gnutls-error))
-                                         'trust))))
+                                         'trust)))))
                            nil t t)))
                   (when (buffer-live-p response)
                     (with-current-buffer response
@@ -2090,7 +2434,7 @@ before serialization and turn headers/body into bytes at this boundary."
                                   (emacsos-assist-web--http-access-status
                                    origin method path observed-http-status
                                    (not git-typed-error) run-owner
-                                   request-tid git-get-owner)))
+                                   request-tid access-owner)))
 			  (set-process-filter active nil)
 			  (set-process-sentinel active nil)
 			  (when (process-live-p active) (delete-process active))
@@ -2106,7 +2450,7 @@ before serialization and turn headers/body into bytes at this boundary."
                                     (or git-failure-notified
                                         (emacsos-assist-web--http-access-status
                                          origin method path status nil run-owner
-                                         request-tid git-get-owner)))
+                                         request-tid access-owner)))
                             ;; A non-denial status is parsed later.  It is
                             ;; not evidence that malformed JSON or transport
                             ;; failure proves thread access denial.
@@ -3310,6 +3654,17 @@ Return whether its independent editable draft was saved locally."
                  "Review pending action" "Approvals and results") 'follow-link t
              'action (lambda (_) (emacsos-assist-web-review-approval source)))
             (insert "\n\n")))
+        (when-let ((request (alist-get 'private_entry_request thread)))
+          (let ((source (current-buffer)))
+            (insert-text-button
+             (format "Add requested login: %s (%s)"
+                     (alist-get 'label request) (alist-get 'login_page request))
+             'follow-link t
+             'action (lambda (_)
+                       (when (buffer-live-p source)
+                         (with-current-buffer source
+                           (emacsos-assist-web-secret-add request)))))
+            (insert "\n\n")))
         (let ((emacsos-conversation--image-work-budget (cons (* 1024 1024) 16))
               (emacsos-conversation--image-cache (make-hash-table :test 'equal))
               (emacsos--chat-presentation-max-bytes
@@ -4189,6 +4544,8 @@ retry; accepted Runs and scheduling belong to the server, not a client FIFO."
     (cond
      ((eq emacsos--assist-active-surface 'chat)
       (message "Another local chat response is active; editable draft retained"))
+     ((emacsos-assist-web--secret-pending-p)
+      (message "Waiting for private login; editable draft retained"))
      ((plist-get emacsos-assist-web--http-draft :posting)
       (message "Waiting for HTTP acceptance; editable draft retained"))
      ((string-empty-p (string-trim text)) (message "Nothing to send"))
@@ -4603,6 +4960,10 @@ ordinary interactive `find-file' prompt and navigation."
             #'emacsos-assist-web-previous-message)
 (define-key emacsos-assist-web-mode-map (kbd "C-c f")
             #'emacsos-assist-web-next-message)
+(define-key emacsos-assist-web-mode-map (kbd "C-c s")
+            #'emacsos-assist-web-secret-add)
+(define-key emacsos-assist-web-mode-map (kbd "C-c u")
+            #'emacsos-assist-web-secret-unlock)
 
 (define-key emacsos-assist-web-mode-map (kbd "RET")
             #'emacsos-conversation-activate-or-newline)
