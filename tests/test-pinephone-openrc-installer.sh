@@ -14,6 +14,7 @@ docker run --rm --network none -i \
     -v "$repo_dir:/repo:ro" \
 python:3.13-alpine /bin/sh -s <<'CONTAINER'
 set -eu
+. /source/openrc-runtime
 
 refresh_keyboard_digests() {
     EMACSOS_WVKBD_SHA256=$(sha256sum \
@@ -29,7 +30,7 @@ addgroup -S user
 adduser -S -D -H -h /home/user -s /bin/sh -G user user
 install -d -o user -g user -m 0700 /home/user /home/user/.cache \
     /home/user/.cache/emacsos-openrc-stage
-for name in openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config \
+for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
     openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
@@ -72,6 +73,7 @@ printf '%s\n' '#!/bin/sh' \
     'printf "%s\\n" "apk $*" >>/tmp/apk-log' \
     'printf "%s\\n" "apk $*" >>/tmp/transaction-log' \
     'if [ -e /tmp/block-apk ]; then exec sleep 300; fi' \
+    'if [ "${1-}" = add ] && [ "${2-}" != --simulate ] && [ -e /tmp/python-bootstrap ]; then cp /tmp/python-bootstrap /usr/bin/python3; chmod 0755 /usr/bin/python3; fi' \
     'if [ "${1-}" = add ]; then for package do [ "$package" != py3-dbus ] || touch /tmp/py3-dbus-present; done; fi' \
     'exit 0' \
     >/usr/bin/apk
@@ -265,6 +267,7 @@ for executable in dbus-run-session pipewire pipewire-pulse wireplumber waydroid 
     install -m 0755 /bin/true "/usr/bin/$executable"
 done
 printf '%s\n' '#!/bin/sh' \
+    'if [ "${3-}" = provider-check ]; then [ ! -e /tmp/native-provider-invalid ]; exit $?; fi' \
     'if [ "${1-}" = -I ] && [ "${2-}" = - ] && [ "$#" -eq 3 ]; then' \
     '  exec /usr/local/bin/python3 "$@"' \
     'fi' \
@@ -320,6 +323,24 @@ printf '%s\n' \
     'tty2::respawn:/sbin/getty 38400 tty2' >/etc/inittab
 chown root:root /etc/inittab
 chmod 0644 /etc/inittab
+
+# Fresh dependency installation bootstraps Python before native preflight.
+# An invalid provider still rejects before payload publication or UI activation.
+mv /usr/bin/python3 /tmp/python-bootstrap
+[ ! -e /usr/bin/python3 ]
+touch /tmp/native-provider-invalid
+: >/tmp/rc-service-log
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /source/openrc-install-root >/tmp/native-install-reject.out 2>&1; then
+    printf '%s\n' 'fresh installer accepted missing native dependency' >&2
+    exit 1
+fi
+grep -F 'native sleep dependency is not ready' /tmp/native-install-reject.out >/dev/null
+[ ! -e /etc/init.d/emacsos-ui ]
+! grep -F 'rc-service emacsos-ui stop' /tmp/rc-service-log >/dev/null
+[ -x /usr/bin/python3 ] || { printf '%s\n' 'native preflight ran before Python bootstrap' >&2; exit 1; }
+rm /tmp/python-bootstrap
+rm /tmp/native-provider-invalid
 
 # Caller-supplied reviewed digests bind the root snapshot to the build that
 # was verified before transfer, not merely to the user-writable stage.
@@ -405,7 +426,8 @@ rm -f /tmp/fail-ui-stuck
 rc-service emacsos-ui stop >/dev/null
 rm -rf /var/lib/emacsos-openrc-state /usr/local/share/emacsos-openrc \
     /var/lib/emacsos-lab /etc/emacsos-openrc
-rm -f /etc/init.d/emacsos-ui \
+rm -f /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf \
+    /etc/init.d/emacsos-ui \
     /etc/dbus-1/system.d/99-emacsos-waydroid.conf \
     /usr/local/share/dbus-1/system-services/id.waydro.Container.service \
     /usr/local/libexec/emacsos-waydroid-container \
@@ -476,7 +498,7 @@ DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
 [ -x /usr/local/sbin/emacsos-openrc-device ]
 [ -x /etc/init.d/emacsos-ui ]
 [ "$(id -Gn emacsos-lab | tr ' ' '\n' | grep -Exc 'audio|seat|video')" -eq 3 ]
-grep -F 'apk add --simulate sway swayidle emacs-pgtk emacs-magit emacs-vterm git openssh-client-default grim wtype wvkbd seatd seatd-openrc firefox mobile-config-firefox waydroid pipewire-pulse alsa-ucm-conf coreutils doas flock util-linux-misc eg25-manager modemmanager modemmanager-openrc mobile-broadband-provider-info pinephone-callaudiod alsa-utils' \
+grep -Fx "apk add --simulate $runtime_packages $browser_policy_packages $hardware_packages" \
     /tmp/apk-log >/dev/null
 grep -F 'rc-service emacsos-ui start' /tmp/rc-service-log >/dev/null
 grep -F 'rc-service eg25-manager start' /tmp/rc-service-log >/dev/null
@@ -497,6 +519,7 @@ fi
 [ -f /usr/local/share/dbus-1/system-services/id.waydro.Container.service ]
 [ -f /etc/dbus-1/system.d/99-emacsos-waydroid.conf ]
 [ -x /usr/local/libexec/emacsos-waydroid-container ]
+cmp -s /source/openrc-wireplumber.conf /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
 cmp -s /source/openrc-doas.conf /etc/doas.d/95-emacsos-ui.conf
 [ "$(stat -c '%U:%G:%a:%h:%F' /etc/doas.d/95-emacsos-ui.conf)" = \
     'root:root:600:1:regular file' ]
@@ -551,7 +574,7 @@ touch /tmp/require-new-keyboard
 install -o root -g root -m 0755 /bin/true \
     /usr/local/sbin/emacsos-openrc-suspend
 printf '%s\n' \
-    'permit nopass emacsos-lab as root cmd /usr/local/sbin/emacsos-openrc-suspend args' \
+    'permit nopass emacsos-lab as root cmd /usr/local/sbin/emacsos-openrc-suspend args request' \
     >/etc/doas.d/95-emacsos-ui-suspend.conf
 chown root:root /etc/doas.d/95-emacsos-ui-suspend.conf
 chmod 0600 /etc/doas.d/95-emacsos-ui-suspend.conf
@@ -808,6 +831,13 @@ assert_preflight_rejection() {
     fi
 }
 
+# Configuration parents must not redirect this new root-owned payload.
+mv /etc/wireplumber/wireplumber.conf.d /etc/wireplumber/real-conf
+ln -s /etc/wireplumber/real-conf /etc/wireplumber/wireplumber.conf.d
+assert_preflight_rejection wireplumber-directory-symlink
+rm /etc/wireplumber/wireplumber.conf.d
+mv /etc/wireplumber/real-conf /etc/wireplumber/wireplumber.conf.d
+
 awk '
     /^preflight_destination_directories$/ { destination = NR }
     /^preflight_backup_sources$/ { backup = NR }
@@ -820,6 +850,11 @@ awk '
                current < snapshot && legacy < snapshot)
     }
 ' /tmp/openrc-update-root
+
+# An absent/wrong native provider/config cannot reach UI stop or payload change.
+touch /tmp/native-provider-invalid
+assert_preflight_rejection native-provider
+rm /tmp/native-provider-invalid
 
 # A modified pinned font must fail digest validation before the UI stops.
 printf '%s\n' tampered-font >/home/user/.cache/emacsos-openrc-update/inter.ttf
@@ -949,6 +984,10 @@ rm -f /usr/local/bin/wvkbd-emacos \
     /usr/local/share/licenses/wvkbd-emacos/wordninja.txt
 rmdir /usr/local/share/licenses/wvkbd-emacos
 
+# A failed update restores the previous native default and preserves user volume.
+printf '%s\n' old-capture-default >/etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
+install -d -o emacsos-lab -g emacsos-lab -m 0700 /var/lib/emacsos-lab/.local/state/wireplumber
+printf '%s\n' user-selected-volume >/var/lib/emacsos-lab/.local/state/wireplumber/default-routes
 printf '%s\n' old-session >/usr/local/share/emacsos-openrc/session
 printf '%s\n' old-sway-after >/usr/local/share/emacsos-openrc/sway.config
 printf '%s\n' old-power-after >/usr/local/share/emacsos-openrc/session-power
@@ -967,6 +1006,8 @@ if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=use
     printf '%s\n' 'injected update failure was accepted' >&2
     exit 1
 fi
+[ "$(cat /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf)" = old-capture-default ]
+[ "$(cat /var/lib/emacsos-lab/.local/state/wireplumber/default-routes)" = user-selected-volume ]
 [ "$(cat /usr/local/share/emacsos-openrc/session)" = old-session ]
 [ "$(cat /usr/local/share/emacsos-openrc/sway.config)" = old-sway-after ]
 [ "$(cat /usr/local/share/emacsos-openrc/session-power)" = old-power-after ]
@@ -979,6 +1020,8 @@ fi
 
 DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
     /bin/sh /tmp/openrc-update-root
+cmp -s /source/openrc-wireplumber.conf /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
+[ "$(cat /var/lib/emacsos-lab/.local/state/wireplumber/default-routes)" = user-selected-volume ]
 cmp -s /source/emacsos-ui.initd /etc/init.d/emacsos-ui
 cmp -s /source/openrc-process-group /usr/local/share/emacsos-openrc/process-group
 [ "$(stat -c '%U:%G:%a:%h:%F' /etc/init.d/emacsos-ui)" = \
@@ -1020,7 +1063,7 @@ rm -f /tmp/py3-dbus-present
 DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
     /bin/sh /tmp/openrc-update-root
 [ -e /tmp/py3-dbus-present ]
-dbus_install_line=$(grep -nFx 'apk add py3-dbus py3-requests py3-yaml emacs-magit git openssh-client-default' /tmp/transaction-log | cut -d: -f1)
+dbus_install_line=$(grep -nFx "apk add $runtime_packages $browser_policy_packages $hardware_packages" /tmp/transaction-log | cut -d: -f1)
 ui_stop_line=$(grep -nFx 'rc-service emacsos-ui stop' /tmp/transaction-log | cut -d: -f1)
 [ "$dbus_install_line" -lt "$ui_stop_line" ]
 if sed -n "$((ui_stop_line + 1)),\$p" /tmp/transaction-log | grep -q '^apk '; then
@@ -1039,7 +1082,7 @@ if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=use
     exit 1
 fi
 rm -f /tmp/block-apk
-grep -F 'apk add --simulate py3-dbus' /tmp/transaction-log >/dev/null
+grep -Fx "apk add --simulate $runtime_packages $browser_policy_packages $hardware_packages" /tmp/transaction-log >/dev/null
 if grep -F 'rc-service emacsos-ui stop' /tmp/transaction-log >/dev/null; then
     printf '%s\n' 'blocked apk stopped the UI' >&2
     exit 1

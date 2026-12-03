@@ -503,6 +503,36 @@ class CheckoutTest(unittest.TestCase):
                                       self.request["thread_id"])
         self.assertFalse(target.exists())
 
+    def test_unmapped_repository_reaches_client_as_actionable_refusal(self):
+        desktop_home = Path(self.temporary.name) / "desktop-home"
+        config = desktop_home / ".config" / "emacsos"
+        config.mkdir(parents=True, mode=0o700)
+        mapped_key = "b" * 20
+        remotes = config / "assist-git-remotes.json"
+        contents = json.dumps({mapped_key: "ssh://git@example.test/other.git"})
+        remotes.write_text(contents)
+        os.chmod(remotes, 0o600)
+        environment = dict(os.environ, HOME=str(desktop_home), PYTHONDONTWRITEBYTECODE="1")
+        process = subprocess.run([sys.executable, str(SCRIPT)],
+                                 input=json.dumps(self.request), text=True,
+                                 capture_output=True, check=True, env=environment)
+        response = json.loads(process.stdout)
+        message = ("Git setup is missing this repository in assist-git-remotes.json; "
+                   "provision its approved SSH URL")
+        self.assertFalse(response["ok"])
+        self.assertEqual(response["error"], message)
+        self.assertNotIn(str(desktop_home), response["error"])
+        self.assert_client_receipt(response, error=message,
+                                   header="Git setup is missing this repository")
+        self.assertFalse(self.workspaces.joinpath(self.request["repo_key"]).exists())
+        self.assertEqual(remotes.read_text(), contents)
+
+    def test_present_null_repository_mapping_remains_invalid(self):
+        with patch.object(helper, "desktop_git_file", return_value=json.dumps(
+                {self.request["repo_key"]: None}).encode()):
+            with self.assertRaisesRegex(helper.Refusal, "^Git repository map is invalid$"):
+                self.real_configured_source(Path("unused"), self.request["repo_key"])
+
     def legacy_fixture(self, relative=False):
         cache = Path(self.temporary.name) / "cache"
         for name in ("routes", "checkouts", "locks"):
