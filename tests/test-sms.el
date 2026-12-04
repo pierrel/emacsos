@@ -135,7 +135,9 @@
 (ert-deftest emacsos-sms-interactive-validation-error-is-visible ()
   (test-sms--with-ui
     (let ((answers '("Ana" "hi")) shown)
-      (cl-letf (((symbol-function 'read-string)
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (&rest _) (pop answers)))
+                ((symbol-function 'read-string)
                  (lambda (&rest _) (pop answers)))
                 ((symbol-function 'message)
                  (lambda (format-string &rest args)
