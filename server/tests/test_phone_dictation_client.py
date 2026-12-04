@@ -62,3 +62,39 @@ def test_release_drains_already_recorded_pcm_before_final_decode(monkeypatch):
         dictation.dictate(recorder, None, "unused")
     assert decoded == [b"\x00\x01" * 100]
     assert inserted == [(["wtype", "-"], b"synthetic speech ")]
+
+
+def test_listening_requires_retained_pcm_and_preserves_onset(monkeypatch):
+    """A blocked recorder cannot announce readiness; the onset reaches decode."""
+    import threading
+
+    control_read, control_write = os.pipe()
+    audio_read, audio_write = os.pipe()
+    status_read, status_write = os.pipe()
+    onset = b"\x01\x02" * 100
+    decoded = []
+    with os.fdopen(control_read, "rb", buffering=0) as control, os.fdopen(audio_read, "rb", buffering=0) as audio:
+        stopped = False
+        def stop():
+            nonlocal stopped
+            if not stopped:
+                os.close(audio_write)
+                stopped = True
+        monkeypatch.setattr(dictation.sys, "stdin", SimpleNamespace(buffer=control, fileno=control.fileno))
+        monkeypatch.setattr(dictation.sys, "stdout", SimpleNamespace(fileno=lambda: status_write))
+        monkeypatch.setattr(dictation, "focused_window", lambda: 42)
+        monkeypatch.setattr(dictation, "decode", lambda _s, _u, sample: decoded.append(sample) or "")
+        worker = threading.Thread(target=dictation.dictate, args=(SimpleNamespace(stdout=audio, terminate=stop), None, "unused"))
+        worker.start()
+        try:
+            assert not dictation.select.select([status_read], [], [], .15)[0]
+            os.write(audio_write, onset)
+            assert dictation.select.select([status_read], [], [], 1)[0]
+            assert os.read(status_read, 1) == b"R"
+        finally:
+            os.close(control_write)
+            worker.join(timeout=2)
+            os.close(status_read)
+            os.close(status_write)
+        assert not worker.is_alive()
+    assert decoded == [onset]

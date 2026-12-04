@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """One hold-to-dictate session; stdin EOF releases, SIGTERM cancels.
 
+Stdout emits R only after the first PCM sample is retained for transcription.
 Capture uses the existing PipeWire default microphone. Only matching transcript
 prefixes are appended through Wayland; no BackSpace or submission is emitted.
 Audio and transcripts stay in memory and are never logged or written to disk.
@@ -103,6 +104,7 @@ def dictate(recorder: subprocess.Popen, session: requests.Session, url: str) -> 
     def capture():
         deadline = time.monotonic() + 30
         stopping = False
+        announced = False
         try:
             while time.monotonic() < deadline:
                 streams = [recorder.stdout] if stopping else [sys.stdin.buffer, recorder.stdout]
@@ -120,6 +122,9 @@ def dictate(recorder: subprocess.Popen, session: requests.Session, url: str) -> 
                         break
                     with lock:
                         pcm.extend(chunk[:MAX_PCM_BYTES - len(pcm)])
+                        if len(pcm) >= 2 and not announced and not stopping:
+                            os.write(sys.stdout.fileno(), b"R")
+                            announced = True
                         if len(pcm) == MAX_PCM_BYTES:
                             break
         except Exception:

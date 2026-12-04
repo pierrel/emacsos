@@ -111,7 +111,8 @@ A virtual keyboard is displayed in a dedicated window at the bottom of the frame
 *** PinePhone hold-Space dictation candidate
 
 On the native PinePhone keyboard, tap Space normally or hold it for 400 ms to
-dictate. The key changes to Listening. Confirmed words appear while held;
+dictate. The key shows Starting until microphone PCM is being retained, then
+changes to Listening. Confirmed words appear while held;
 release stops the microphone and finishes the remaining text. Keep the same
 editing window and insertion point until completion. A failed session retains
 the text already inserted. Dictation never presses Return or submits a form.
