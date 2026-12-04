@@ -103,10 +103,10 @@ The PinePhone startup enables this; ordinary desktop Emacs keeps its fonts.")
 (when (fboundp 'tool-bar-mode) (tool-bar-mode -1))
 
 ;; Global, minimal modeline: the EmacsOS label, transient call and
-;; Call and generic notification badges, then the platform's primary segment and
+;; generic notification badges, then the platform's primary segment and
 ;; optional extras.  The primary segment falls back to network status when a
-;; platform does not replace it.  This order keeps urgent status visible if
-;; the 320px line truncates.  Replaces the stock clutter (buffer position,
+;; platform does not replace it.  Compact fixed labels keep urgent status and
+;; Controls together on the phone.  Replaces the stock clutter (buffer position,
 ;; minor modes, encoding); the *keyboard* buffer overrides this to nil on each render
 ;; (`emacsos--render-page').
 ;; time/date/battery are left for the "Modeline status bar" roadmap item to

@@ -153,11 +153,13 @@ A retained recorded identity is a no-op, retaining metadata, read state and capa
   "Return cached generic attention or storage failure without journal I/O."
   (if (or emacsos-notifications--unavailable emacsos-notifications--unread)
       (propertize (if emacsos-notifications--unavailable
-                      " ! Notifications unavailable "
-                    " ● Notifications ")
+                      " ! Notif "
+                    " ● Notif ")
                   'local-map emacsos-notifications--mode-line-map
                   'mouse-face 'mode-line-highlight
-                  'help-echo "Open notification reasons")
+                  'help-echo (if emacsos-notifications--unavailable
+                                 "Notifications unavailable; open for details"
+                               "Unread notifications; open notification reasons"))
     ""))
 
 (defun emacsos-notifications-record (source reason)
@@ -234,26 +236,35 @@ recorded separately. Storage failure suppresses the feedback request."
     (delete-process process)))
 
 (defun emacsos-notifications-show ()
-  "Show each logical alert's reason/time and mark only that snapshot read."
+  "Show each logical alert's reason/time and mark only that snapshot read.
+Unreadable history remains visibly unavailable without marking anything read."
   (interactive)
-  (let ((alerts (emacsos-notifications--alerts (emacsos-notifications--rows)))
-        (buffer (get-buffer-create "*Phone notifications*")))
+  (let* (journal-unavailable
+         (alerts (condition-case nil
+                     (emacsos-notifications--alerts (emacsos-notifications--rows))
+                   (error (setq journal-unavailable t) nil)))
+         (buffer (get-buffer-create "*Phone notifications*")))
     (with-current-buffer buffer
       (let ((inhibit-read-only t))
         (erase-buffer)
         (insert "Notifications\n\n")
-        (if alerts
-            (dolist (alert (reverse alerts))
-              (insert (format "%s  %s\n  %s\n\n"
-                              (alist-get 'at alert) (alist-get 'source alert)
-                              (alist-get 'reason alert))))
-          (insert "No recorded notifications.\n")))
+        (when journal-unavailable
+          (insert "Notification history unavailable.\n\n"))
+        (cond
+         (alerts
+          (dolist (alert (reverse alerts))
+            (insert (format "%s  %s\n  %s\n\n"
+                            (alist-get 'at alert) (alist-get 'source alert)
+                            (alist-get 'reason alert)))))
+         ((not journal-unavailable)
+          (insert "No recorded notifications.\n"))))
       (goto-char (point-min))
       (special-mode)
       (setq-local revert-buffer-function
                   (lambda (&rest _) (emacsos-notifications-show))))
     (pop-to-buffer buffer)
-    (emacsos-notifications--mark-read alerts)))
+    (unless journal-unavailable
+      (emacsos-notifications--mark-read alerts))))
 
 (emacsos-notifications--initialize)
 

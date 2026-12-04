@@ -143,7 +143,7 @@
                    (lambda (&rest _) (setq feedback t))))
           (emacsos-phone-notifications-poll)
           (setq original (copy-tree (car (emacsos-notifications--rows))))
-          (should (string-match-p "Notifications" (emacsos-notifications-mode-line-string)))
+          (should (string-match-p "Notif" (emacsos-notifications-mode-line-string)))
           (save-window-excursion (emacsos-notifications-show))
           (should (equal (emacsos-notifications-mode-line-string) ""))
           (setq stamp "2001-02-02T02:00:00Z")
