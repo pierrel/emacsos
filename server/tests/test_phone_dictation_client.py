@@ -98,3 +98,36 @@ def test_listening_requires_retained_pcm_and_preserves_onset(monkeypatch):
             os.close(status_write)
         assert not worker.is_alive()
     assert decoded == [onset]
+
+
+def test_stalled_recorder_deadline_fails_without_announcing_readiness(monkeypatch):
+    control_read, control_write = os.pipe()
+    audio_read, audio_write = os.pipe()
+    with os.fdopen(control_read, "rb", buffering=0) as control, os.fdopen(audio_read, "rb", buffering=0) as audio:
+        monkeypatch.setattr(dictation.sys, "stdin", SimpleNamespace(buffer=control, fileno=control.fileno))
+        monkeypatch.setattr(dictation, "focused_window", lambda: 42)
+        clock = iter([0, 31])
+        monkeypatch.setattr(dictation.time, "monotonic", lambda: next(clock))
+        recorder = SimpleNamespace(stdout=audio, terminate=lambda: None)
+        try:
+            with pytest.raises(RuntimeError, match="Microphone capture failed"):
+                dictation.dictate(recorder, None, "unused")
+        finally:
+            os.close(control_write)
+            os.close(audio_write)
+
+
+def test_early_release_without_pcm_is_not_a_startup_failure(monkeypatch):
+    control_read, control_write = os.pipe()
+    audio_read, audio_write = os.pipe()
+    os.close(control_write)
+    with os.fdopen(control_read, "rb", buffering=0) as control, os.fdopen(audio_read, "rb", buffering=0) as audio:
+        stopped = False
+        def stop():
+            nonlocal stopped
+            if not stopped:
+                os.close(audio_write)
+                stopped = True
+        monkeypatch.setattr(dictation.sys, "stdin", SimpleNamespace(buffer=control, fileno=control.fileno))
+        monkeypatch.setattr(dictation, "focused_window", lambda: 42)
+        dictation.dictate(SimpleNamespace(stdout=audio, terminate=stop), None, "unused")

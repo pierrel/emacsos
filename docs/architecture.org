@@ -191,7 +191,9 @@ existing *E20 PipeWire microphone* to the device view. wvkbd owns the hold/tap
 decision and visible recording/finalization state. It shows =Starting= until
 the helper acknowledges that its first whole PCM sample has been retained,
 then shows =Listening=. Silence is valid PCM; transcription is not a readiness
-signal. Release before acknowledgment stays =Finishing=. The platform
+signal. Release before acknowledgment stays =Finishing=. A capture deadline
+without a whole PCM sample reports failure; intentional early release does not.
+The platform
 [[file:../deploy/pinephone/phone-dictation.py][phone-dictation helper]] owns one 30-second in-memory capture and sends
 bounded PCM to E8's authenticated phone dictation endpoint. It appends prefixes
 agreed by successive decodes with native Wayland =wtype=, checks the focused

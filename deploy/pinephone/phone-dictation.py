@@ -127,6 +127,8 @@ def dictate(recorder: subprocess.Popen, session: requests.Session, url: str) -> 
                             announced = True
                         if len(pcm) == MAX_PCM_BYTES:
                             break
+            if not stopping and len(pcm) < 2:
+                failed.set()
         except Exception:
             failed.set()
         finally:
