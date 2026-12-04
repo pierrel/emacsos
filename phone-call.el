@@ -948,8 +948,11 @@ buffer, kill the call buffers, drop the badge.  Idempotent."
     (emacsos-call--dismiss)))
 
 (defun emacsos-call--post-command-disarm ()
-  "Make an armed outgoing call expire after the next unrelated command."
-  (when emacsos-call--dial-confirm-id
+  "Disarm on unrelated completed commands, retaining an intermediate mouse-down."
+  (when (and emacsos-call--dial-confirm-id
+             ;; Native taps run this down-command before the button's release.
+             (not (and (eq this-command 'mouse-drag-region)
+                       (eq (car-safe last-command-event) 'down-mouse-1))))
     (if emacsos-call--skip-next-post-command-disarm
         (setq emacsos-call--skip-next-post-command-disarm nil)
       (emacsos-call--clear-dial-confirm t))))

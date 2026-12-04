@@ -454,8 +454,11 @@ two-argument API and result are unchanged."
     result))
 
 (defun emacsos-sms--post-command-disarm ()
-  "Disarm Send after the first arming command or any unrelated command."
-  (when emacsos-sms--confirm-id
+  "Disarm on unrelated completed commands, retaining an intermediate mouse-down."
+  (when (and emacsos-sms--confirm-id
+             ;; Native taps run this down-command before the button's release.
+             (not (and (eq this-command 'mouse-drag-region)
+                       (eq (car-safe last-command-event) 'down-mouse-1))))
     (if emacsos-sms--skip-next-post-command-disarm
         (setq emacsos-sms--skip-next-post-command-disarm nil)
       (emacsos-sms--clear-confirm t))))
