@@ -32,6 +32,10 @@ actions.
   contracts are documented in the README's native adapter boundary. This phone-only
   setup is not loaded by the ordinary desktop shell. It also sets only native
   buffer completion to recent-use ordering and case-insensitive name matching.
+  Its TRAMP adapter checks the native connection before the shell-helper cache
+  is consulted, so a stale connection cannot reuse the previous shell's helper
+  inventory. Native revert, confirmation and connection recovery retain their
+  responsibilities; no component or transport boundary changes.
 - *E2 Local chat client.* [[file:../chat.el][chat.el]] sends =POST /chat= and
   renders bounded NDJSON token/status events without blocking the UI.
   [[file:../emacsos-assist.el][emacsos-assist.el]] also supports file-backed
