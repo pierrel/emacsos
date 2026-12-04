@@ -17,6 +17,7 @@ runtime_payload='
 0644 network.el network.el
 0644 phone-call.el phone-call.el
 0644 phone-sms.el phone-sms.el
+0644 phone-contacts.el phone-contacts.el
 0644 phone-sms-chat.el phone-sms-chat.el
 0644 phone-notifications.el phone-notifications.el
 0644 phone-assist-notifications.el phone-assist-notifications.el

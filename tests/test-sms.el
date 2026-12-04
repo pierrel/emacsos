@@ -135,7 +135,9 @@
 (ert-deftest emacsos-sms-interactive-validation-error-is-visible ()
   (test-sms--with-ui
     (let ((answers '("Ana" "hi")) shown)
-      (cl-letf (((symbol-function 'read-string)
+      (cl-letf (((symbol-function 'completing-read)
+                 (lambda (&rest _) (pop answers)))
+                ((symbol-function 'read-string)
                  (lambda (&rest _) (pop answers)))
                 ((symbol-function 'message)
                  (lambda (format-string &rest args)
@@ -356,3 +358,31 @@
 
 (provide 'test-sms)
 ;;; test-sms.el ends here
+
+(ert-deftest emacsos-sms-native-pointer-down-does-not-consume-confirmation ()
+  "Pin the native down-command then completed Send-button event sequence."
+  (test-sms--with-ui
+    (let (sent)
+      (setq emacsos-sms-operation-function
+            (lambda (number body _completion)
+              (push (list number body) sent) "sent"))
+      (emacsos-send-message "+14155550123" "exact body")
+      (emacsos-sms--send-tap)
+      (emacsos-sms--post-command-disarm)
+      (let ((this-command 'mouse-drag-region)
+            (last-command-event '(down-mouse-1)))
+        (emacsos-sms--post-command-disarm))
+      (should emacsos-sms--confirm-id)
+      (should-not sent)
+      (emacsos-sms--send-tap)
+      (should (equal sent '(("+14155550123" "exact body")))))))
+
+(ert-deftest emacsos-sms-completed-drag-still-disarms ()
+  (test-sms--with-ui
+    (emacsos-send-message "+14155550123" "exact body")
+    (emacsos-sms--send-tap)
+    (emacsos-sms--post-command-disarm)
+    (let ((this-command 'mouse-set-region)
+          (last-command-event '(drag-mouse-1)))
+      (emacsos-sms--post-command-disarm))
+    (should-not emacsos-sms--confirm-id)))

@@ -11,6 +11,8 @@
 ;; is local and deterministic: the agent may create the proposal, but the
 ;; visible Call control must be activated twice before the modem is touched.
 
+(require 'phone-contacts)
+
 (defconst emacsos-call--number-re "\\`\\+?[0-9]\\{5,15\\}\\'"
   "A dialable phone number: optional leading + then 5-15 digits.
 Guards the deterministic primitive so a stray name/letter can never
@@ -189,9 +191,10 @@ confirmed dial begins."
 (defun emacsos-call (number)
   "Stage a local two-tap call proposal for concrete NUMBER.
 NUMBER is validated here and again by the private transport.  This command
-never dials.  Return \"confirmation-required:\" when the proposal is shown,
+never dials.  Interactively select a contact or enter a number.
+Return \"confirmation-required:\" when the proposal is shown,
 or \"error:\" without changing an in-progress call."
-  (interactive "sNumber to call (+E164): ")
+  (interactive (list (emacsos-contacts-read-number "Call contact or number: ")))
   (let ((status (emacsos-call--stage number)))
     (when (called-interactively-p 'interactive) (message "%s" status))
     status))
@@ -447,6 +450,9 @@ terminal asynchronous result."
 Guarded so phone-call.el stays usable/testable without os.el."
   (when (fboundp 'emacsos--render-page) (emacsos--render-page)))
 
+(defvar-local emacsos-call--contact-render nil
+  "Renderer and arguments for repainting this call screen's contact label.")
+
 (defun emacsos-call--render-incoming (number)
   "Paint the incoming-call TOP buffer for NUMBER (context only — the
 Accept/Decline controls are in the keyboard plane).  Return its buffer."
@@ -455,10 +461,12 @@ Accept/Decline controls are in the keyboard plane).  Return its buffer."
       (let ((inhibit-read-only t))
         (erase-buffer)
         (insert "\n  Incoming call\n\n  "
-                (if (and number (not (string-empty-p number))) number "Unknown")
+                (if (and number (not (string-empty-p number)))
+                    (emacsos-contacts-display number) "Unknown")
                 "\n")
         (goto-char (point-min)))
-      (setq buffer-read-only t)
+      (setq buffer-read-only t
+            emacsos-call--contact-render (list #'emacsos-call--render-incoming number))
       (setq emacsos--keyboard-plane #'emacsos-call--plane-incoming))
     buf))
 
@@ -469,11 +477,14 @@ Accept/Decline controls are in the keyboard plane).  Return its buffer."
       (let ((inhibit-read-only t))
         (erase-buffer)
         (insert "\n  " heading "\n\n  "
-                (if (and number (not (string-empty-p number))) number "Unknown")
+                (if (and number (not (string-empty-p number)))
+                    (emacsos-contacts-display number) "Unknown")
                 "\n")
         (when detail (insert "\n  " detail "\n"))
         (goto-char (point-min)))
-      (setq buffer-read-only t)
+      (setq buffer-read-only t
+            emacsos-call--contact-render
+            (list #'emacsos-call--render-call heading number plane detail))
       (setq emacsos--keyboard-plane plane))
     buf))
 
@@ -499,6 +510,17 @@ REASON is whitespace-normalized and bounded for display."
   "Paint the active call buffer for NUMBER with STATUS text."
   (emacsos-call--render-call
    (concat "Call — " status) number #'emacsos-call--plane-active))
+
+(defun emacsos-call--refresh-contact-labels ()
+  "Repaint existing call screens without changing call identity or effects."
+  (dolist (name (list emacsos-call--incoming-buffer emacsos-call--active-buffer))
+    (when-let ((buffer (get-buffer name)))
+      (with-current-buffer buffer
+        (when emacsos-call--contact-render
+          (apply (car emacsos-call--contact-render)
+                 (cdr emacsos-call--contact-render)))))))
+
+(add-hook 'emacsos-contacts-changed-hook #'emacsos-call--refresh-contact-labels)
 
 ;;; Keyboard planes (paint *keyboard*; run with it as `current-buffer')
 
@@ -926,8 +948,11 @@ buffer, kill the call buffers, drop the badge.  Idempotent."
     (emacsos-call--dismiss)))
 
 (defun emacsos-call--post-command-disarm ()
-  "Make an armed outgoing call expire after the next unrelated command."
-  (when emacsos-call--dial-confirm-id
+  "Disarm on unrelated completed commands, retaining an intermediate mouse-down."
+  (when (and emacsos-call--dial-confirm-id
+             ;; Native taps run this down-command before the button's release.
+             (not (and (eq this-command 'mouse-drag-region)
+                       (eq (car-safe last-command-event) 'down-mouse-1))))
     (if emacsos-call--skip-next-post-command-disarm
         (setq emacsos-call--skip-next-post-command-disarm nil)
       (emacsos-call--clear-dial-confirm t))))
