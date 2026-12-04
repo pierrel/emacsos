@@ -1083,7 +1083,7 @@ migrated or removed automatically. Operator migration must preserve original
 records and must not send messages.
 
 
-The notification view opens with =C-c e n= or the tappable *Notifications*
+The notification view opens with =C-c e n= or the tappable *Notif*
 modeline item. That item appears for unread logical alerts and clears when the
 view opens. Each retained alert appears once by source/identity, with its
 original reason and timestamp; feedback requests and client diagnostics stay in
@@ -1099,7 +1099,10 @@ desktop Calendar and panes that intentionally hide the modeline keep their
 existing behavior.
 
 Journal unread state is initialized outside redisplay and updated after durable
-writes. A storage failure caches a visible *Notifications unavailable* action;
+writes. The compact modeline shows *● Notif* for unread alerts and *! Notif* when
+notification history is unavailable. Tap it for reasons or the full unavailable
+status in the existing Notifications buffer. These fixed labels contain no
+buffer, thread, contact or network names. A storage failure caches this action;
 redisplay performs no journal reads, retries, repairs or diagnostic messages.
 Existing explicit journal operations still report their errors; this does not
 add a background retry or weaken producer acknowledgment requirements.

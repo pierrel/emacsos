@@ -33,7 +33,7 @@
    (dotimes (_ 2)
      (calendar-scroll-left 1)
      (should (member '(:eval (emacsos-notifications-mode-line-string)) mode-line-format))
-     (should (string-match-p "Notifications" (emacsos-notifications-mode-line-string))))
+     (should (string-match-p "Notif" (emacsos-notifications-mode-line-string))))
    (calendar-goto-today)
    (should (member '(:eval (emacsos-notifications-mode-line-string)) mode-line-format))
    (call-interactively (key-binding (kbd "C-c e n")))

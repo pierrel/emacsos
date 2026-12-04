@@ -9,6 +9,29 @@
           (emacsos-notifications--unread nil))
      (unwind-protect (progn ,@body) (delete-directory directory t))))
 
+(ert-deftest notifications-compact-status-keeps-tappable-failure-details ()
+  "A short badge keeps both unread and failed history visible without I/O."
+  (notifications-test-journal
+   (let ((emacsos-notifications--unread t))
+     (should (equal (substring-no-properties
+                     (emacsos-notifications-mode-line-string)) " ● Notif ")))
+   (make-directory (file-name-directory emacsos-notifications-file) t)
+   (write-region "invalid json\n" nil emacsos-notifications-file nil 'silent)
+   (emacsos-notifications--initialize)
+   (let ((badge (emacsos-notifications-mode-line-string)))
+     (should (equal (substring-no-properties badge) " ! Notif "))
+     (should (string-match-p "Notifications unavailable"
+                             (get-text-property 0 'help-echo badge)))
+     (save-window-excursion
+       (call-interactively
+        (lookup-key (get-text-property 0 'local-map badge) [mode-line mouse-1]))
+       (should (string-match-p "Notification history unavailable" (buffer-string)))
+       (should-not (string-match-p "No recorded notifications" (buffer-string)))))
+   (should emacsos-notifications--unavailable)
+   (should (equal (with-temp-buffer
+                    (insert-file-contents emacsos-notifications-file)
+                    (buffer-string)) "invalid json\n"))))
+
 (ert-deftest notifications-persist-and-view-through-real-command-key ()
   (notifications-test-journal
    (require 'os)
@@ -127,7 +150,7 @@
    (setq emacsos-notifications--unread nil)
    (emacsos-notifications--initialize)
    (let ((badge (emacsos-notifications-mode-line-string)))
-     (should (string-match-p "Notifications" badge))
+     (should (string-match-p "Notif" badge))
      (should-not (string-match-p "SMS" badge))
      (save-window-excursion
        (call-interactively
@@ -144,7 +167,7 @@
    (emacsos-notifications--initialize)
    (should (equal (emacsos-notifications-mode-line-string) ""))
    (emacsos-notifications-record 'call "Synthetic incoming call")
-   (should (string-match-p "Notifications" (emacsos-notifications-mode-line-string)))
+   (should (string-match-p "Notif" (emacsos-notifications-mode-line-string)))
    (save-window-excursion
      (call-interactively (key-binding (kbd "C-c e n"))))
    (should (equal (emacsos-notifications-mode-line-string) ""))))
@@ -161,7 +184,7 @@
                     (apply show args))))
          (emacsos-notifications-show))
        (should-not (string-match-p "Synthetic later alert" (buffer-string)))))
-   (should (string-match-p "Notifications" (emacsos-notifications-mode-line-string)))
+   (should (string-match-p "Notif" (emacsos-notifications-mode-line-string)))
    (save-window-excursion (emacsos-notifications-show))
    (should (equal (emacsos-notifications-mode-line-string) ""))))
 
@@ -190,7 +213,7 @@
    (save-window-excursion
      (cl-letf (((symbol-function 'rename-file) (lambda (&rest _) (error "Synthetic disk failure"))))
        (should-error (emacsos-notifications-show))))
-   (should (string-match-p "Notifications" (emacsos-notifications-mode-line-string)))
+   (should (string-match-p "Notif" (emacsos-notifications-mode-line-string)))
    (should-not (alist-get 'seen (car (emacsos-notifications--rows))))))
 
 (ert-deftest notifications-modeline-does-not-reread-the-journal ()
@@ -200,7 +223,7 @@
    (cl-letf (((symbol-function 'emacsos-notifications--rows)
               (lambda () (ert-fail "modeline reread the journal"))))
      (dotimes (_ 3)
-       (should (string-match-p "Notifications" (emacsos-notifications-mode-line-string)))))))
+       (should (string-match-p "Notif" (emacsos-notifications-mode-line-string)))))))
 
 (ert-deftest notifications-outgoing-failure-and-unknown-need-generic-attention ()
   "Terminal failures and uncertainty alert without leaking recipient or body."
@@ -221,7 +244,7 @@
          (should (string-match-p (cdr outcome) (alist-get 'reason (car alerts))))
          (should-not (string-match-p (regexp-opt '("15555550123" "private content"))
                                      (alist-get 'reason (car alerts)))))
-       (should (string-match-p "Notifications" (emacsos-notifications-mode-line-string)))))))
+       (should (string-match-p "Notif" (emacsos-notifications-mode-line-string)))))))
 
 (ert-deftest notifications-journal-failure-stays-visible-without-redisplay-io ()
   "A cached storage error is visible and never retried by redisplay."
@@ -232,7 +255,7 @@
      (cl-letf (((symbol-function 'emacsos-notifications--rows)
                 (lambda () (cl-incf reads) (error "Must not retry"))))
        (dotimes (_ 3)
-         (should (string-match-p "Notifications unavailable"
+         (should (string-match-p "! Notif"
                                  (emacsos-notifications-mode-line-string)))))
      (should (zerop reads)))))
 
@@ -274,7 +297,7 @@
                   (lambda (&rest _) (cl-incf reads) (ert-fail "Redisplay attempted I/O")))
                  ((symbol-function 'message) (lambda (&rest _) (cl-incf messages))))
          (dotimes (_ 10)
-           (should (string-match-p "Notifications unavailable"
+           (should (string-match-p "! Notif"
                                    (emacsos-notifications-mode-line-string)))))
        (should (zerop reads))
        (should (zerop messages))))))
@@ -285,9 +308,11 @@
     (notifications-test-journal
      (emacsos-notifications-record 'system "Synthetic initial alert")
      (write-region "42\n" nil emacsos-notifications-file nil 'silent)
-     (should-error
-      (if (eq operation 'open)
-          (save-window-excursion (emacsos-notifications-show))
+     (if (eq operation 'open)
+         (save-window-excursion
+           (emacsos-notifications-show)
+           (should (string-match-p "Notification history unavailable" (buffer-string))))
+       (should-error
         (emacsos-notifications-record 'system "Synthetic later alert")))
-     (should (string-match-p "Notifications unavailable"
+     (should (string-match-p "! Notif"
                              (emacsos-notifications-mode-line-string))))))
