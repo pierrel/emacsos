@@ -207,7 +207,10 @@ does not add an automatic leading separator: appending
 =Synthetic= directly after =B= produces =BSynthetic=. A normal Space tap before
 holding supplies the separator when needed. Native absolute word occurrences separate already typed context from the
 uncommitted tail. Re-decoding context never rewrites or reinserts it; case and
-punctuation changes are ignored. A lexical context revision latches one final
+punctuation changes are ignored. A changed word crossing the committed boundary
+can be old recognition or new speech; retain it and warn rather than silently
+drop possible speech. This native timing ambiguity can duplicate a word and is
+not a lossless recognition claim. A lexical context revision latches one final
 =Done; check text= warning. Pending words require timestamp-overlapping
 agreement; later repeated words remain distinct. Agreement is no guarantee
 of recognition accuracy. Release stops capture, drains queued PCM, and requests

@@ -89,6 +89,10 @@ class Transcript:
                  for start, end, text in result["words"]]
         if any(ord(c) < 32 or ord(c) == 127 for _, _, text in words for c in text):
             raise DictationError(8)
+        if not words:
+            # A rejected/empty hypothesis cannot discard a known pending tail.
+            self.covered = 0
+            return ""
         context = [word for word in words if word[1] <= self.committed_end]
         tail = [word for word in words if word[1] > self.committed_end]
         # Deduplicate at most the known boundary occurrence. A later repeated
@@ -98,9 +102,13 @@ class Transcript:
                         word_key(word[2]) == word_key(self.boundary[2]) for word in context)
             first = tail[0]
             if (not known and first[0] < self.committed_end and
-                    overlaps(first, self.boundary) and
-                    word_key(first[2]) == word_key(self.boundary[2])):
-                context.append(tail.pop(0))
+                    overlaps(first, self.boundary)):
+                if word_key(first[2]) == word_key(self.boundary[2]):
+                    context.append(tail.pop(0))
+                else:
+                    # This may be a revised old word or new overlapping speech.
+                    # Keep it rather than drop possible speech; warn on completion.
+                    self.revised = True
         old = [word for word in self.context if word[1] > origin]
         if (context and old and context[0][0] < old[0][1] and
                 context[-1][1] > old[-1][0]):
@@ -171,6 +179,10 @@ def decode(session: requests.Session, url: str, pcm: bytes) -> dict:
 
 def confirmed_cut(transcript: Transcript, result: dict, samples: int, origin: int = 0) -> tuple[int, int]:
     """Trim a confirmed native boundary; retain context except after short speech."""
+    if not result["words"]:
+        # Old native ownership is valid even when a later decode has no words.
+        # Never consume uncommitted audio to manufacture empty-window progress.
+        return max(0, min(samples, transcript.committed_end - origin)), 0
     if samples < 15 * 16000:
         return 0, 0
     words = result["words"]

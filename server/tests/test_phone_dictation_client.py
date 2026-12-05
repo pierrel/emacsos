@@ -325,3 +325,29 @@ def test_context_word_revision_preserves_typed_prefix_and_final_tail():
     watermark = text.committed_end;boundary = text.boundary
     text.trim(watermark)
     assert text.committed_end == watermark and text.boundary == boundary
+
+
+def test_ambiguous_changed_boundary_word_is_retained_with_warning():
+    text = dictation.Transcript();old = timed([(0, 1, "cat")])
+    text.update(old, 0, False);assert text.update(old, 0, False) == "cat "
+    changed = timed([(.8, 1.1, "dog")])
+    assert text.update(changed, 0, False) == ""
+    assert text.update(changed, 0, False) == "dog "
+    assert text.inserted == ["cat", "dog"] and text.revised
+
+
+def test_empty_decode_consumes_only_owned_audio_and_keeps_pending_tail():
+    text = commit_yes()
+    pending = timed([(0, .5, "yes"), (.5, 1, "later")])
+    text.update(pending, 0, False)
+    watermark, boundary, previous = text.committed_end, text.boundary, text.previous.copy()
+    empty = timed([], 20)
+    assert text.update(empty, 0, False) == ""
+    cut, count = dictation.confirmed_cut(text, empty, 20 * 16000)
+    assert cut == watermark and count == 0
+    text.trim(cut)
+    assert not text.context
+    assert text.committed_end == watermark and text.boundary == boundary
+    assert text.previous == previous  # Unowned speech remains available to agree.
+    assert text.update(timed([(0, .5, "later")]), cut, True) == "later "
+    assert text.inserted == ["yes", "later"]
