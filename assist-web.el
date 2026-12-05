@@ -3717,10 +3717,11 @@ The graphical phone measures proportional text against the same pixel budget."
          ;; The human label remains in the rendered header.  The opaque suffix
          ;; makes the Emacs buffer identity one-to-one even for duplicate titles.
          (existing (emacsos-assist-web--thread-buffer tid))
-         (buffer (or existing (get-buffer-create (format "%s <%s>" name tid)))))
+         (buffer (or existing (generate-new-buffer (format "%s <%s>" name tid)))))
     (with-current-buffer buffer
       (unless existing
-        (emacsos-assist-web-mode))
+        (emacsos-assist-web-mode)
+        (setq emacsos-assist-web--canonical-buffer-name-p t))
       (setq emacsos-assist-web--thread-id tid)
       (unless existing
         (if-let ((cached (emacsos-assist-web--read-cache
