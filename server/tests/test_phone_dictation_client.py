@@ -237,3 +237,46 @@ def test_timestamp_protocol_rejects_legacy_server_or_control_text(payload):
     with pytest.raises(dictation.DictationError) as exc:
         dictation.decode(session, "unused", b"\0" * 32000)
     assert exc.value.code == 8
+
+
+def test_decoder_backlog_fails_without_unbounded_capture(monkeypatch):
+    import threading
+    control_read, control_write = os.pipe()
+    audio_read, audio_write = os.pipe()
+    stopped = threading.Event()
+    def stop():
+        if not stopped.is_set():
+            stopped.set();os.close(audio_write)
+    def produce():
+        try:
+            os.write(audio_write, b"\0" * (dictation.MAX_PCM_BYTES + 4096))
+        except OSError:
+            pass
+    monkeypatch.setattr(dictation, "focused_window", lambda: 42)
+    monkeypatch.setattr(dictation, "decode", lambda *args: pytest.fail("overrun must stop before decode"))
+    with os.fdopen(control_read, "rb", buffering=0) as control, os.fdopen(audio_read, "rb", buffering=0) as audio:
+        monkeypatch.setattr(dictation.sys, "stdin", SimpleNamespace(buffer=control, fileno=control.fileno))
+        producer = threading.Thread(target=produce);producer.start()
+        try:
+            with pytest.raises(dictation.DictationError) as exc:
+                dictation.dictate(SimpleNamespace(stdout=audio, terminate=stop), None, "unused")
+            assert exc.value.code == 7
+        finally:
+            stop();producer.join(timeout=1);os.close(control_write)
+
+
+def test_focus_change_after_timestamp_decode_never_inserts(monkeypatch):
+    control_read, control_write = os.pipe();audio_read, audio_write = os.pipe()
+    os.write(audio_write, b"\0" * 320);os.close(control_write)
+    owner = iter([42, 42, 43]);stopped = False
+    def stop():
+        nonlocal stopped
+        if not stopped:stopped = True;os.close(audio_write)
+    monkeypatch.setattr(dictation, "focused_window", lambda: next(owner))
+    monkeypatch.setattr(dictation, "decode", lambda *args: response("hello", .01))
+    monkeypatch.setattr(dictation.subprocess, "run", lambda *a, **k: pytest.fail("changed focus must not insert"))
+    with os.fdopen(control_read, "rb", buffering=0) as control, os.fdopen(audio_read, "rb", buffering=0) as audio:
+        monkeypatch.setattr(dictation.sys, "stdin", SimpleNamespace(buffer=control, fileno=control.fileno))
+        with pytest.raises(dictation.DictationError) as exc:
+            dictation.dictate(SimpleNamespace(stdout=audio, terminate=stop), None, "unused")
+        assert exc.value.code == 6
