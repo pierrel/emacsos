@@ -116,9 +116,13 @@ changes to Listening. Confirmed words appear while held;
 release stops the microphone and finishes the remaining text. Keep the same
 editing window and insertion point until completion. A failed session retains
 the text already inserted. Dictation never presses Return or submits a form.
-Capture is limited to 30 seconds, with a 70-second overall failure cutoff.
-If no whole PCM sample arrives before the capture limit, the session fails;
-releasing before capture begins finishes without inserting text.
+Capture allows five minutes from the first retained PCM sample and Listening,
+with a separate 15-second microphone startup bound. Only a bounded 30-second
+pending audio window stays in memory; confirmed native timestamp boundaries
+release older audio. Release or the cap shows Finishing and allows 35 seconds
+for finalization. Stage-specific messages distinguish changed speech, timeouts,
+busy speech service, microphone/focus failure and decoder backlog.
+Releasing before capture begins finishes without inserting text.
 
 Text starts exactly at the caret, without an automatic leading separator.
 For example, dictating =Synthetic= immediately after =B= produces =BSynthetic=.

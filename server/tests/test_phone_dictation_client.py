@@ -1,6 +1,7 @@
 """Synthetic dictation ownership, incremental text, and capture finalization."""
 import importlib.util
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,6 +12,19 @@ spec = importlib.util.spec_from_file_location(
 )
 dictation = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dictation)
+
+
+@pytest.fixture(autouse=True)
+def private_control_streams(monkeypatch):
+    with open(os.devnull, "wb") as sink:
+        monkeypatch.setattr(dictation, "sys", SimpleNamespace(stdin=sys.stdin, stdout=sink))
+        yield
+
+
+def response(text, duration=1):
+    words = text.split()
+    return {"text": text, "words": [(i * duration / len(words), (i + 1) * duration / len(words), word)
+                                    for i, word in enumerate(words)], "segment_ends": [duration]}
 
 
 def test_incremental_agreement_and_final_suffix_never_delete():
@@ -56,7 +70,7 @@ def test_release_drains_already_recorded_pcm_before_final_decode(monkeypatch):
         monkeypatch.setattr(dictation, "focused_window", lambda: 42)
         def decode(_session, _url, sample):
             decoded.append(sample)
-            return "synthetic speech"
+            return response("synthetic speech", len(sample) / 32000)
         monkeypatch.setattr(dictation, "decode", decode)
         monkeypatch.setattr(dictation.subprocess, "run", lambda args, **kw: inserted.append((args, kw["input"])))
         dictation.dictate(recorder, None, "unused")
@@ -83,7 +97,7 @@ def test_listening_requires_retained_pcm_and_preserves_onset(monkeypatch):
         monkeypatch.setattr(dictation.sys, "stdin", SimpleNamespace(buffer=control, fileno=control.fileno))
         monkeypatch.setattr(dictation.sys, "stdout", SimpleNamespace(fileno=lambda: status_write))
         monkeypatch.setattr(dictation, "focused_window", lambda: 42)
-        monkeypatch.setattr(dictation, "decode", lambda _s, _u, sample: decoded.append(sample) or "")
+        monkeypatch.setattr(dictation, "decode", lambda _s, _u, sample: decoded.append(sample) or response(""))
         worker = threading.Thread(target=dictation.dictate, args=(SimpleNamespace(stdout=audio, terminate=stop), None, "unused"))
         worker.start()
         try:
@@ -107,7 +121,7 @@ def test_stalled_recorder_deadline_fails_without_announcing_readiness(monkeypatc
         monkeypatch.setattr(dictation.sys, "stdin", SimpleNamespace(buffer=control, fileno=control.fileno))
         monkeypatch.setattr(dictation, "focused_window", lambda: 42)
         clock = iter([0, 31])
-        monkeypatch.setattr(dictation.time, "monotonic", lambda: next(clock))
+        monkeypatch.setattr(dictation.time, "monotonic", lambda: next(clock, 31))
         recorder = SimpleNamespace(stdout=audio, terminate=lambda: None)
         try:
             with pytest.raises(RuntimeError, match="Microphone capture failed"):
@@ -131,3 +145,95 @@ def test_early_release_without_pcm_is_not_a_startup_failure(monkeypatch):
         monkeypatch.setattr(dictation.sys, "stdin", SimpleNamespace(buffer=control, fileno=control.fileno))
         monkeypatch.setattr(dictation, "focused_window", lambda: 42)
         dictation.dictate(SimpleNamespace(stdout=audio, terminate=stop), None, "unused")
+
+
+def test_five_minute_capture_trims_snapshots_and_keeps_incremental_words(monkeypatch):
+    """Accelerated synthetic microphone clock; real capture thread and pipe IO."""
+    import threading
+    import time
+    from array import array
+
+    control_read, control_write = os.pipe()
+    audio_read, audio_write = os.pipe()
+    status_read, status_write = os.pipe()
+    stop = threading.Event()
+    begun = time.monotonic()
+    decoded_sizes, inserted = [], []
+    max_end = 0
+    monkeypatch.setattr(dictation, "time", SimpleNamespace(monotonic=lambda: (time.monotonic() - begun) * 12.5))
+    monkeypatch.setattr(dictation, "focused_window", lambda: 42)
+    def writer():
+        time.sleep(.16)  # Startup precedes Listening and cannot consume speaking time.
+        for second in range(1, 301):
+            if stop.is_set():
+                break
+            try:
+                os.write(audio_write, array("h", [second] * 16000).tobytes())
+            except OSError:
+                break
+            time.sleep(.08)
+    def terminate():
+        if not stop.is_set():
+            stop.set()
+            os.close(audio_write)
+    def decode(_session, _url, sample):
+        nonlocal max_end
+        values = memoryview(sample).cast("h")
+        first, last = values[0], values[-1]
+        # Native relative word timestamps identify complete words, not fixed cuts.
+        duration = len(sample) / 32000
+        words = [(max(0, second - first), min(duration, second - first + 1), f"word{second}")
+                 for second in range(first, last + 1)]
+        decoded_sizes.append(len(sample))
+        max_end = max(max_end, last)
+        return {"text": "unused", "words": words,
+                "segment_ends": list(range(5, int(duration), 5)) + [duration]}
+    monkeypatch.setattr(dictation, "decode", decode)
+    monkeypatch.setattr(dictation.subprocess, "run", lambda _args, **kw: inserted.extend(kw["input"].decode().split()))
+    with os.fdopen(control_read, "rb", buffering=0) as control, os.fdopen(audio_read, "rb", buffering=0) as audio:
+        monkeypatch.setattr(dictation.sys, "stdin", SimpleNamespace(buffer=control, fileno=control.fileno))
+        monkeypatch.setattr(dictation.sys, "stdout", SimpleNamespace(fileno=lambda: status_write))
+        producer = threading.Thread(target=writer)
+        producer.start()
+        try:
+            dictation.dictate(SimpleNamespace(stdout=audio, terminate=terminate), None, "unused")
+        finally:
+            terminate();producer.join(timeout=1);os.close(control_write);os.close(status_write)
+    status = os.read(status_read, 8);os.close(status_read)
+    assert status == b"RF"
+    assert max(decoded_sizes) <= dictation.MAX_PCM_BYTES
+    assert max_end == 300
+    assert inserted == [f"word{second}" for second in range(1, 301)]
+    assert len(decoded_sizes) > 10
+
+
+@pytest.mark.parametrize("tokens", [["hello"], ["hello", "there"]])
+def test_short_utterance_silence_then_repeated_new_speech(tokens):
+    transcript = dictation.Transcript()
+    words = [(i / 2, (i + 1) / 2, token) for i, token in enumerate(tokens)]
+    assert transcript.update(tokens, False, complete_tail=True) == ""
+    assert transcript.update(tokens, False, complete_tail=True) == " ".join(tokens) + " "
+    result = {"words": words, "segment_ends": [len(tokens) / 2]}
+    cut, count = dictation.confirmed_cut(transcript, result, 15 * 16000)
+    assert cut == len(tokens) * 8000 and count == len(tokens)
+    transcript.inserted = transcript.inserted[count:]
+    transcript.previous = transcript.previous[count:]
+    assert transcript.update([], False) == ""
+    # The same words after an actual silence are new speech, not duplicates.
+    assert transcript.update(tokens, False, complete_tail=True) == ""
+    assert transcript.update(tokens, True) == " ".join(tokens) + " "
+
+
+@pytest.mark.parametrize("payload", [{"text": "legacy"},
+    {"text": "bad", "words": [[0, 1, "bad\ncommand"]], "segment_ends": [1]}])
+def test_timestamp_protocol_rejects_legacy_server_or_control_text(payload):
+    import json
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def raise_for_status(self): pass
+        def iter_content(self, _size): yield json.dumps(payload).encode()
+    session = SimpleNamespace(post=lambda *args, **kwargs: Response())
+    with pytest.raises(dictation.DictationError) as exc:
+        dictation.decode(session, "unused", b"\0" * 32000)
+    assert exc.value.code == 8
