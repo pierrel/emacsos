@@ -32,7 +32,7 @@ install -d -o user -g user -m 0700 /home/user /home/user/.cache \
     /home/user/.cache/emacsos-openrc-stage
 for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
     openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
-    swipe-learning-collector.py openrc-suspend-root \
+    swipe-learning-collector.py phone-dictation.py openrc-suspend-root \
     wvkbd-transaction-root \
     openrc-call-root openrc-sms-root openrc-network-root openrc-wifi-connect-root openrc-device-root openrc-doas.conf \
     openrc-chat-url openrc-assist-web-url \
@@ -111,7 +111,7 @@ printf '%s\n' '#!/bin/sh' \
     '  if [ -e /tmp/require-new-keyboard ]; then' \
     '    [ -x /usr/local/bin/wvkbd-emacsos ] || exit 1' \
     '    [ -f /usr/local/share/licenses/wvkbd-emacsos/wordninja.txt ] || exit 1' \
-    '    /usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300 || exit 1' \
+    '    /usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300 --dictation-helper /usr/local/share/emacsos-openrc/phone-dictation.py || exit 1' \
     '    rm -f /tmp/require-new-keyboard' \
     '  fi' \
     '  if [ -e /tmp/race-command-reference ]; then' \
@@ -557,7 +557,7 @@ if grep -F '@ASSIST_WEB_SERVER_IP@' /etc/emacsos-openrc/assist-web-url >/dev/nul
 fi
 
 printf '%s\n' '#!/bin/sh' \
-    '[ "$*" = "--mod-swipe -H 300 -L 300" ]' \
+    '[ "$*" = "--mod-swipe -H 300 -L 300 --dictation-helper /usr/local/share/emacsos-openrc/phone-dictation.py" ]' \
     '[ "$(cat /usr/local/share/licenses/wvkbd-emacsos/wordninja.txt)" = new-notice ]' \
     'printf "%s\\n" "$*" >>/tmp/wvkbd-command-log' \
     >/home/user/.cache/emacsos-openrc-stage/wvkbd-emacsos
@@ -702,7 +702,7 @@ DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
 [ "$(cat /usr/local/share/licenses/wvkbd-emacsos/wordninja.txt)" = new-notice ]
 cmp -s /source/wvkbd-transaction-root \
     /usr/local/sbin/emacsos-wvkbd-transaction
-grep -Fx -- '--mod-swipe -H 300 -L 300' /tmp/wvkbd-command-log >/dev/null
+grep -Fx -- '--mod-swipe -H 300 -L 300 --dictation-helper /usr/local/share/emacsos-openrc/phone-dictation.py' /tmp/wvkbd-command-log >/dev/null
 [ ! -e /usr/local/bin/wvkbd-emacos ]
 [ ! -e /usr/local/share/licenses/wvkbd-emacos/wordninja.txt ]
 [ ! -e /usr/local/share/emacsos-openrc/emacos-assist.el ]

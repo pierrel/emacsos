@@ -16,7 +16,8 @@ import time
 KEYBOARD = "/usr/local/bin/wvkbd-emacsos"
 COLLECTOR = "/usr/local/share/emacsos-openrc/swipe-learning-collector.py"
 MARKER = "/var/lib/emacsos-lab/.local/state/emacsos/swipe-learning/enabled"
-BASELINE = [KEYBOARD, "--mod-swipe", "-H", "300", "-L", "300"]
+BASELINE = [KEYBOARD, "--mod-swipe", "-H", "300", "-L", "300",
+            "--dictation-helper", "/usr/local/share/emacsos-openrc/phone-dictation.py"]
 EPOCH = re.compile(rb"[0-9a-f]{32}\Z")
 STATUS_TIMEOUT = 1.0
 TERM_GRACE = 0.5

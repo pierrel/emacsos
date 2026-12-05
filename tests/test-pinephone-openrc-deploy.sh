@@ -42,7 +42,7 @@ for script in openrc-sms-root openrc-wifi-connect-root openrc-power-monitor; do
     python3 -I -c 'compile(open(__import__("sys").argv[1], encoding="utf-8").read(), __import__("sys").argv[1], "exec")' \
         "$deploy_dir/$script"
 done
-for script in emacsos-wvkbd-launch swipe-learning-collector.py; do
+for script in emacsos-wvkbd-launch swipe-learning-collector.py phone-dictation.py; do
     python3 -I -c 'compile(open(__import__("sys").argv[1], encoding="utf-8").read(), __import__("sys").argv[1], "exec")' \
         "$deploy_dir/$script"
 done
@@ -51,7 +51,7 @@ manifest_stage=$(mktemp -d)
 trap 'rm -rf -- "$manifest_stage"' EXIT HUP INT TERM
 for name in openrc-runtime inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf openrc-session \
     openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
-    swipe-learning-collector.py openrc-suspend-root wvkbd-transaction-root \
+    swipe-learning-collector.py phone-dictation.py openrc-suspend-root wvkbd-transaction-root \
     openrc-call-root openrc-sms-root openrc-network-root openrc-wifi-connect-root \
     openrc-device-root openrc-doas.conf openrc-chat-url openrc-assist-web-url \
     openrc-emacs-server.nft \
@@ -90,7 +90,7 @@ grep -F 'os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW' \
 grep -F 'stat.S_IMODE(info.st_mode) != 0o600' \
     "$deploy_dir/openrc-update-root" >/dev/null
 grep -F 'info.st_nlink != 1' "$deploy_dir/openrc-update-root" >/dev/null
-grep -F '[ "$count" -eq 55 ]' "$deploy_dir/openrc-update-root" >/dev/null
+grep -F '[ "$count" -eq 56 ]' "$deploy_dir/openrc-update-root" >/dev/null
 grep -F 'legacy-emacos-assist.el:/usr/local/share/emacsos-openrc/emacos-assist.el' \
     "$deploy_dir/openrc-update-root" >/dev/null
 grep -F 'restore_file legacy-emacos-assist.el' \
@@ -183,6 +183,7 @@ os.el
 phone-assist-notifications.el
 phone-call.el
 phone-contacts.py
+phone-dictation.py
 phone-fonts.conf
 phone-notifications.el
 phone-sms-chat.el
@@ -343,7 +344,7 @@ grep -F 'rc-service emacsos-ui start 8>&- 9>&-' \
 grep -F "fail 'lab account group set is unsafe'" "$deploy_dir/openrc-boot-mode" >/dev/null
 
 grep -F '[ "${SUDO_USER-}" = user ]' "$deploy_dir/openrc-install-root" >/dev/null
-grep -F '[ "$count" -eq 55 ]' "$deploy_dir/openrc-install-root" >/dev/null
+grep -F '[ "$count" -eq 56 ]' "$deploy_dir/openrc-install-root" >/dev/null
 grep -F 'install -o root -g root -m 0755 "$snapshot/wvkbd-emacsos"' \
     "$deploy_dir/openrc-install-root" >/dev/null
 grep -F 'unexpected staged file' "$deploy_dir/openrc-install-root" >/dev/null

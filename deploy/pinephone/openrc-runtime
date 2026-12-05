@@ -1,6 +1,6 @@
 # Reviewed runtime inputs shared by physical and virtual Alpine targets.
 # Source only after the physical installer's root snapshot passes its digest checks.
-runtime_packages='sway swayidle emacs-pgtk emacs-magit emacs-vterm git openssh-client-default grim wtype wvkbd seatd seatd-openrc firefox coreutils doas flock util-linux-misc py3-dbus py3-requests py3-yaml'
+runtime_packages='pipewire-tools sway swayidle emacs-pgtk emacs-magit emacs-vterm git openssh-client-default grim wtype wvkbd seatd seatd-openrc firefox coreutils doas flock util-linux-misc py3-dbus py3-requests py3-yaml'
 # This software UI policy is provided by postmarketOS, not stock Alpine 3.22.
 browser_policy_packages='mobile-config-firefox'
 browser_policy_repository=https://mirror.postmarketos.org/postmarketos/v25.06
@@ -34,6 +34,7 @@ runtime_payload='
 0644 openrc-sway.config sway.config
 0755 openrc-session session
 0755 swipe-learning-collector.py swipe-learning-collector.py
+0755 phone-dictation.py phone-dictation.py
 '
 
 install_runtime() {

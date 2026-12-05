@@ -775,15 +775,16 @@ every agent-config load."
          (condition-case nil
              (with-temp-buffer
                (insert-file-contents-literally (concat root "/cmdline"))
-               (member (buffer-string)
-                       (list
-                        (concat "/usr/local/bin/wvkbd-emacsos\0"
-                                "--mod-swipe\0" "-H\0" "300\0"
-                                "-L\0" "300\0")
-                        (concat "/usr/local/bin/wvkbd-emacsos\0"
-                                "--mod-swipe\0" "-H\0" "300\0"
-                                "-L\0" "300\0"
-                                "--glide-learning-fd\0" "3\0"))))
+               (let ((base (concat "/usr/local/bin/wvkbd-emacsos\0"
+                                   "--mod-swipe\0" "-H\0" "300\0"
+                                   "-L\0" "300\0"))
+                     (dictation (concat "--dictation-helper\0"
+                                        "/usr/local/share/emacsos-openrc/phone-dictation.py\0"))
+                     (learning (concat "--glide-learning-fd\0" "3\0")))
+                 (member (buffer-string)
+                         (list base (concat base learning)
+                               (concat base dictation)
+                               (concat base dictation learning)))))
            (file-error nil)))))
 
 (defun emacsos-pinephone-find-wvkbd-pid ()
@@ -792,7 +793,7 @@ every agent-config load."
     (with-temp-buffer
       (when (zerop (call-process "/usr/bin/pgrep" nil t nil
                                 "-u" "emacsos-lab" "-f"
-                                "^/usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300( --glide-learning-fd 3)?$"))
+                                "^/usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300( --dictation-helper /usr/local/share/emacsos-openrc/phone-dictation[.]py)?( --glide-learning-fd 3)?$"))
         (let ((pids (split-string (buffer-string) "\n" t)))
           (and (= (length pids) 1) (car pids)))))))
 

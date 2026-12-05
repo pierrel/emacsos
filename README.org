@@ -108,6 +108,40 @@ A virtual keyboard is displayed in a dedicated window at the bottom of the frame
 - The keyboard is non-editable and does not steal focus — typed characters are inserted into the editing buffer in the top window.
 - *CAPS* toggles uppercase input.
 
+*** PinePhone hold-Space dictation candidate
+
+On the native PinePhone keyboard, tap Space normally or hold it for 400 ms to
+dictate. The key shows Starting until microphone PCM is being retained, then
+changes to Listening. Confirmed words appear while held;
+release stops the microphone and finishes the remaining text. Keep the same
+editing window and insertion point until completion. A failed session retains
+the text already inserted. Re-decoding clearly owned context never rewrites
+or reinserts it. An ambiguous word at or overlapping the boundary is kept
+with a final warning rather than silently dropping possible new speech. Case/punctuation changes do not interrupt capture; a lexical
+revision of comparable typed context finishes with Done; check text. Partial
+hypotheses may omit known context without warning. An omission, including a
+negation, can be partial context or revised recognition; typed text stays unchanged
+and the warning does not guarantee detection of every recognition change.
+Dictation never presses Return
+or submits a form.
+Capture allows five minutes from the first retained PCM sample and Listening,
+with a separate 15-second microphone startup bound. Only a bounded 30-second
+pending audio window stays in memory; confirmed native timestamp boundaries
+release older audio. Release or the cap shows Finishing and allows 35 seconds
+for finalization. Stage-specific messages distinguish changed speech, timeouts,
+busy speech service, microphone/focus failure and decoder backlog.
+Releasing before capture begins finishes without inserting text.
+
+Text starts exactly at the caret, without an automatic leading separator.
+For example, dictating =Synthetic= immediately after =B= produces =BSynthetic=.
+Tap Space before holding when a separator is needed. Words within one
+dictation stream are separated normally. Empty fields and code positions do
+not acquire an unconditional leading Space.
+
+The candidate uses the existing local CPU speech model and authenticated
+Assist phone API. Synthetic virtual-phone integration is verified; real
+recognition latency, accuracy, and the physical microphone remain unqualified.
+
 * Remote Development
 
 EmacsOS can be controlled from another device over the network — useful for testing on a phone with no physical keyboard.

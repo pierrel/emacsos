@@ -28,6 +28,17 @@ learning_cmdline() {
         --glide-learning-fd 3
 }
 
+# Old launchers remain valid during upgrade normalization and rollback.
+dictation_cmdline() {
+    printf '%s\0' /usr/local/bin/wvkbd-emacsos --mod-swipe -H 300 -L 300 \
+        --dictation-helper /usr/local/share/emacsos-openrc/phone-dictation.py
+}
+
+dictation_learning_cmdline() {
+    dictation_cmdline
+    printf '%s\0' --glide-learning-fd 3
+}
+
 valid_sha256() {
     [ "${#1}" -eq 64 ] && case $1 in *[!0-9a-f]*) false ;; *) true ;; esac
 }
@@ -341,7 +352,9 @@ keyboard_pid() {
         [ "$(stat -c '%U' "$proc" 2>/dev/null || true)" = emacsos-lab ] || continue
         [ -r "$proc/cmdline" ] || continue
         if baseline_cmdline | cmp -s - "$proc/cmdline" ||
-           learning_cmdline | cmp -s - "$proc/cmdline"; then
+           learning_cmdline | cmp -s - "$proc/cmdline" ||
+           dictation_cmdline | cmp -s - "$proc/cmdline" ||
+           dictation_learning_cmdline | cmp -s - "$proc/cmdline"; then
             printf '%s\n' "$pid"
         fi
     done <"$service_cgroup/cgroup.procs"

@@ -184,6 +184,48 @@ writer is added. See the [[file:2026-11-28-native-microphone-default.org][microp
 
 * Virtual development target
 
+** Hold-Space dictation candidate
+
+The candidate adds *E18 Native keyboard*, *E19 Dictation helper*, and the
+existing *E20 PipeWire microphone* to the device view. wvkbd owns the hold/tap
+decision and visible recording/finalization state. It shows =Starting= until
+the helper acknowledges that its first whole PCM sample has been retained,
+then shows =Listening=. Silence is valid PCM; transcription is not a readiness
+signal. Release before acknowledgment stays =Finishing=. A separate 15-second startup deadline
+without a whole PCM sample reports failure; intentional early release does not.
+Release or the five-minute cap emits =F= for Finishing, starts an absolute
+35-second helper finalization alarm, and retains inserted text on failure.
+The platform
+[[file:../deploy/pinephone/phone-dictation.py][phone-dictation helper]] owns one five-minute capture from Listening with at most 30 seconds of pending
+PCM in memory. Native word and segment timestamps let it trim confirmed complete
+audio while preserving later capture and context. Every cut is bounded by both
+the committed audio watermark and the earliest known pending word start; an
+empty hypothesis cannot clip an overlapping uncommitted occurrence. It sends
+bounded PCM to E8's authenticated phone dictation endpoint. It appends prefixes
+agreed by successive decodes with native Wayland =wtype=, checks the focused
+window before insertion, and never deletes text or submits it. The user must
+keep the same editing window and insertion point during dictation. Insertion
+does not add an automatic leading separator: appending
+=Synthetic= directly after =B= produces =BSynthetic=. A normal Space tap before
+holding supplies the separator when needed. Native absolute word occurrences separate already typed context from the
+uncommitted tail. Re-decoding context never rewrites or reinserts it; case and
+punctuation changes are ignored. A changed word crossing the committed boundary
+can be old recognition or new speech; retain it and warn rather than silently
+drop possible speech. This native timing ambiguity can duplicate a word and is
+not a lossless recognition claim. Substitutions or additions in temporally comparable owned context latch one
+final =Done; check text= warning; partial omissions alone stay quiet. An omitted
+word, including a negation, can be partial context or revised recognition, so
+this warning is not guaranteed for every recognition change; typed text remains
+unchanged. Pending words require timestamp-overlapping
+agreement; later repeated words remain distinct. Agreement is no guarantee
+of recognition accuracy. Release stops capture, drains queued PCM, and requests
+the final suffix. Keyboard cancellation discards pending work.
+
+This path bypasses agent turns and does not enter E3's legacy local chat
+server. It is a development candidate, not a claim of physical microphone or
+real-speech acceptance. The [[file:2026-12-03-hold-space-dictation.org][dictation design and synthetic evidence boundary]]
+describe that distinction.
+
 V1 is the optional [[file:../deploy/virtual-phone/README.md][virtual phone target]].
 Its [[file:../deploy/virtual-phone/build][build]] provisions an Alpine/OpenRC guest
 from the candidate checkout and pinned keyboard archive. The

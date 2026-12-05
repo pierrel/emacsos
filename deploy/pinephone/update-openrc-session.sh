@@ -76,6 +76,7 @@ scp -q "$@" \
     "$deploy_dir/openrc-process-group" \
     "$deploy_dir/emacsos-wvkbd-launch" \
     "$deploy_dir/swipe-learning-collector.py" \
+    "$deploy_dir/phone-dictation.py" \
     "$deploy_dir/openrc-suspend-root" \
     "$deploy_dir/wvkbd-transaction-root" \
     "$deploy_dir/openrc-call-root" \
