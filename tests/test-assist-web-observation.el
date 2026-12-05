@@ -31,6 +31,36 @@
                ,@body)))
        (delete-directory emacsos-assist-web-cache-directory t))))
 
+(ert-deftest test-observation-running-status-retires-queued-placeholder ()
+  "A status-only running observer must not keep claiming its answer is queued."
+  (test-observation--with-thread
+   (setq emacsos-assist-web--run-id "existing-run"
+         emacsos-assist-web--pending-accepted-p t)
+   (emacsos-assist-web--append-pending nil)
+   (should (string-match-p (regexp-quote "[queued]") (buffer-string)))
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "status" "{\"status\":\"running\"}")
+   (should-not (string-match-p (regexp-quote "[queued]") (buffer-string)))
+   (should (string-match-p (regexp-quote "[working; live text unavailable]")
+                           (buffer-string)))
+   (should (equal emacsos-assist-web--run-id "existing-run"))
+   (should emacsos-assist-web--pending-accepted-p)
+   (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line"))
+   ;; Actual text replaces the placeholder and survives later status events.
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "assistant-reset" "{\"attempt\":1}")
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "status" "{\"status\":\"running\"}")
+   (should-not (string-match-p "live text unavailable" (buffer-string)))
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "assistant-delta"
+    "{\"attempt\":1,\"index\":1,\"text\":\"Live answer\"}")
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "status" "{\"status\":\"running\"}")
+   (should (string-match-p "Live answer" (buffer-string)))
+   (should-not (string-match-p "live text unavailable" (buffer-string)))
+   (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line"))))
+
 (ert-deftest test-observation-follows-a-separate-run-and-renders-its-final-answer ()
   (test-observation--with-thread
    (let ((snapshot (test-observation--snapshot "First answer" "second-run"))

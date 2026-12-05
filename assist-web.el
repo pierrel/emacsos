@@ -2146,8 +2146,10 @@ before serialization and turn headers/body into bytes at this boundary."
                  emacsos-assist-web--assistant-start emacsos-assist-web--assistant-end
                  (format "[%s]\n" status)))))
 
-(defun emacsos-assist-web--replace-empty-assistant-status (status)
-  "Replace only an empty or queued provisional body with STATUS.
+(defun emacsos-assist-web--replace-empty-assistant-status (status &optional keep-empty)
+  "Replace an empty or known placeholder provisional body with STATUS.
+
+When KEEP-EMPTY is non-nil, leave an empty body ready for streamed text.
 
 Streamed text is evidence the reader may need while refresh/replay recovers, so
 interruption and truncation leave a nonempty body intact."
@@ -2155,7 +2157,8 @@ interruption and truncation leave a nonempty body intact."
              (markerp emacsos-assist-web--assistant-end))
     (let ((body (buffer-substring-no-properties
                  emacsos-assist-web--assistant-start emacsos-assist-web--assistant-end)))
-      (when (member body '("" "[queued]\n" "[working; live text unavailable]\n"))
+      (when (and (or (not keep-empty) (not (string-empty-p body)))
+                 (member body '("" "[queued]\n" "[working; live text unavailable]\n")))
         (emacsos-assist-web--set-assistant-status status)))))
 
 (defun emacsos-assist-web--kill-buffer-later (buffer)
@@ -2363,7 +2366,11 @@ terminal event."
               (if (and (listp status)
                        (= (cl-count 'status status :key #'car) 1)
                        (emacsos-conversation-valid-status-p text))
-                  (emacsos-assist-web--set-status text)
+                  (progn
+                    (emacsos-assist-web--set-status text)
+                    (when (equal text "running")
+                      (emacsos-assist-web--replace-empty-assistant-status
+                       "working; live text unavailable" t)))
                 (emacsos-assist-web--stream-interrupted
                  target "invalid Assist status")))
           (error (emacsos-assist-web--stream-interrupted

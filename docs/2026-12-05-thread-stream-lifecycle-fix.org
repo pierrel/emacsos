@@ -1,0 +1,120 @@
+#+TITLE: Running reply notices and lifecycle verification, 2026-12-05
+
+* Change and scope
+
+A thread that received only status events kept =queued= in its answer area even
+when its header correctly said =running=. The shared phone and desktop client
+now changes that queued placeholder to =working; live text unavailable= when a
+validated running status arrives. Real text remains intact. An empty body opened
+by =assistant-reset= stays empty for the first delta, so a status notice cannot
+become part of the assistant's answer.
+
+This is a presentation correction inside E7's existing observer and protected
+assistant markers. E8 still owns Run execution and canonical history. No API,
+thread cancellation, submission, connection limit, retry, timer or worker changes
+are added. The architecture's component and trust boundaries remain unchanged.
+
+Hermes's server path still publishes status-only phone observations and final
+canonical history, without intermediate assistant deltas. This correction does
+not add Hermes text streaming. The baseline matrix and server-source evidence
+remain in [[file:2026-12-05-thread-stream-lifecycle-baseline.org][the baseline report]].
+
+* Source and validation
+
+The separate feature starts at EmacsOS main
+=91c3cf8b1837c474f0a90b34c542db1d58af19f9=. Its =assist-web.el= SHA-256 is
+=305d1551fce769a18160b7fef6d17904cfa31342133a206e26bcd705baad07dc=.
+The disposable test composition applies the same correction over recorded live
+=8f80b710dc219ae4f5d6a12c1e77be99ecca4e02=. Its =assist-web.el= SHA-256 is
+=e216149dce60b5dc66334febbd578b3c288e46c883607a015d0c3e570bf04145=.
+The two changed function definitions are structurally identical in both sources.
+Guest-installed hashes match each selected source. The manifest and both root
+installer/updater pins match their respective payloads.
+
+Both source contexts were built and booted through the published virtual-phone
+workflow with separate synthetic state. Each ran all sixteen engine/action/timing
+cases from the baseline matrix on the phone surface and on a separate ordinary
+=emacs -Q= desktop client. Public commands, native key/text input and thread-list
+rows performed buffer transitions; internal evaluation was limited to synthetic
+setup and read-only diagnostics. Desktop means =assist-desktop.el= loading the
+shared client, without the phone shell, under the guest compositor.
+
+| Context | Phone | Ordinary desktop Emacs |
+|---------+-------+------------------------|
+| Isolated candidate | 16 final answers and exact drafts retained | 16 final answers and exact drafts retained |
+| Live source plus correction | 16 final answers and exact drafts retained; case-15 HTTP timeout before recovery | 16 final answers and exact drafts retained |
+
+All final receipts show one complete canonical answer per thread, the exact
+unsent draft, no retained observed Run and drained transport pools. The audit
+contains ordinary read acknowledgments, with no message-submission POST or
+cancellation DELETE. Hermes running views show the new working notice instead
+of queued. The composed source retains two SSE slots and five independent HTTP
+slots. The isolated main baseline has its older aggregate limit of four; this
+feature does not import or duplicate the separate connection-budget change.
+
+The composed phone's last case was held before terminal delivery while a desktop
+frame was accidentally started. The native kill assertion detected that the
+wrong frame had focus, and that attempt was not counted. Explicit native frame
+focus restored the phone; the actual kill, terminal delivery and same-thread
+reopen then completed with the original draft. Inputs were serialized afterward.
+
+The main candidate passes all 887 ERT tests. The live-source composition passes
+all 931 existing ERT tests using an existing test Python environment with PyYAML.
+Its initial system-Python run failed the unchanged real-YAML contacts fixture
+because that interpreter lacked PyYAML; no contacts code was changed. Both
+payload checkers pass. Eldev reports the same thirty existing documentation
+warnings and package-header failure as an exact main archive, with no new lint
+findings. No Python/server changes or local-model evals are part of this patch.
+
+* Review and causal regression
+
+The regression renders a queued observed Run with an independent Unicode and
+multiline draft. A running status must replace the stale queued notice while
+preserving that Run and draft. It then delivers reset, running status, first text
+delta and another running status. The final text must remain intact without the
+notice, and the draft must remain unchanged.
+
+The initial queued-notice assertion fails on the old client and passes with the
+fix. Independent review found an important ordering defect in the first version:
+=reset -> running -> first delta= inserted the notice into the newly empty body,
+then appended text to it. A second RED/GREEN check covers this actual server
+ordering. The helper's =KEEP-EMPTY= option prevents that state by construction;
+existing interruption/truncation callers retain their empty-body behavior.
+Two local functional review rounds converged. Helper and README wording were
+aligned with the exact placeholder behavior.
+
+* Retained transport limitation
+
+Some synthetic TLS observations waited for the existing thirty-second HTTP
+timeout before recovering. The baseline desktop had two such cases; the composed
+candidate phone had one. These are retained outcomes, not timely-stream passes.
+
+A bounded comparison reproduced the same =connect= process state and zero HTTP
+bytes using raw Emacs =url-retrieve= without Assist's observer, guard or lifecycle
+wrapper: request 405 of a maximum 500 stalled after 404 successful responses.
+Earlier raw, passthrough and delayed-guard panels each completed 100 requests;
+one early-guard panel stalled at 21 and its repeat completed 100. These controls
+show that Assist's guard is unnecessary to reproduce the boundary. They do not
+identify a fault in Emacs, GnuTLS, the synthetic TLS peer or the virtual target,
+and do not establish that the same condition occurs against the production
+server or physical device.
+
+No speculative transport change is included. In particular, delayed guard
+installation only in an open sentinel was rejected as sufficient protection:
+Emacs can dispatch pending output before that sentinel, so unsolicited TLS
+application data would need an explicit guard-preservation proof. The existing
+HTTP and SSE bounds remain unchanged.
+
+This candidate is suitable for qualified manual testing of the notice correction.
+It is not a certification of fully reliable streaming, physical-device behavior,
+or Hermes incremental publication. Exact GUI captures, per-case rendered-state
+receipts, event audits, raw URL controls and image/source receipts are retained
+in the private task artifact directory outside Git.
+
+* Historical supersessions
+
+This report updates only the repair/validation status of the baseline report's
+“Demonstrated defects and repair boundary” section: the narrow placeholder
+correction is implemented and tested, while the startup delays have also been
+reproduced without Assist wrappers. The original observed matrix and its
+unresolved underlying transport cause remain unchanged.
