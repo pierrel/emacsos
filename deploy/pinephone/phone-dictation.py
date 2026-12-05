@@ -2,8 +2,8 @@
 """One hold-to-dictate session; stdin EOF releases, SIGTERM cancels.
 
 Stdout emits R only after the first PCM sample is retained for transcription.
-Capture uses the existing PipeWire default microphone. Only matching transcript
-prefixes are appended through Wayland; no BackSpace or submission is emitted.
+Capture uses the existing PipeWire default microphone. Only stable uncommitted
+word occurrences are appended through Wayland; no BackSpace or submission is emitted.
 Audio and transcripts stay in memory and are never logged or written to disk.
 """
 from __future__ import annotations
@@ -50,48 +50,85 @@ def focused_window() -> int:
 
 
 def word_key(word: str) -> str:
-    return word.casefold().strip(".,!?;:")
+    return "".join(character for character in word.casefold() if character.isalnum())
+
+
+def overlaps(left, right) -> bool:
+    return (max(left[0], right[0]) < min(left[1], right[1]) or
+            left[0] == left[1] == right[0] == right[1])
 
 
 class DictationError(RuntimeError):
     """A fixed private-safe failure category, never recognition content."""
     def __init__(self, code: int):
         self.code = code
-        super().__init__({2: "Speech revised already inserted text",
-                          3: "Speech timeout", 4: "Speech busy",
-                          5: "Microphone capture failed", 6: "Text window changed",
-                          7: "Speech decoder backlog", 8: "Speech protocol failed"}[code])
+        super().__init__({2: "Speech integrity failed", 3: "Speech timeout",
+                          4: "Speech busy", 5: "Microphone capture failed",
+                          6: "Text window changed", 7: "Speech decoder backlog",
+                          8: "Speech protocol failed"}[code])
 
 
 class Transcript:
-    """Append-only LocalAgreement-2 for a bounded single press session.
+    """Append stable uncommitted occurrences; timestamps own committed audio.
 
-    Agreement reduces revisions; it cannot guarantee recognition accuracy.
-    A changed committed prefix stops insertion rather than deleting user text.
+    Typed text is immutable. Re-decoding its context can revise recognition;
+    lexical revisions latch a completion warning, never rewrite or reinsert it.
+    Native alignment and agreement do not guarantee recognition accuracy.
     """
     def __init__(self):
-        self.previous: list[str] = []
+        self.previous = []
         self.inserted: list[str] = []
+        self.context = []
+        self.boundary = None
+        self.committed_end = 0
+        self.covered = 0
+        self.revised = False
 
-    def update(self, text: str, final: bool, complete_tail: bool = False) -> str:
-        raw = text if isinstance(text, str) else " ".join(text)
-        words = text.split() if isinstance(text, str) else text
-        if any(ord(character) < 32 or ord(character) == 127 for character in raw):
-            raise ValueError("Speech returned control characters")
-        if words[:len(self.inserted)] != self.inserted:
-            raise DictationError(2)
-        accepted = len(words) if final else 0
+    def update(self, result: dict, origin: int, final: bool) -> str:
+        words = [(origin + round(start * 16000), origin + round(end * 16000), text.strip())
+                 for start, end, text in result["words"]]
+        if any(ord(c) < 32 or ord(c) == 127 for _, _, text in words for c in text):
+            raise DictationError(8)
+        context = [word for word in words if word[1] <= self.committed_end]
+        tail = [word for word in words if word[1] > self.committed_end]
+        # Deduplicate at most the known boundary occurrence. A later repeated
+        # word stays new even when its spelling is identical.
+        if self.boundary and tail:
+            known = any(overlaps(word, self.boundary) and
+                        word_key(word[2]) == word_key(self.boundary[2]) for word in context)
+            first = tail[0]
+            if (not known and first[0] < self.committed_end and
+                    overlaps(first, self.boundary) and
+                    word_key(first[2]) == word_key(self.boundary[2])):
+                context.append(tail.pop(0))
+        old = [word for word in self.context if word[1] > origin]
+        if (context and old and context[0][0] < old[0][1] and
+                context[-1][1] > old[-1][0]):
+            def lexical(items):
+                return [key for token in " ".join(word[2] for word in items).split()
+                        if (key := word_key(token))]
+            if lexical(context) != lexical(old):
+                self.revised = True
+        accepted = len(tail) if final else 0
         if not final:
-            for old, new in zip(self.previous, words if complete_tail else words[:-1]):
-                if word_key(old) != word_key(new):
+            complete_tail = bool(tail) and tail[-1][1] <= origin + round(result["duration"] * 16000) - 16000
+            for before, after in zip(self.previous, tail if complete_tail else tail[:-1]):
+                if word_key(before[2]) != word_key(after[2]) or not overlaps(before, after):
                     break
                 accepted += 1
-        self.previous = words
-        additions = words[len(self.inserted):accepted]
-        if not additions:
-            return ""
-        self.inserted.extend(additions)
-        return " ".join(additions) + " "
+        additions = tail[:accepted]
+        self.previous = tail[accepted:]
+        self.covered = len(context) + accepted
+        if additions:
+            self.inserted.extend(word[2] for word in additions)
+            self.context.extend(additions)
+            self.boundary = additions[-1]
+            self.committed_end = additions[-1][1]
+        return " ".join(word[2] for word in additions) + (" " if additions else "")
+
+    def trim(self, origin: int) -> None:
+        self.context = [word for word in self.context if word[1] > origin]
+        # The absolute watermark/boundary and uncommitted occurrences survive.
 
 
 def decode(session: requests.Session, url: str, pcm: bytes) -> dict:
@@ -126,22 +163,24 @@ def decode(session: requests.Session, url: str, pcm: bytes) -> dict:
                 raise DictationError(8)
             if ends != sorted(ends):
                 raise DictationError(8)
+            result["duration"] = duration
             return result
         except (ValueError, KeyError, TypeError):
             raise DictationError(8) from None
 
 
-def confirmed_cut(transcript: Transcript, result: dict, samples: int) -> tuple[int, int]:
+def confirmed_cut(transcript: Transcript, result: dict, samples: int, origin: int = 0) -> tuple[int, int]:
     """Trim a confirmed native boundary; retain context except after short speech."""
     if samples < 15 * 16000:
         return 0, 0
     words = result["words"]
-    accepted = len(transcript.inserted)
+    accepted = transcript.covered
     choices = []
     for end in result["segment_ends"][:-1]:
         count = sum(word[1] <= end for word in words)
-        if 0 < count <= accepted and 0 < int(end * 16000) <= samples:
-            choices.append((int(end * 16000), count))
+        if (0 < count <= accepted and 0 < round(end * 16000) <= samples and
+                origin + round(end * 16000) <= transcript.committed_end):
+            choices.append((round(end * 16000), count))
     if choices:
         return choices[-1]
     # A single long segment must also release confirmed audio. Keep its final
@@ -149,14 +188,15 @@ def confirmed_cut(transcript: Transcript, result: dict, samples: int) -> tuple[i
     # release all confirmed words once native timing shows trailing silence.
     if accepted:
         count = accepted - 2 if accepted > 2 else accepted
-        end = int(words[count - 1][1] * 16000)
-        if 0 < end <= samples and (accepted > 2 or samples - end >= 16000):
+        end = round(words[count - 1][1] * 16000)
+        if (0 < end <= samples and origin + end <= transcript.committed_end and
+                (accepted > 2 or samples - end >= 16000)):
             return end, count
     return 0, 0
 
 
 def dictate(recorder: subprocess.Popen, session: requests.Session, url: str,
-            on_capture_end=lambda: None) -> None:
+            on_capture_end=lambda: None) -> int:
     owner = focused_window()
     pcm = bytearray()
     origin = 0
@@ -240,14 +280,13 @@ def dictate(recorder: subprocess.Popen, session: requests.Session, url: str,
                 result = decode(session, url, sample)
                 if focused_window() != owner:
                     raise DictationError(6)
-                words = [word[2].strip() for word in result["words"]]
-                complete_tail = bool(words) and result["words"][-1][1] <= len(sample) / 32000 - 1
-                addition = transcript.update(words, final, complete_tail)
+                result["duration"] = len(sample) / 32000
+                addition = transcript.update(result, snapshot_origin, final)
                 if addition:
                     subprocess.run(["wtype", "-"], input=addition.encode(),
                                    check=True, timeout=3, stderr=subprocess.DEVNULL)
-                cut, count = confirmed_cut(transcript, result, len(sample) // 2)
-                if not words and not transcript.inserted:
+                cut, count = confirmed_cut(transcript, result, len(sample) // 2, snapshot_origin)
+                if not result["words"] and not transcript.context and not transcript.previous:
                     cut = len(sample) // 2
                 if cut:
                     with lock:
@@ -256,11 +295,10 @@ def dictate(recorder: subprocess.Popen, session: requests.Session, url: str,
                         assert origin == snapshot_origin
                         del pcm[:cut * 2]
                         origin += cut
-                    transcript.inserted = transcript.inserted[count:]
-                    transcript.previous = transcript.previous[count:]
+                    transcript.trim(origin)
                 last_end = snapshot_end
             if final:
-                return
+                return 9 if transcript.revised else 0
     finally:
         recorder.terminate()
         worker.join(timeout=1)
@@ -291,9 +329,8 @@ def main() -> int:
             session.verify = "/etc/emacsos-openrc/assist-web-ca.pem" if parsed.scheme == "https" else True
             recorder = subprocess.Popen(CAPTURE, stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            dictate(recorder, session, base.rstrip("/") + "/dictation",
+            return dictate(recorder, session, base.rstrip("/") + "/dictation",
                     lambda: signal.setitimer(signal.ITIMER_REAL, FINAL_SECONDS))
-        return 0
     except DictationError as exc:
         return exc.code
     except requests.Timeout:

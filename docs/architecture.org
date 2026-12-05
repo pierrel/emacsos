@@ -205,8 +205,11 @@ window before insertion, and never deletes text or submits it. The user must
 keep the same editing window and insertion point during dictation. Insertion
 does not add an automatic leading separator: appending
 =Synthetic= directly after =B= produces =BSynthetic=. A normal Space tap before
-holding supplies the separator when needed. A changed
-confirmed prefix stops insertion and reports failure; agreement is no guarantee
+holding supplies the separator when needed. Native absolute word occurrences separate already typed context from the
+uncommitted tail. Re-decoding context never rewrites or reinserts it; case and
+punctuation changes are ignored. A lexical context revision latches one final
+=Done; check text= warning. Pending words require timestamp-overlapping
+agreement; later repeated words remain distinct. Agreement is no guarantee
 of recognition accuracy. Release stops capture, drains queued PCM, and requests
 the final suffix. Keyboard cancellation discards pending work.
 

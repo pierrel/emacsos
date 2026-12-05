@@ -24,32 +24,35 @@ def private_control_streams(monkeypatch):
 def response(text, duration=1):
     words = text.split()
     return {"text": text, "words": [(i * duration / len(words), (i + 1) * duration / len(words), word)
-                                    for i, word in enumerate(words)], "segment_ends": [duration]}
+                                    for i, word in enumerate(words)], "segment_ends": [duration], "duration": duration}
 
 
 def test_incremental_agreement_and_final_suffix_never_delete():
     text = dictation.Transcript()
-    assert text.update("Hello there", False) == ""
-    assert text.update("Hello there friend", False) == "Hello there "
-    assert text.update("Hello there friend.", True) == "friend. "
-    with pytest.raises(RuntimeError, match="revised"):
-        text.update("Goodbye there friend.", True)
-    assert text.inserted == ["Hello", "there", "friend."]
+    assert text.update(response("Hello there"), 0, False) == ""
+    assert text.update(response("Hello there friend"), 0, False) == "Hello there "
+    assert text.update(response("Hello there friend."), 0, True) == "friend. "
+    before = text.inserted.copy()
+    text.update(response("Goodbye there friend."), 0, True)
+    assert text.inserted == before
+    assert text.revised
 
 
 def test_controls_cannot_become_keyboard_commands():
-    with pytest.raises(ValueError, match="control"):
-        dictation.Transcript().update("hello\nsubmit", True)
+    result = {"words": [(0, 1, "hello\nsubmit")], "duration": 1}
+    with pytest.raises(dictation.DictationError) as exc:
+        dictation.Transcript().update(result, 0, True)
+    assert exc.value.code == 8
 
 
 @pytest.mark.parametrize("final", ["Hello, world again.", "hello world again."])
-def test_committed_punctuation_and_case_revisions_report_failure(final):
+def test_context_punctuation_and_case_do_not_warn_or_rewrite(final):
     text = dictation.Transcript()
-    assert text.update("Hello world", False) == ""
-    assert text.update("Hello world again", False) == "Hello world "
-    with pytest.raises(RuntimeError, match="revised"):
-        text.update(final, True)
-    assert text.inserted == ["Hello", "world"]
+    assert text.update(response("Hello world"), 0, False) == ""
+    assert text.update(response("Hello world again"), 0, False) == "Hello world "
+    assert text.update(response(final), 0, True) == "again. "
+    assert text.inserted == ["Hello", "world", "again."]
+    assert not text.revised
 
 
 def test_release_drains_already_recorded_pcm_before_final_decode(monkeypatch):
@@ -211,17 +214,16 @@ def test_five_minute_capture_trims_snapshots_and_keeps_incremental_words(monkeyp
 def test_short_utterance_silence_then_repeated_new_speech(tokens):
     transcript = dictation.Transcript()
     words = [(i / 2, (i + 1) / 2, token) for i, token in enumerate(tokens)]
-    assert transcript.update(tokens, False, complete_tail=True) == ""
-    assert transcript.update(tokens, False, complete_tail=True) == " ".join(tokens) + " "
-    result = {"words": words, "segment_ends": [len(tokens) / 2]}
+    result = {"words": words, "segment_ends": [len(tokens) / 2], "duration": 2}
+    assert transcript.update(result, 0, False) == ""
+    assert transcript.update(result, 0, False) == " ".join(tokens) + " "
     cut, count = dictation.confirmed_cut(transcript, result, 15 * 16000)
     assert cut == len(tokens) * 8000 and count == len(tokens)
-    transcript.inserted = transcript.inserted[count:]
-    transcript.previous = transcript.previous[count:]
-    assert transcript.update([], False) == ""
-    # The same words after an actual silence are new speech, not duplicates.
-    assert transcript.update(tokens, False, complete_tail=True) == ""
-    assert transcript.update(tokens, True) == " ".join(tokens) + " "
+    transcript.trim(cut)
+    assert transcript.update({"words": [], "duration": 15}, cut, False) == ""
+    assert transcript.update(result, cut, False) == ""
+    assert transcript.update(result, cut, True) == " ".join(tokens) + " "
+
 
 
 @pytest.mark.parametrize("payload", [{"text": "legacy"},
@@ -280,3 +282,46 @@ def test_focus_change_after_timestamp_decode_never_inserts(monkeypatch):
         with pytest.raises(dictation.DictationError) as exc:
             dictation.dictate(SimpleNamespace(stdout=audio, terminate=stop), None, "unused")
         assert exc.value.code == 6
+
+
+def timed(words, duration=3):
+    return {"words": words, "duration": duration, "segment_ends": [duration]}
+
+
+def commit_yes():
+    text = dictation.Transcript();first = timed([(0, .5, "yes")])
+    assert text.update(first, 0, False) == ""
+    assert text.update(first, 0, False) == "yes "
+    return text
+
+
+@pytest.mark.parametrize("words", [
+    [(0, .5, "YES!"), (.5, .9, "yes")],
+    [(.01, .53, "yes"), (.53, .9, "yes")],
+    [(0, .48, "yes"), (.49, .9, "yes")],
+])
+def test_boundary_jitter_never_removes_later_repeated_word(words):
+    text = commit_yes();result = timed(words)
+    assert text.update(result, 0, False) == ""
+    assert text.update(result, 0, False) == "yes "
+    assert text.inserted == ["yes", "yes"]
+    assert not text.revised
+
+
+def test_equal_text_at_different_times_is_not_the_same_pending_occurrence():
+    text = dictation.Transcript()
+    assert text.update(timed([(1, 1.2, "yes")]), 0, False) == ""
+    assert text.update(timed([(2, 2.2, "yes")], 4), 0, False) == ""
+    assert text.update(timed([(2, 2.2, "yes")], 4), 0, False) == "yes "
+
+
+def test_context_word_revision_preserves_typed_prefix_and_final_tail():
+    text = dictation.Transcript();old = timed([(0, .5, "The"), (.5, 1, "boat")])
+    text.update(old, 0, False);assert text.update(old, 0, False) == "The boat "
+    revised = timed([(0, .5, "A"), (.5, 1, "boat"), (1, 1.5, "arrives")])
+    assert text.update(revised, 0, True) == "arrives "
+    assert text.inserted == ["The", "boat", "arrives"]
+    assert text.revised
+    watermark = text.committed_end;boundary = text.boundary
+    text.trim(watermark)
+    assert text.committed_end == watermark and text.boundary == boundary
