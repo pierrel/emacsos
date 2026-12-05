@@ -31,6 +31,93 @@
                ,@body)))
        (delete-directory emacsos-assist-web-cache-directory t))))
 
+(ert-deftest test-observation-running-status-retires-queued-placeholder ()
+  "A status-only running observer must not keep claiming its answer is queued."
+  (test-observation--with-thread
+   (setq emacsos-assist-web--run-id "existing-run"
+         emacsos-assist-web--pending-accepted-p t)
+   (emacsos-assist-web--append-pending nil)
+   (should (string-match-p (regexp-quote "[queued]") (buffer-string)))
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "status" "{\"status\":\"running\"}")
+   (should-not (string-match-p (regexp-quote "[queued]") (buffer-string)))
+   (should (string-match-p (regexp-quote "[working; live text unavailable]")
+                           (buffer-string)))
+   (should (equal emacsos-assist-web--run-id "existing-run"))
+   (should emacsos-assist-web--pending-accepted-p)
+   (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line"))
+   ;; Actual text replaces the placeholder and survives later status events.
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "assistant-reset" "{\"attempt\":1}")
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "status" "{\"status\":\"running\"}")
+   (should-not (string-match-p "live text unavailable" (buffer-string)))
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "assistant-delta"
+    "{\"attempt\":1,\"index\":1,\"text\":\"Live answer\"}")
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "status" "{\"status\":\"running\"}")
+   (should (string-match-p "Live answer" (buffer-string)))
+   (should-not (string-match-p "live text unavailable" (buffer-string)))
+   (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line"))))
+
+(ert-deftest test-observation-notice-literals-remain-streamed-text ()
+  "Status notices never replace received text, even when the text matches one."
+  (dolist (text '("[queued]\n" "[working; live text unavailable]\n"))
+    (test-observation--with-thread
+     (setq emacsos-assist-web--run-id "existing-run"
+           emacsos-assist-web--pending-accepted-p t)
+     (emacsos-assist-web--append-pending nil)
+     (emacsos-assist-web--dispatch-event
+      (current-buffer) "assistant-reset" "{\"attempt\":1}")
+     (emacsos-assist-web--dispatch-event
+      (current-buffer) "assistant-delta"
+      (json-serialize `((attempt . 1) (index . 1) (text . ,text))))
+     (dolist (event '("status" "assistant-truncated" "error"))
+       (emacsos-assist-web--dispatch-event
+        (current-buffer) event "{\"status\":\"running\"}")
+       (should (equal (buffer-substring-no-properties
+                       emacsos-assist-web--assistant-start
+                       emacsos-assist-web--assistant-end)
+                      text)))
+     (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line"))
+     ;; A new pending region must not inherit the preceding Run's text index.
+     (emacsos-assist-web--render (test-observation--snapshot "Final answer"))
+     (emacsos-assist-web--append-pending nil)
+     (emacsos-assist-web--dispatch-event
+      (current-buffer) "status" "{\"status\":\"running\"}")
+     (should (equal (buffer-substring-no-properties
+                     emacsos-assist-web--assistant-start
+                     emacsos-assist-web--assistant-end)
+                    "[working; live text unavailable]\n")))))
+
+(ert-deftest test-observation-refreshed-placeholder-retires-old-stream-index ()
+  "A refreshed incomplete turn creates a fresh placeholder before replay."
+  (test-observation--with-thread
+   (setq emacsos-assist-web--run-id "existing-run"
+         emacsos-assist-web--pending-accepted-p t
+         emacsos-assist-web--submitted-text "Accepted prompt")
+   (emacsos-assist-web--append-pending nil)
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "assistant-reset" "{\"attempt\":1}")
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "assistant-delta"
+    "{\"attempt\":1,\"index\":1,\"text\":\"Earlier live text\"}")
+   (let ((snapshot (test-observation--snapshot "Earlier answer" "existing-run")))
+     (setf (alist-get 'messages snapshot)
+           (append (alist-get 'messages snapshot)
+                   '(((id . "u-active") (role . "user")
+                      (text . "Accepted prompt") (state . "incomplete")))))
+     (emacsos-assist-web--render snapshot))
+   (should emacsos-assist-web--pending-rendered-p)
+   (emacsos-assist-web--dispatch-event
+    (current-buffer) "status" "{\"status\":\"running\"}")
+   (should (equal (buffer-substring-no-properties
+                   emacsos-assist-web--assistant-start
+                   emacsos-assist-web--assistant-end)
+                  "[working; live text unavailable]\n"))
+   (should (equal (emacsos-assist-web--input) "unsent café 🐟\nsecond line"))))
+
 (ert-deftest test-observation-follows-a-separate-run-and-renders-its-final-answer ()
   (test-observation--with-thread
    (let ((snapshot (test-observation--snapshot "First answer" "second-run"))
