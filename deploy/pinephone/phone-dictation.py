@@ -85,6 +85,8 @@ class Transcript:
         self.revised = False
 
     def update(self, result: dict, origin: int, final: bool) -> str:
+        # Zero-duration owned words need no PCM context; keep boundary identity.
+        self.trim(origin)
         words = [(origin + round(start * 16000), origin + round(end * 16000), text.strip())
                  for start, end, text in result["words"]]
         if any(ord(c) < 32 or ord(c) == 127 for _, _, text in words for c in text):
@@ -93,8 +95,8 @@ class Transcript:
             # A rejected/empty hypothesis cannot discard a known pending tail.
             self.covered = 0
             return ""
-        context = [word for word in words if word[1] <= self.committed_end]
-        tail = [word for word in words if word[1] > self.committed_end]
+        context = [word for word in words if self.boundary and word[1] <= self.committed_end]
+        tail = [word for word in words if not self.boundary or word[1] > self.committed_end]
         # Deduplicate at most the known boundary occurrence. A later repeated
         # word stays new even when its spelling is identical.
         if self.boundary and tail:

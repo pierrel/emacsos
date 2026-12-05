@@ -370,3 +370,23 @@ def test_no_cut_crosses_known_overlapping_pending_word_start():
     assert text.committed_end == 16000
     assert text.update(timed([(0, .3, "dog")]), cut, True) == "dog "
     assert text.inserted == ["cat", "dog"] and text.revised
+
+
+def test_zero_duration_initial_word_requires_actual_committed_ownership():
+    text = dictation.Transcript()
+    result = timed([(0, 0, "Hello"), (0, .5, "there")])
+    assert text.update(result, 0, True) == "Hello there "
+    assert text.inserted == ["Hello", "there"] and not text.revised
+    assert text.update(result, 0, True) == ""
+    assert text.inserted == ["Hello", "there"]
+
+
+def test_zero_duration_owned_word_does_not_block_empty_window_progress():
+    text = dictation.Transcript()
+    result = timed([(0, 0, "Hello")])
+    assert text.update(result, 0, True) == "Hello "
+    boundary = text.boundary
+    assert text.update(timed([], 20), 0, False) == ""
+    assert not text.context and not text.previous
+    assert text.boundary == boundary and text.inserted == ["Hello"]
+    assert text.update(result, 0, True) == ""
