@@ -351,3 +351,22 @@ def test_empty_decode_consumes_only_owned_audio_and_keeps_pending_tail():
     assert text.previous == previous  # Unowned speech remains available to agree.
     assert text.update(timed([(0, .5, "later")]), cut, True) == "later "
     assert text.inserted == ["yes", "later"]
+
+
+def test_no_cut_crosses_known_overlapping_pending_word_start():
+    text = dictation.Transcript();old = timed([(0, 1, "cat")])
+    text.update(old, 0, False);text.update(old, 0, False)
+    current = timed([(0, .9, "cat"), (.8, 1.1, "dog")], 20)
+    assert text.update(current, 0, False) == ""
+    pending = text.previous.copy();boundary = text.boundary
+    # A fresh native boundary at .9 is too late: the pending word starts at .8.
+    cut, _ = dictation.confirmed_cut(text, current, 20 * 16000)
+    assert cut == 0
+    empty = timed([], 20);text.update(empty, 0, False)
+    cut, _ = dictation.confirmed_cut(text, empty, 20 * 16000)
+    assert cut == 12800 < text.committed_end
+    text.trim(cut)
+    assert text.previous == pending and text.boundary == boundary
+    assert text.committed_end == 16000
+    assert text.update(timed([(0, .3, "dog")]), cut, True) == "dog "
+    assert text.inserted == ["cat", "dog"] and text.revised

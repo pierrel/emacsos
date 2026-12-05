@@ -179,10 +179,13 @@ def decode(session: requests.Session, url: str, pcm: bytes) -> dict:
 
 def confirmed_cut(transcript: Transcript, result: dict, samples: int, origin: int = 0) -> tuple[int, int]:
     """Trim a confirmed native boundary; retain context except after short speech."""
+    # Ownership alone is not permission to cut through an overlapping pending
+    # occurrence. Preserve its complete PCM interval, even after an empty decode.
+    limit = min(transcript.committed_end,
+                min((word[0] for word in transcript.previous),
+                    default=transcript.committed_end))
     if not result["words"]:
-        # Old native ownership is valid even when a later decode has no words.
-        # Never consume uncommitted audio to manufacture empty-window progress.
-        return max(0, min(samples, transcript.committed_end - origin)), 0
+        return max(0, min(samples, limit - origin)), 0
     if samples < 15 * 16000:
         return 0, 0
     words = result["words"]
@@ -191,7 +194,7 @@ def confirmed_cut(transcript: Transcript, result: dict, samples: int, origin: in
     for end in result["segment_ends"][:-1]:
         count = sum(word[1] <= end for word in words)
         if (0 < count <= accepted and 0 < round(end * 16000) <= samples and
-                origin + round(end * 16000) <= transcript.committed_end):
+                origin + round(end * 16000) <= limit):
             choices.append((round(end * 16000), count))
     if choices:
         return choices[-1]
@@ -201,7 +204,7 @@ def confirmed_cut(transcript: Transcript, result: dict, samples: int, origin: in
     if accepted:
         count = accepted - 2 if accepted > 2 else accepted
         end = round(words[count - 1][1] * 16000)
-        if (0 < end <= samples and origin + end <= transcript.committed_end and
+        if (0 < end <= samples and origin + end <= limit and
                 (accepted > 2 or samples - end >= 16000)):
             return end, count
     return 0, 0

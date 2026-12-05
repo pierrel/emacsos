@@ -198,7 +198,9 @@ Release or the five-minute cap emits =F= for Finishing, starts an absolute
 The platform
 [[file:../deploy/pinephone/phone-dictation.py][phone-dictation helper]] owns one five-minute capture from Listening with at most 30 seconds of pending
 PCM in memory. Native word and segment timestamps let it trim confirmed complete
-audio while preserving later capture and context. It sends
+audio while preserving later capture and context. Every cut is bounded by both
+the committed audio watermark and the earliest known pending word start; an
+empty hypothesis cannot clip an overlapping uncommitted occurrence. It sends
 bounded PCM to E8's authenticated phone dictation endpoint. It appends prefixes
 agreed by successive decodes with native Wayland =wtype=, checks the focused
 window before insertion, and never deletes text or submits it. The user must
