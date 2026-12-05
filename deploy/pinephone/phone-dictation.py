@@ -123,13 +123,19 @@ class Transcript:
                     # This may be a revised old word or new overlapping speech.
                     # Keep it rather than drop possible speech; warn on completion.
                     self.revised = True
-        old = [word for word in self.context if word[1] > origin]
-        if (context and old and context[0][0] < old[0][1] and
-                context[-1][1] > old[-1][0]):
+        old = [word for word in self.context
+               if any(overlaps(word, current) for current in context)]
+        comparable = [word for word in context
+                      if any(overlaps(word, known) for known in old)]
+        if comparable:
             def lexical(items):
                 return [key for token in " ".join(word[2] for word in items).split()
                         if (key := word_key(token))]
-            if lexical(context) != lexical(old):
+            # A partial decode may omit old words without revising the rest.
+            # Only substitutions/additions in comparable owned context warn.
+            remaining = iter(lexical(old))
+            if not all(any(candidate == token for candidate in remaining)
+                       for token in lexical(comparable)):
                 self.revised = True
         accepted = len(tail) if final else 0
         if not final:

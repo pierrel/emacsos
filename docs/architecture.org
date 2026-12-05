@@ -212,8 +212,11 @@ uncommitted tail. Re-decoding context never rewrites or reinserts it; case and
 punctuation changes are ignored. A changed word crossing the committed boundary
 can be old recognition or new speech; retain it and warn rather than silently
 drop possible speech. This native timing ambiguity can duplicate a word and is
-not a lossless recognition claim. A lexical context revision latches one final
-=Done; check text= warning. Pending words require timestamp-overlapping
+not a lossless recognition claim. Substitutions or additions in temporally comparable owned context latch one
+final =Done; check text= warning; partial omissions alone stay quiet. An omitted
+word, including a negation, can be partial context or revised recognition, so
+this warning is not guaranteed for every recognition change; typed text remains
+unchanged. Pending words require timestamp-overlapping
 agreement; later repeated words remain distinct. Agreement is no guarantee
 of recognition accuracy. Release stops capture, drains queued PCM, and requests
 the final suffix. Keyboard cancellation discards pending work.

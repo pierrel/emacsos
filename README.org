@@ -118,7 +118,12 @@ editing window and insertion point until completion. A failed session retains
 the text already inserted. Re-decoding clearly owned context never rewrites
 or reinserts it. An ambiguous word at or overlapping the boundary is kept
 with a final warning rather than silently dropping possible new speech. Case/punctuation changes do not interrupt capture; a lexical
-revision of typed context finishes with Done; check text. Dictation never presses Return or submits a form.
+revision of comparable typed context finishes with Done; check text. Partial
+hypotheses may omit known context without warning. An omission, including a
+negation, can be partial context or revised recognition; typed text stays unchanged
+and the warning does not guarantee detection of every recognition change.
+Dictation never presses Return
+or submits a form.
 Capture allows five minutes from the first retained PCM sample and Listening,
 with a separate 15-second microphone startup bound. Only a bounded 30-second
 pending audio window stays in memory; confirmed native timestamp boundaries

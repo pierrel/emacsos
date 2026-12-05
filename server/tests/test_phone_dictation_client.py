@@ -414,3 +414,35 @@ def test_known_zero_boundary_deduplicates_only_one_occurrence():
     text.update(timed([(0, 0, "hello")]), 0, True)
     assert text.update(timed([(0, 0, "hello"), (0, 0, "hello")]), 0, True) == "hello "
     assert text.inserted == ["hello", "hello"] and text.revised
+
+
+@pytest.mark.parametrize("current,warning", [
+    ([(0, 1, "different")], True),
+    ([(0, 1, "hello")], False),
+    ([(0, 1, "HELLO!")], False),
+    ([(1, 2, "world")], False),
+    ([(0, 1.2, "hello")], False),
+    ([(0, .5, "hello"), (.5, 1, "extra")], True),
+])
+def test_partial_owned_context_warns_for_revision_not_omission(current, warning):
+    text = dictation.Transcript()
+    text.update(timed([(0, 1, "hello"), (1, 2, "world")]), 0, True)
+    assert text.update(timed(current), 0, True) == ""
+    assert text.inserted == ["hello", "world"] and text.revised is warning
+
+
+def test_partial_context_revision_does_not_drop_new_pending_speech():
+    text = dictation.Transcript()
+    text.update(timed([(0, 1, "hello"), (1, 2, "world")]), 0, True)
+    result = timed([(0, 1, "different"), (2, 3, "later")], 4)
+    assert text.update(result, 0, False) == ""
+    assert text.revised and len(text.previous) == 1
+    assert text.update(result, 0, True) == "later "
+    assert text.inserted == ["hello", "world", "later"]
+
+
+def test_ambiguous_negation_omission_keeps_typed_text_without_warning():
+    text = dictation.Transcript()
+    text.update(timed([(0, 1, "do"), (1, 2, "not")]), 0, True)
+    assert text.update(timed([(0, 1, "do")]), 0, True) == ""
+    assert text.inserted == ["do", "not"] and not text.revised
