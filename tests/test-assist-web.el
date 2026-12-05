@@ -1355,6 +1355,37 @@
       (setf (alist-get 'browser_control_url (alist-get 'thread snapshot)) url)
       (should-error (emacsos-assist-web--require-snapshot snapshot "thread-1")))))
 
+(ert-deftest test-assist-web-opened-canonical-buffer-follows-renamed-title ()
+  "An ordinarily opened thread keeps its identity while its label changes."
+  (let ((emacsos-assist-web-cache-directory (make-temp-file "assist-title-" t))
+        (snapshot (copy-tree test-assist-web--snapshot))
+        (collision (generate-new-buffer "*assist Thread - Assist* <thread-1>"))
+        buffer)
+    (unwind-protect
+        (cl-letf (((symbol-function 'emacsos-assist-web--read-cache) (lambda (&rest _) (copy-tree snapshot)))
+                  ((symbol-function 'emacsos-assist-web-refresh-thread) #'ignore)
+                  ((symbol-function 'emacsos-assist-web--save-draft) (lambda (&rest _) t))
+                  ((symbol-function 'emacsos-assist-web-git--gate-reason) (lambda (&rest _) "fixture")))
+          (with-current-buffer collision
+            (rename-buffer (format "%s <thread-1>"
+                                   (emacsos-assist-web--thread-label (alist-get 'thread snapshot))) t))
+          (emacsos-assist-web--show-thread (alist-get 'thread snapshot))
+          (setq buffer (emacsos-assist-web--thread-buffer "thread-1"))
+          (with-current-buffer buffer
+            (should-not (eq buffer collision))
+            (should emacsos-assist-web--canonical-buffer-name-p)
+            (setf (alist-get 'description (alist-get 'thread snapshot)) "Balcony weekend")
+            (emacsos-assist-web--render snapshot)
+            (should (string-match-p "Balcony weekend" (buffer-name)))
+            (should (equal emacsos-assist-web--thread-id "thread-1"))
+            (should (eq buffer (emacsos-assist-web--thread-buffer "thread-1")))
+            (with-current-buffer collision
+              (should-not emacsos-assist-web--canonical-buffer-name-p)
+              (should-not (string-match-p "Balcony weekend" (buffer-name))))))
+      (when (buffer-live-p buffer) (kill-buffer buffer))
+      (when (buffer-live-p collision) (kill-buffer collision))
+      (delete-directory emacsos-assist-web-cache-directory t))))
+
 (ert-deftest test-assist-web-canonical-title-does-not-rename-unrelated-buffers ()
   "Canonical rendering leaves buffers outside title-following mode alone."
   (with-temp-buffer
