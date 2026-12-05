@@ -116,7 +116,7 @@ changes to Listening. Confirmed words appear while held;
 release stops the microphone and finishes the remaining text. Keep the same
 editing window and insertion point until completion. A failed session retains
 the text already inserted. Re-decoding clearly owned context never rewrites
-or reinserts it. An ambiguous changed word overlapping the boundary is kept
+or reinserts it. An ambiguous word at or overlapping the boundary is kept
 with a final warning rather than silently dropping possible new speech. Case/punctuation changes do not interrupt capture; a lexical
 revision of typed context finishes with Done; check text. Dictation never presses Return or submits a form.
 Capture allows five minutes from the first retained PCM sample and Listening,

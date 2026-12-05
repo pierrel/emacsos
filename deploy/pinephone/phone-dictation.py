@@ -95,8 +95,20 @@ class Transcript:
             # A rejected/empty hypothesis cannot discard a known pending tail.
             self.covered = 0
             return ""
-        context = [word for word in words if self.boundary and word[1] <= self.committed_end]
-        tail = [word for word in words if not self.boundary or word[1] > self.committed_end]
+        context, tail = [], []
+        zero_boundary_seen = False
+        for word in words:
+            owned = self.boundary and word[1] <= self.committed_end
+            if owned and word[0] == word[1] == self.committed_end:
+                # A point at the trim boundary has no owned audio interval.
+                # Deduplicate one known occurrence; retain ambiguity with warning.
+                known = (word[:2] == self.boundary[:2] and
+                         word_key(word[2]) == word_key(self.boundary[2]))
+                owned = known and not zero_boundary_seen
+                zero_boundary_seen |= bool(owned)
+                if not owned:
+                    self.revised = True
+            (context if owned else tail).append(word)
         # Deduplicate at most the known boundary occurrence. A later repeated
         # word stays new even when its spelling is identical.
         if self.boundary and tail:

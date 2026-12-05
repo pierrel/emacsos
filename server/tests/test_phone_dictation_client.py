@@ -390,3 +390,27 @@ def test_zero_duration_owned_word_does_not_block_empty_window_progress():
     assert not text.context and not text.previous
     assert text.boundary == boundary and text.inserted == ["Hello"]
     assert text.update(result, 0, True) == ""
+
+
+def test_ambiguous_zero_word_at_trim_boundary_is_retained_with_warning():
+    text = dictation.Transcript()
+    text.update(timed([(0, .5, "hello")]), 0, True)
+    text.trim(8000)
+    assert text.update(timed([(0, 0, "there"), (0, .5, "friend")]), 8000, True) == "there friend "
+    assert text.inserted == ["hello", "there", "friend"] and text.revised
+
+
+@pytest.mark.parametrize("word,expected,warning", [
+    ("there", "there ", True), ("hello", "", False), ("HELLO!", "", False)])
+def test_zero_boundary_identity_survives_pruned_context(word, expected, warning):
+    text = dictation.Transcript()
+    text.update(timed([(0, 0, "hello")]), 0, True)
+    assert text.update(timed([(0, 0, word)]), 0, True) == expected
+    assert text.revised is warning
+
+
+def test_known_zero_boundary_deduplicates_only_one_occurrence():
+    text = dictation.Transcript()
+    text.update(timed([(0, 0, "hello")]), 0, True)
+    assert text.update(timed([(0, 0, "hello"), (0, 0, "hello")]), 0, True) == "hello "
+    assert text.inserted == ["hello", "hello"] and text.revised
