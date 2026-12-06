@@ -1,6 +1,6 @@
-"""Validate a local contacts YAML file and emit display-only SMS labels.
+"""Validate a local contacts YAML file and emit local call/SMS labels.
 
-No Git, network, contact resolution for sending, or file writes occur here.
+No Git, network, automatic recipient selection, or file writes occur here.
 """
 import os
 import re
@@ -15,7 +15,7 @@ def read_labels(path):
 
     # Aliases are not needed for the flat contact format. Reject them before
     # construction so a small document cannot expand into a huge object graph.
-    class Loader(yaml.SafeLoader):
+    class Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
         pass
 
     def mapping(loader, node):
@@ -37,7 +37,7 @@ def read_labels(path):
         raw = stream.read(256 * 1024 + 1)
     if len(raw) > 256 * 1024:
         raise ValueError("file too large")
-    for token in yaml.scan(raw):
+    for token in yaml.scan(raw, Loader=Loader):
         if isinstance(token, (yaml.tokens.AliasToken,)):
             raise ValueError("aliases unsupported")
     data = yaml.load(raw, Loader=Loader)
@@ -59,7 +59,7 @@ def read_labels(path):
                 raise ValueError("expected string field")
             if field == "phone" or field.startswith("phone_"):
                 if not re.fullmatch(r"\+?[0-9]{5,15}", value):
-                    raise ValueError("expected exact SMS number")
+                    raise ValueError("expected exact phone number")
                 suffix = field[len("phone_"):] if field.startswith("phone_") else ""
                 label = f"{name} [{suffix}]" if suffix else name
                 # Two fields may identify different people or different phone types.

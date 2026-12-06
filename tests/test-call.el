@@ -2117,3 +2117,30 @@ stays `active', so the modeline badge appears) and disarms a pending hang-up."
 
 (provide 'test-call)
 ;;; test-call.el ends here
+
+(ert-deftest emacsos-call-native-pointer-down-does-not-consume-confirmation ()
+  "Native mouse-drag-region precedes the completed confirming button action."
+  (test-call--with-ui
+    (let (dialed)
+      (cl-letf (((symbol-function 'emacsos-call--dial)
+                 (lambda (number &rest _) (push number dialed) "pending: synthetic")))
+        (emacsos-call "+14155550123")
+        (emacsos-call--dial-tap)
+        (emacsos-call--post-command-disarm)
+        (let ((this-command 'mouse-drag-region)
+              (last-command-event '(down-mouse-1)))
+          (emacsos-call--post-command-disarm))
+        (should emacsos-call--dial-confirm-id)
+        (should-not dialed)
+        (emacsos-call--dial-tap)
+        (should (equal dialed '("+14155550123")))))))
+
+(ert-deftest emacsos-call-completed-drag-still-disarms ()
+  (test-call--with-ui
+    (emacsos-call "+14155550123")
+    (emacsos-call--dial-tap)
+    (emacsos-call--post-command-disarm)
+    (let ((this-command 'mouse-set-region)
+          (last-command-event '(drag-mouse-1)))
+      (emacsos-call--post-command-disarm))
+    (should-not emacsos-call--dial-confirm-id)))

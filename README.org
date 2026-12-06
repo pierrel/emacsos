@@ -1214,7 +1214,7 @@ Set =emacsos-contacts-file= in your persistent phone configuration to the absolu
 path of =contacts.yml= in a local checkout of your private Life repository. The
 checkout must be readable by the account running the phone UI. OpenRC sessions
 load =emacsos-agent-file= at startup; ordinary Emacs sessions can set the variable
-in their init file. The default =nil= leaves SMS number-only.
+in their init file. The default =nil= leaves calls and SMS number-only.
 
 #+begin_src yaml
 Alex Example:
@@ -1232,7 +1232,7 @@ Jordan:
 
 The top level maps a contact key to its fields. =name= is optional and defaults
 to that key. =phone= and =email= are defaults; additional numbers and addresses
-use =phone_TYPE= and =email_TYPE= with any nonempty type suffix. SMS displays a
+use =phone_TYPE= and =email_TYPE= with any nonempty type suffix. Calls and SMS display a
 typed phone as =Name [TYPE] (number)=. =birthday= and =notes= hold plain strings;
 no date or century is inferred. Date-looking birthdays remain text even without
 quotes. Read and edit the existing file, preserving every field and its text.
@@ -1245,14 +1245,25 @@ Numbers have 5–15 digits without spaces or punctuation. Repeated phone values
 are ambiguous and display only their number, including duplicates within one
 contact. A known default correspondent displays =Name (number)= in SMS
 conversations and their catalog. The exact number still identifies the
-conversation and sending confirmation; contacts never authorize a send.
+conversation and sending confirmation; contacts never authorize a send or call.
 
-Tap SMS Refresh after editing or manually pulling the checkout. The asynchronous
-reader replaces labels without restarting Emacs or changing drafts, messages or
+Call screens show the matching name while incoming, answering, ringing and active.
+For a new call or SMS, enter a contact name and use the native TAB completion
+list to choose =Name [TYPE] (number)=, or type a number yourself. Equal names
+and multiple numbers remain separate choices. Selection stages a call or opens
+an SMS conversation; the existing two local confirmation taps still authorize
+dialing or sending. Programmatic commands continue to take concrete numbers.
+Cancelling selection leaves existing conversations and drafts intact.
+
+Tap SMS Refresh, or run =M-x emacsos-contacts-refresh=, after editing or manually
+pulling the checkout. The asynchronous
+reader replaces call and SMS labels without restarting Emacs or changing drafts, messages or
 proposals. No Git command or network request is made by contact lookup. Missing,
 invalid or unavailable data falls back to numbers with a short notice. The reader
-uses PyYAML's safe loader (Alpine =py3-yaml=; installed by the OpenRC deploy), a
-256 KiB regular-file limit, at most 1,000 contacts, and a
+uses PyYAML's native safe loader for both alias scanning and loading when
+available (Alpine =py3-yaml=; installed by the OpenRC deploy), with the safe
+Python loader as a fallback. Both retain the same validation, 256 KiB regular-file
+limit, at most 1,000 contacts, 128 MiB address-space and two CPU-second limits,
 three-second process deadline and 256 KiB decoded-output cap. Oversized label
 output also falls back to numbers. YAML aliases and duplicate mapping keys are
 rejected. Other installation methods need Python 3 with PyYAML available.

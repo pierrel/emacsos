@@ -2,8 +2,9 @@
 
 ;; `emacsos-send-message' stages one exact number/body proposal.  The ordinary
 ;; UI path requires two consecutive local Send taps before its platform
-;; transport runs.  Recipient lookup and intent interpretation belong to the
-;; agent's sms skill, not this deterministic layer.
+;; transport runs.  Interactive entry offers explicit native contact selection;
+;; programmatic input remains a concrete number.  Interpreting natural-language
+;; intent belongs to the agent's sms skill.
 
 (require 'subr-x)
 (require 'phone-notifications)
@@ -398,15 +399,18 @@ from proposal authorization and transport.")
     (emacsos-sms--notify 'acknowledged)
     (emacsos-sms--dismiss)))
 
+(require 'phone-contacts)
+
 ;;;###autoload
 (defun emacsos-send-message (number body &optional context)
   "Stage an exact outbound SMS to NUMBER containing BODY; never send it.
-Interactively prompt for both values, then show the immutable local proposal.
+Interactively select a contact or enter a number, then prompt for the body
+and show the immutable local proposal.
 CONTEXT correlates lifecycle events.  The reserved assist-sms: string prefix
 also binds server approval acknowledgment, cancellation, and journal identity.
 Other strings, symbols, integers, or nil retain ordinary local behavior; the
 two-argument API and result are unchanged."
-  (interactive (list (read-string "SMS number (+E164): ")
+  (interactive (list (emacsos-contacts-read-number "SMS contact or number: ")
                      (read-string "Message: ")))
   ;; Any restage attempt invalidates an existing arm before validation.
   (when (eq emacsos-sms--state 'proposed) (emacsos-sms--clear-confirm t))
@@ -450,8 +454,11 @@ two-argument API and result are unchanged."
     result))
 
 (defun emacsos-sms--post-command-disarm ()
-  "Disarm Send after the first arming command or any unrelated command."
-  (when emacsos-sms--confirm-id
+  "Disarm on unrelated completed commands, retaining an intermediate mouse-down."
+  (when (and emacsos-sms--confirm-id
+             ;; Native taps run this down-command before the button's release.
+             (not (and (eq this-command 'mouse-drag-region)
+                       (eq (car-safe last-command-event) 'down-mouse-1))))
     (if emacsos-sms--skip-next-post-command-disarm
         (setq emacsos-sms--skip-next-post-command-disarm nil)
       (emacsos-sms--clear-confirm t))))

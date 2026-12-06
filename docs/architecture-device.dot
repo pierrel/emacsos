@@ -20,8 +20,14 @@ digraph Device {
 
   E17 [label="E17  Local contacts YAML\nprivate Git checkout · manual pull", fillcolor="#fff4d7"];
 
+  E18 [label="E18  Shared contacts cache\nphone-contacts.el · inert labels + completion"];
+  E19 [label="E19  Call UI\nphone-call.el · local confirmation"];
+
   { rank=same; E14; E15; E16; }
-  E17 -> E10 [label="bounded local safe YAML read\nlabels only · Refresh"];
+  E17 -> E18 [label="bounded local safe YAML read · Refresh"];
+  E18 -> E10 [label="labels + explicit number choice"];
+  E18 -> E19 [label="labels + explicit number choice"];
+  E19 -> E12 [label="confirmed calls via fixed helper", dir=both];
   E10 -> E11 [label="confirmed attempt"];
   E11 -> E12 [label="SMS D-Bus", dir=both];
   E11 -> E13 [label="commit before effect"];
