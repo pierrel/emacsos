@@ -1260,8 +1260,10 @@ pulling the checkout. The asynchronous
 reader replaces call and SMS labels without restarting Emacs or changing drafts, messages or
 proposals. No Git command or network request is made by contact lookup. Missing,
 invalid or unavailable data falls back to numbers with a short notice. The reader
-uses PyYAML's safe loader (Alpine =py3-yaml=; installed by the OpenRC deploy), a
-256 KiB regular-file limit, at most 1,000 contacts, and a
+uses PyYAML's native safe loader for both alias scanning and loading when
+available (Alpine =py3-yaml=; installed by the OpenRC deploy), with the safe
+Python loader as a fallback. Both retain the same validation, 256 KiB regular-file
+limit, at most 1,000 contacts, 128 MiB address-space and two CPU-second limits,
 three-second process deadline and 256 KiB decoded-output cap. Oversized label
 output also falls back to numbers. YAML aliases and duplicate mapping keys are
 rejected. Other installation methods need Python 3 with PyYAML available.

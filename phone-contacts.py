@@ -15,7 +15,7 @@ def read_labels(path):
 
     # Aliases are not needed for the flat contact format. Reject them before
     # construction so a small document cannot expand into a huge object graph.
-    class Loader(yaml.SafeLoader):
+    class Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
         pass
 
     def mapping(loader, node):
@@ -37,7 +37,7 @@ def read_labels(path):
         raw = stream.read(256 * 1024 + 1)
     if len(raw) > 256 * 1024:
         raise ValueError("file too large")
-    for token in yaml.scan(raw):
+    for token in yaml.scan(raw, Loader=Loader):
         if isinstance(token, (yaml.tokens.AliasToken,)):
             raise ValueError("aliases unsupported")
     data = yaml.load(raw, Loader=Loader)

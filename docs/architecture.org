@@ -137,6 +137,8 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
   phone checkout manually. There is no contacts service or automatic sync.
 - *E18 Shared contacts cache.* [[file:../phone-contacts.el][phone-contacts.el]] reads E17 through the
   bounded parser, presents inert labels and offers native completion choices.
+  Alias scanning and loading use the same safe PyYAML backend, preferring its
+  native parser while retaining identical validation and resource limits.
   A cache-change hook repaints existing SMS and call screens without changing
   their exact number, draft or effect state.
 - *E19 Call UI.* [[file:../phone-call.el][phone-call.el]] uses E18 for display and interactive
