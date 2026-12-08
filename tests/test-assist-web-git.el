@@ -223,6 +223,114 @@
               (should emacsos-assist-web-git--status-fresh)
               (should (string-match-p "checkout update incomplete" (buffer-string))))))
       (kill-buffer view) (kill-buffer source))))
+(ert-deftest test-assist-web-git-reopened-status-preserves-checkout-warning ()
+  "Reopening Status must retain an incomplete-checkout completion outcome."
+  (let ((source (generate-new-buffer " *r2-source*"))
+        (view (get-buffer-create "*Assist Git thread-1*"))
+        (emacsos-assist-web--thread-safety (make-hash-table :test #'equal))
+        (oid (make-string 40 ?a)) (reads 0))
+    (unwind-protect
+        (progn
+          (with-current-buffer source
+            (setq-local emacsos-assist-web--thread-id "thread-1"
+                        emacsos-assist-web-git--metadata
+                        '(:tid "thread-1" :repo-key "aaaaaaaaaaaaaaaaaaaa"
+                          :branch "assist/thread" :status "ready")
+                        emacsos-assist-web-git--merge-intent
+                        (list :identity '("thread-1" . "aaaaaaaaaaaaaaaaaaaa")
+                              :branch "assist/thread" :commit oid :auth 0
+                              :verified t :message "Merged and pushed")))
+          (with-current-buffer view
+            (special-mode)
+            (setq-local emacsos-assist-web-git--status-source source
+                        emacsos-assist-web-git--status-identity
+                        '("thread-1" . "aaaaaaaaaaaaaaaaaaaa"))
+            (cl-letf (((symbol-function 'pop-to-buffer) #'ignore)
+                      ((symbol-function 'emacsos-assist-web-git--status-inspect-local)
+                       (lambda (_view _generation _metadata completed)
+                         (funcall completed t)))
+                      ((symbol-function 'emacsos-assist-web--request)
+                       (lambda (method path _body completed &rest _)
+                         (should (equal method "GET"))
+                         (should (equal path "threads/thread-1/git"))
+                         (cl-incf reads)
+                         (funcall completed
+                                  `((thread_id . "thread-1")
+                                    (repo_key . "aaaaaaaaaaaaaaaaaaaa")
+                                    (branch . "assist/thread")
+                                    (published_revision . ,oid) (state . "available")
+                                    (observed_at . "2026-12-08T09:00:00Z")
+                                    (merge_check . ((commit . ,oid)
+                                                    (main_revision . ,(make-string 40 ?c))
+                                                    (incorporated . t)))) nil))))
+              (emacsos-assist-web-git--finish-merge-refresh nil)
+              (should (string-match-p "checkout update incomplete" (buffer-string)))
+              (kill-buffer view)
+              (with-current-buffer source (emacsos-assist-web-git-status))
+              (setq view (get-buffer "*Assist Git thread-1*"))
+              (with-current-buffer view
+                (should (= reads 2))
+                (should emacsos-assist-web-git--status-fresh)
+                (should (string-match-p "checkout update incomplete" (buffer-string)))))))
+      (kill-buffer view) (kill-buffer source))))
+(ert-deftest test-assist-web-git-completion-message-keeps-exact-owner ()
+  "A late completion cannot rewrite another source, intent or authorization."
+  (dolist (changed '(auth intent source unverified dead-source))
+    (let* ((source (generate-new-buffer " *completion-owner-source*"))
+           (other (generate-new-buffer " *completion-other-source*"))
+           (view (generate-new-buffer " *completion-owner-view*"))
+           (intent (list :identity '("thread-1" . "aaaaaaaaaaaaaaaaaaaa")
+                         :auth 0 :verified t :message "Original receipt"))
+           (next (copy-tree intent)) callback)
+      (unwind-protect
+          (progn
+            (setf (plist-get next :message) "Newer receipt")
+            (with-current-buffer source
+              (setq-local emacsos-assist-web--thread-id "thread-1"
+                          emacsos-assist-web-git--metadata test-assist-web-git--metadata
+                          emacsos-assist-web-git--merge-intent intent))
+            (with-current-buffer view
+              (special-mode)
+              (setq-local emacsos-assist-web-git--status-source source)
+              (cl-letf (((symbol-function 'emacsos-assist-web-git--status-refresh)
+                         (lambda (completed) (setq callback completed))))
+                (emacsos-assist-web-git--finish-merge-refresh nil)))
+            (pcase changed
+              ('auth (with-current-buffer source (cl-incf emacsos-assist-web--auth-epoch)))
+              ('intent (with-current-buffer source
+                         (setq emacsos-assist-web-git--merge-intent next)))
+              ('source (with-current-buffer view
+                         (setq emacsos-assist-web-git--status-source other)))
+              ('unverified (setf (plist-get intent :verified) nil))
+              ('dead-source (kill-buffer source)))
+            (with-current-buffer view (funcall callback nil nil))
+            (should (equal (plist-get intent :message) "Original receipt"))
+            (should (equal (plist-get next :message) "Newer receipt")))
+        (kill-buffer view) (when (buffer-live-p source) (kill-buffer source))
+        (kill-buffer other)))))
+
+(ert-deftest test-assist-web-git-completion-error-retains-current-message ()
+  "An owned refresh error remains in the existing intent used by reopened Status."
+  (let ((source (generate-new-buffer " *completion-error-source*")))
+    (unwind-protect
+        (with-temp-buffer
+          (special-mode)
+          (with-current-buffer source
+            (setq-local emacsos-assist-web--thread-id "thread-1"
+                        emacsos-assist-web-git--metadata test-assist-web-git--metadata
+                        emacsos-assist-web-git--merge-intent
+                        (list :identity '("thread-1" . "aaaaaaaaaaaaaaaaaaaa")
+                              :auth 0 :verified t :message "Merged and pushed")))
+          (setq-local emacsos-assist-web-git--status-source source)
+          (cl-letf (((symbol-function 'emacsos-assist-web-git--status-refresh)
+                     (lambda (&rest _) (error "Synthetic refresh failure"))))
+            (emacsos-assist-web-git--finish-merge-refresh nil))
+          (with-current-buffer source
+            (should (string-match-p
+                     "refresh unavailable"
+                     (plist-get emacsos-assist-web-git--merge-intent :message)))))
+      (kill-buffer source))))
+
 (defconst test-assist-web-git--browser-snapshot
   '((thread . ((id . "thread-1") (description . "Synthetic") (status . "ready")
                (workspace . ((repo_label . "Synthetic")))))

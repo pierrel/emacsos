@@ -988,26 +988,37 @@ or report failure immediately if authorization changes."
 
 (defun emacsos-assist-web-git--finish-merge-refresh (checkout-complete)
   "Refresh Git facts after the merge's checkout fetch.
-CHECKOUT-COMPLETE says whether the local checkout reached its thread tip."
-  (condition-case nil
-      (emacsos-assist-web-git--status-refresh
-       (lambda (facts-complete local-complete)
-         (setq emacsos-assist-web-git--status-outcome
-               (cond
-                ((not checkout-complete)
-                 "Merged and pushed; checkout update incomplete; inspect local Git status")
-                ((not facts-complete)
-                 "Merged and pushed; Git facts unavailable; use Refresh facts")
-                ((not local-complete)
-                 "Merged and pushed; local status unavailable; use Refresh facts")
-                (t "Merged and pushed; Git refresh complete")))
-         (emacsos-assist-web-git--status-render)
-         (message "%s" emacsos-assist-web-git--status-outcome)))
-    (error
-     (setq emacsos-assist-web-git--status-outcome
-           "Merged and pushed; refresh unavailable; reopen the thread")
-     (emacsos-assist-web-git--status-render)
-     (message "%s" emacsos-assist-web-git--status-outcome))))
+CHECKOUT-COMPLETE says whether the local checkout reached its thread tip.
+Retain the completion message in the same authorized intent for reopened Status."
+  (let* ((source emacsos-assist-web-git--status-source)
+         (intent (when (buffer-live-p source)
+                   (with-current-buffer source
+                     (emacsos-assist-web-git--current-merge-intent)))))
+    (cl-labels
+        ((record-outcome (outcome)
+           (setq emacsos-assist-web-git--status-outcome outcome)
+           (when (and intent (plist-get intent :verified)
+                      (eq source emacsos-assist-web-git--status-source)
+                      (buffer-live-p source)
+                      (with-current-buffer source
+                        (eq intent (emacsos-assist-web-git--current-merge-intent))))
+             (setf (plist-get intent :message) outcome))
+           (emacsos-assist-web-git--status-render)
+           (message "%s" outcome)))
+      (condition-case nil
+          (emacsos-assist-web-git--status-refresh
+           (lambda (facts-complete local-complete)
+             (record-outcome
+              (cond
+               ((not checkout-complete)
+                "Merged and pushed; checkout update incomplete; inspect local Git status")
+               ((not facts-complete)
+                "Merged and pushed; Git facts unavailable; use Refresh facts")
+               ((not local-complete)
+                "Merged and pushed; local status unavailable; use Refresh facts")
+               (t "Merged and pushed; Git refresh complete")))))
+        (error
+         (record-outcome "Merged and pushed; refresh unavailable; reopen the thread"))))))
 
 (defun emacsos-assist-web-git--refresh-after-merge (source view)
   "Refresh SOURCE's checkout after its verified server merge.
