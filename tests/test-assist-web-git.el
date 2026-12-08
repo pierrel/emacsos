@@ -1499,3 +1499,31 @@
               (should (equal (alist-get 'generation (alist-get 'native_browser (cadr launched)))
                              "current")))))
       (when (buffer-live-p view) (kill-buffer view)) (kill-buffer source))))
+
+(ert-deftest test-assist-web-native-offer-order-is-shared-with-status-action ()
+  (let ((source (generate-new-buffer " *native-order-source*")) view callbacks launched)
+    (unwind-protect
+        (progn
+          (with-current-buffer source
+            (emacsos-assist-web-mode)
+            (setq-local emacsos-assist-web--thread-id "thread-1"
+                        emacsos-assist-web--snapshot (copy-tree test-assist-web-git--browser-snapshot))
+            (setf (alist-get 'native_browser (alist-get 'thread emacsos-assist-web--snapshot))
+                  '((kind . "hermes-rfb") (generation . "old"))))
+          (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                     (lambda (_method _path _body callback &rest _) (push callback callbacks)))
+                    ((symbol-function 'emacsos-assist-web--launch-native-browser)
+                     (lambda (thread) (push (alist-get 'generation (alist-get 'native_browser thread)) launched))))
+            (with-current-buffer source
+              (emacsos-assist-web-browser-control)
+              (emacsos-assist-web-git-status))
+            (setq view (get-buffer "*Assist Git thread-1*"))
+            (let ((old (car callbacks)) (fresh (copy-tree test-assist-web-git--browser-snapshot)))
+              (with-current-buffer view (emacsos-assist-web-git--status-browser-control nil))
+              (setf (alist-get 'native_browser (alist-get 'thread fresh))
+                    '((kind . "hermes-rfb") (generation . "new")))
+              (funcall (car callbacks) fresh nil)
+              (setf (alist-get 'generation (alist-get 'native_browser (alist-get 'thread fresh))) "old")
+              (funcall old fresh nil)
+              (should (equal launched '("new"))))))
+      (when (buffer-live-p view) (kill-buffer view)) (kill-buffer source))))

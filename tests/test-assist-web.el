@@ -5550,3 +5550,63 @@ server clears only flags for a view that is still current."
               (should (eq (window-buffer) source))
               (with-current-buffer source (should (equal (buffer-string) "unsent draft café")))))
         (kill-buffer source) (kill-buffer other)))))
+
+(ert-deftest test-assist-web-native-bootstrap-expands-documented-ca-path ()
+  (let ((emacsos-assist-web-ca-file "~/.config/emacsos/assist-web-ca.pem") sent)
+    (with-temp-buffer
+      (emacsos-assist-web-mode)
+      (setq emacsos-assist-web--thread-id "thread-1")
+      (test-assist-web--with-native-processes
+        (cl-letf (((symbol-function 'process-send-string)
+                   (lambda (_p text) (setq sent (json-parse-string text :object-type 'alist)))))
+          (emacsos-assist-web--launch-native-browser
+           '((id . "thread-1") (native_browser . ((generation . "current")))))))
+      (should (equal (alist-get 'ca sent) (expand-file-name emacsos-assist-web-ca-file))))))
+
+(ert-deftest test-assist-web-native-offer-rejects-old-refresh-and-request ()
+  (dolist (kind '(refresh newer-request))
+    (with-temp-buffer
+      (emacsos-assist-web-mode)
+      (setq emacsos-assist-web--thread-id "thread-1")
+      (let ((snapshot (copy-tree test-assist-web--snapshot)) callbacks launched)
+        (setf (alist-get 'native_browser (alist-get 'thread snapshot))
+              '((kind . "hermes-rfb") (generation . "old")))
+        (setq emacsos-assist-web--snapshot snapshot)
+        (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                   (lambda (_method _path _body callback &rest _) (push callback callbacks)))
+                  ((symbol-function 'emacsos-assist-web--launch-native-browser)
+                   (lambda (thread) (push (alist-get 'generation (alist-get 'native_browser thread)) launched))))
+          (emacsos-assist-web-browser-control)
+          (let ((old (car callbacks)))
+            (if (eq kind 'refresh)
+                (cl-incf emacsos-assist-web--refresh-generation)
+              (emacsos-assist-web-browser-control)
+              (let ((fresh (copy-tree snapshot)))
+                (setf (alist-get 'generation (alist-get 'native_browser (alist-get 'thread fresh))) "new")
+                (funcall (car callbacks) fresh nil)))
+            (funcall old snapshot nil)
+            (should (equal launched (if (eq kind 'refresh) nil '("new"))))))))))
+
+(ert-deftest test-assist-web-native-read-supersedes-older-git-denial ()
+  (let ((emacsos-assist-web--thread-safety (make-hash-table :test #'equal)))
+    (with-temp-buffer
+      (emacsos-assist-web-mode)
+      (emacsos-assist-web--stop-thread-observation)
+      (setq emacsos-assist-web--thread-id "thread-1")
+      (let ((snapshot (copy-tree test-assist-web--snapshot)) record launched)
+        (setf (alist-get 'native_browser (alist-get 'thread snapshot))
+              '((kind . "hermes-rfb") (generation . "current")))
+        (setq emacsos-assist-web--snapshot snapshot
+              record (emacsos-assist-web--thread-safety-record "thread-1" t))
+        (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                   (lambda (_method _path _body callback &rest _)
+                     (let ((emacsos-assist-web--current-canonical-get-owner (cons record 2)))
+                       (funcall callback snapshot nil))))
+                  ((symbol-function 'emacsos-assist-web--launch-native-browser)
+                   (lambda (_thread) (setq launched t))))
+          (emacsos-assist-web-browser-control))
+        (should launched)
+        (should-not (emacsos-assist-web--http-access-status
+                     (current-buffer) "GET" "threads/thread-1/git" 403 nil nil
+                     "thread-1" (cons record 1)))
+        (should-not emacsos-assist-web--denied)))))

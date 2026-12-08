@@ -735,6 +735,8 @@ A failed or interrupted request retains its key for an explicit unchanged retry.
 (defvar-local emacsos-assist-web--draft-save-timer nil)
 
 (defvar-local emacsos-assist-web--refresh-generation 0)
+(defvar-local emacsos-assist-web--browser-request nil
+  "Latest browser-offer request, shared by thread and Status actions.")
 
 
 (defvar-local emacsos-assist-web--display-recovery nil
@@ -3289,7 +3291,9 @@ Hidden, cached and failed views do not acknowledge unread notifications."
 						  `((api . ,emacsos-assist-web-api-url)
 						    (thread . ,tid)
 						    (generation . ,(alist-get 'generation (alist-get 'native_browser thread)))
-						    (ca . ,emacsos-assist-web-ca-file) (token . ,token))) "\n"))
+						    (ca . ,(and emacsos-assist-web-ca-file
+                                                          (expand-file-name emacsos-assist-web-ca-file)))
+                                                    (token . ,token))) "\n"))
 		    (process-send-eof process)
 		    (setq started t))
                 (error (user-error "Native browser could not start; control may still be held")))
@@ -3302,16 +3306,19 @@ Hidden, cached and failed views do not acknowledge unread notifications."
   (interactive)
   (let* ((thread (alist-get 'thread emacsos-assist-web--snapshot))
          (url (alist-get 'browser_control_url thread))
-         (native (alist-get 'native_browser thread)))
+         (native (alist-get 'native_browser thread))
+         (request (list 'browser-control)))
     (unless (and (not emacsos-assist-web--denied)
                  (not emacsos-assist-web--snapshot-stale-p)
                  (equal emacsos-assist-web--thread-id (alist-get 'id thread)) (or url native))
       (user-error "No live browser control offer; refresh the thread"))
+    (setq emacsos-assist-web--browser-request request)
     (if (not native)
         (browse-url url)
       (let ((source (current-buffer))
             (tid emacsos-assist-web--thread-id)
-            (epoch emacsos-assist-web--auth-epoch))
+            (epoch emacsos-assist-web--auth-epoch)
+            (refresh emacsos-assist-web--refresh-generation))
         (emacsos-assist-web--request
          "GET" (format "threads/%s" tid) nil
          (lambda (snapshot problem)
@@ -3319,10 +3326,13 @@ Hidden, cached and failed views do not acknowledge unread notifications."
              (with-current-buffer source
                (when (and (not emacsos-assist-web--denied)
                           (equal tid emacsos-assist-web--thread-id)
-                          (= epoch emacsos-assist-web--auth-epoch))
+                          (= epoch emacsos-assist-web--auth-epoch)
+                          (= refresh emacsos-assist-web--refresh-generation)
+                          (eq request emacsos-assist-web--browser-request))
                  (if problem
                      (message "Current browser control could not be read.")
                    (emacsos-assist-web--require-snapshot snapshot tid)
+                   (emacsos-assist-web--canonical-authorized epoch)
                    (let ((current (alist-get 'thread snapshot)))
                      (if (alist-get 'native_browser current)
                          (emacsos-assist-web--launch-native-browser current)

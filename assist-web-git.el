@@ -503,6 +503,7 @@ Status can hide the source buffer, which suspends its automatic observation."
         (request (list 'browser-control)))
     (setq emacsos-assist-web-git--status-browser-request request)
     (with-current-buffer source
+      (setq emacsos-assist-web--browser-request request)
       (let ((auth emacsos-assist-web--auth-epoch)
             (refresh emacsos-assist-web--refresh-generation))
         (emacsos-assist-web--request
@@ -516,7 +517,8 @@ Status can hide the source buffer, which suspends its automatic observation."
                           (emacsos-assist-web-git--status-valid-source-p)
                           (with-current-buffer source
                             (and (eql auth emacsos-assist-web--auth-epoch)
-                                 (= refresh emacsos-assist-web--refresh-generation))))
+                                 (= refresh emacsos-assist-web--refresh-generation)
+                                 (eq request emacsos-assist-web--browser-request))))
                  (condition-case error
                      (progn
                        (when problem (error "%s" problem))

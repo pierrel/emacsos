@@ -216,6 +216,11 @@ generation. A changed offer retires the obsolete helper before launching the
 replacement. The Status view uses the same fresh native offer and source
 authorization fence. Confirmed handback selects the captured source buffer
 only for its current helper and thread identity, without rerendering its draft.
+Thread and Status browser reads share their latest request identity and
+reject responses overtaken by a source refresh. A successful canonical read
+advances the existing authorization floor before launch. Private startup data
+uses the expanded CA filename, including desktop configurations written with
+=~/=.
 
 Standard virtual-phone builds of the isolated and composed candidates have
 established the actual Emacs offer, native input, same-browser form/slider
