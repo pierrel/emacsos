@@ -120,7 +120,23 @@ def main():
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
     gi.require_version("GtkVnc", "2.0")
-    from gi.repository import Gdk, GLib, Gtk, GtkVnc
+    gi.require_version("GVnc", "1.0")
+    from gi.repository import Gdk, GLib, Gtk, GtkVnc, GVnc
+
+    # GtkVnc 1.4 lossless defaults, using keysyms instead of fixed XT keycodes.
+    # Wayland virtual keyboards replace their keymaps and can emit modifiers
+    # as state changes without corresponding modifier-key press events.
+    encodings = [getattr(GVnc.ConnectionEncoding, name) for name in (
+        "TIGHT", "XVP", "LED_STATE", "EXTENDED_DESKTOP_RESIZE", "DESKTOP_RESIZE",
+        "DESKTOP_NAME", "LAST_RECT", "WMVI", "AUDIO", "ALPHA_CURSOR", "RICH_CURSOR",
+        "XCURSOR", "POINTER_CHANGE", "ZRLE", "HEXTILE", "RRE", "COPY_RECT", "RAW")]
+    modifiers = (
+        (Gdk.ModifierType.CONTROL_MASK, Gdk.KEY_Control_L, (Gdk.KEY_Control_L, Gdk.KEY_Control_R)),
+        (Gdk.ModifierType.SHIFT_MASK, Gdk.KEY_Shift_L, (Gdk.KEY_Shift_L, Gdk.KEY_Shift_R)),
+        (Gdk.ModifierType.MOD1_MASK, Gdk.KEY_Alt_L, (Gdk.KEY_Alt_L, Gdk.KEY_Alt_R)),
+        (Gdk.ModifierType.SUPER_MASK, Gdk.KEY_Super_L, (Gdk.KEY_Super_L, Gdk.KEY_Super_R)),
+        (Gdk.ModifierType.MOD5_MASK, Gdk.KEY_ISO_Level3_Shift, (Gdk.KEY_ISO_Level3_Shift,)),
+    )
 
     class Viewer(Gtk.Application):
         def __init__(self):
@@ -129,6 +145,9 @@ def main():
             self.connection = Connection(config)
             self.mode = "Pointer"
             self.gesture = None
+            self.mouse_buttons = 0
+            self.pressed_keys = {}
+            self.modifiers = set()
             self.last = (0, 0)
             self.zoom = 100
             self.fitting = True
@@ -178,7 +197,15 @@ def main():
             self.screen.set_pointer_grab(False)
             self.screen.add_events(Gdk.EventMask.TOUCH_MASK)
             self.screen.connect("touch-event", self.touch)
-            self.screen.connect("size-allocate", lambda *_: self.release())
+            self.screen.connect("button-press-event", self.mouse)
+            self.screen.connect("button-release-event", self.mouse)
+            self.screen.connect("motion-notify-event", self.mouse)
+            self.screen.connect("scroll-event", self.wheel)
+            self.screen.connect("key-press-event", self.key)
+            self.screen.connect("key-release-event", self.key)
+            self.screen.connect("focus-out-event", self.unfocused)
+            self.screen.connect("size-allocate",
+                                lambda screen, *_: self.release() if screen is self.screen else None)
             self.screen.connect("vnc-initialized", self.initialized)
             self.screen_holder.pack_start(self.screen, True, True, 0)
             screen = self.screen
@@ -232,14 +259,98 @@ def main():
             if screen is not self.screen or self.returning:
                 screen.close()
                 return
+            screen.get_connection().set_encodings(encodings)
             self.screen.set_read_only(False)
             self.notice.set_text("You control this browser.")
             self.screen.grab_focus()
 
         def release(self):
-            if self.gesture is not None:
+            if self.gesture is not None or self.mouse_buttons:
                 self.screen.send_pointer(*self.last, 0)
                 self.gesture = None
+                self.mouse_buttons = 0
+            for keyval in (*self.pressed_keys.values(), *self.modifiers):
+                self.send_key(False, keyval)
+            self.pressed_keys.clear()
+            self.modifiers.clear()
+
+        def unfocused(self, screen, *_):
+            if screen is self.screen:
+                self.release()
+            return False
+
+        def send_key(self, down, keyval):
+            connection = self.screen.get_connection()
+            # Resetting can synchronously read an old negotiation reply.
+            # Recheck after each reset; key_event serializes its chosen message
+            # before yielding, so a classic message cannot become extended.
+            while connection.get_ext_key_event():
+                if not connection.set_encodings(encodings):
+                    return
+            connection.key_event(down, keyval, 0)
+
+        def sync_modifiers(self, event):
+            wanted = {keyval for mask, keyval, _aliases in modifiers if event.state & mask}
+            modifier = None
+            if event.type in (Gdk.EventType.KEY_PRESS, Gdk.EventType.KEY_RELEASE):
+                modifier = next((keyval for _mask, keyval, aliases in modifiers
+                                 if event.keyval in aliases), None)
+                if modifier is not None:
+                    if event.type == Gdk.EventType.KEY_PRESS:
+                        wanted.add(modifier)
+                    else:
+                        wanted.discard(modifier)
+            for keyval in self.modifiers - wanted:
+                self.send_key(False, keyval)
+            for keyval in wanted - self.modifiers:
+                self.send_key(True, keyval)
+            self.modifiers = wanted
+            return modifier is not None
+
+        def mouse(self, screen, event):
+            if screen is not self.screen or self.returning or screen.get_read_only():
+                return True
+            point = self.point(event.x, event.y)
+            if event.type == Gdk.EventType.BUTTON_RELEASE:
+                self.mouse_buttons &= ~(1 << (event.button - 1))
+                if point is None:
+                    point = self.last
+            elif event.type == Gdk.EventType.BUTTON_PRESS and point is not None:
+                self.mouse_buttons |= 1 << (event.button - 1)
+                screen.grab_focus()
+            if point is not None:
+                self.sync_modifiers(event)
+                self.last = point
+                screen.send_pointer(*point, self.mouse_buttons)
+            return True
+
+        def wheel(self, screen, event):
+            if screen is not self.screen or self.returning or screen.get_read_only():
+                return True
+            mask = {Gdk.ScrollDirection.UP: 8, Gdk.ScrollDirection.DOWN: 16,
+                    Gdk.ScrollDirection.LEFT: 32, Gdk.ScrollDirection.RIGHT: 64}.get(event.direction)
+            if mask is None:
+                return False
+            point = self.point(event.x, event.y)
+            if point is not None:
+                self.sync_modifiers(event)
+                self.last = point
+                screen.send_pointer(*point, self.mouse_buttons | mask)
+                screen.send_pointer(*point, self.mouse_buttons)
+            return True
+
+        def key(self, screen, event):
+            if screen is not self.screen or self.returning or screen.get_read_only():
+                return True
+            if self.sync_modifiers(event):
+                return True
+            if event.type == Gdk.EventType.KEY_PRESS:
+                keyval = Gdk.KEY_Tab if event.keyval == Gdk.KEY_ISO_Left_Tab else event.keyval
+                self.pressed_keys[event.hardware_keycode] = keyval
+            else:
+                keyval = self.pressed_keys.pop(event.hardware_keycode, event.keyval)
+            self.send_key(event.type == Gdk.EventType.KEY_PRESS, keyval)
+            return True
 
         def toggle_mode(self, button):
             self.release()
@@ -276,6 +387,7 @@ def main():
                 return True
             point = self.point(event.x, event.y)
             if event.type == Gdk.EventType.TOUCH_BEGIN and self.gesture is None and point:
+                self.sync_modifiers(event)
                 self.gesture = event.sequence
                 self.last = point
                 self.screen.grab_focus()

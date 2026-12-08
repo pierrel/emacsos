@@ -212,11 +212,17 @@ not appear in URLs or process arguments. GtkVnc consumes a local socketpair;
 its connected peer carries only the server's filtered native RFB stream.
 This path enters E8 directly and does not create another Firefox browser.
 
-The current candidate has only demonstrated same-session native rendering;
-ordinary input and Return are still unproved. See [[file:../README.org][current validation]].
+An isolated virtual-phone run established same-browser form/slider continuity
+through Return. Final input fidelity and candidate/composition GUI validation
+remain pending. See [[file:../README.org][current validation]].
 
 The GTK window starts read-only, enables input after RFB initialization, and
-supports Pointer/Scroll touch modes, Fit and zoom. Return disables input and
+supports Pointer/Scroll touch modes, Fit and zoom. Pointer and touch use one
+aspect/zoom transform. Keys use resolved GDK keysyms with classic RFB keyboard
+messages through public GVnc APIs; state-only virtual-keyboard modifiers are
+reconciled before input. Focus loss releases tracked buttons, keys and
+modifiers. The ordinary lossless GtkVnc encodings remain except the fixed XT
+keyboard extension, avoiding the observed local-keymap/scancode mismatch. Return disables input and
 closes only after a confirmed server handback. An unknown Return can be retried.
 Disconnect retains human ownership. Explicit Reconnect retires the previous
 connection before replacing it; callbacks from that connection cannot enable
