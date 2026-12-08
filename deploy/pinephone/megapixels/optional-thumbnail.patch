@@ -1,0 +1,21 @@
+--- a/src/process_pipeline.c
++++ b/src/process_pipeline.c
+@@ -921,7 +921,6 @@
+                 process_image_for_capture(image, count);
+ 
+                 if (captures_remaining == 0) {
+-                        assert(thumb);
+                         process_capture_burst(thumb);
+                 } else {
+                         assert(!thumb);
+--- a/src/main.c
++++ b/src/main.c
+@@ -237,7 +237,7 @@
+         gtk_spinner_stop(GTK_SPINNER(process_spinner));
+         gtk_stack_set_visible_child(GTK_STACK(open_last_stack), thumb_last);
+ 
+-        g_object_unref(args->thumb);
++        g_clear_object(&args->thumb);
+         g_free(args->fname);
+ 
+         return false;

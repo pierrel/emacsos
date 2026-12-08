@@ -1,0 +1,70 @@
+#+title: PinePhone native camera capture correction
+#+date: 2026-12-08
+
+* Native failure and correction
+
+Camera-only software GL opened Megapixels 1.8.3 on the original PinePhone with
+GTK 4.18.6. The first ordinary Space shutter wrote three DNG frames, then
+aborted at =process_pipeline.c:924= on =assert(thumb)= before postprocessing.
+The native preview function can legitimately return NULL when all four output
+buffers are referenced. Main-loop preview consumption releases those buffers;
+actual refcounts and scheduling starvation were not instrumented.
+
+The [[file:../deploy/pinephone/megapixels/APKBUILD][native recipe]] retains Alpine 3.22's pinned 1.8.3 source and dependencies.
+Its [[file:../deploy/pinephone/megapixels/optional-thumbnail.patch][two-line patch]] removes that final thumbnail assertion and uses NULL-safe
+reference cleanup in completion. [[https://docs.gtk.org/gtk4/method.Image.set_from_paintable.html][GTK permits a NULL paintable]], so the optional
+native last-photo thumbnail may be blank while the filename and save complete.
+No retry, increased buffer count or global graphics-stack change is needed.
+The existing camera-child software-rendering line remains necessary.
+
+* Observed physical result
+
+A verified private copy of the corrected packaged aarch64 executable was tested
+through the existing camera launcher with transient program/environment binding.
+Two ordinary Space shutter actions produced distinct, fully decoded 1944 by
+2592 JPEGs in =~/camera= with mode 0600. The first hash remained unchanged after
+the second save. Both new Saved paths appeared and Photos opened both images.
+Photo pixels stayed on the phone. Runtime hashes, UI readiness, OS boot, stock
+native executable/package database, original raw failure evidence and private
+phone state remained unchanged. The transient executable was removed afterward.
+
+Shutter-to-confirmed-save times were 53.81 and 52.33 seconds. Startup used a
+20.58-second settling interval; it was not a measured time to first usable
+frame. File correctness is established for these two observations. Acceptable
+latency, scene quality, both-sensor coverage and repeated long-term reliability
+are not established. Performance profiling is an optional separate follow-up.
+
+* Durable activation boundary
+
+The default installed stock camera remains broken until the reviewed native APK
+and renderer source are activated. Use the [[file:../deploy/pinephone/megapixels/README.org][package activation/rollback contract]]:
+private temporary verification keys, one local runtime APK, no network, no
+change to other installed versions/world entries, and preserved exact stock APK.
+Refuse a modified stock payload or unexpected solver changes. Keep all earlier
+photos and raw evidence. Repeat the bounded two-photo flow through ordinary
+Camera without transient advice or a private executable override. No package
+activation or ordinary-launcher acceptance is claimed by this source record.
+
+* Validation and provenance
+
+The source archive and patch are SHA-512 pinned. Independent review verified
+package signatures/data digests and the actual packaged ELF. Its stock baseline
+hash matches the phone; library requirements and imported symbols are identical.
+Only the native executable differs among 21 runtime payload files. Source-
+extracted causal tests reproduce the old abort after three raw writes and
+verify corrected dispatch with absent/present thumbnail plus reference cleanup.
+They passed on x86 and aarch64. Two fresh offline builds produced a byte-identical
+packaged executable; new signatures/build metadata change the APK archive hash.
+The prior fresh isolated/composed virtual GUI results cover unchanged launcher,
+processing, feedback, Photos, persistence and reset behavior with synthetic
+boundaries. The aarch64 native correction requires the physical repeat above.
+
+* Historical supersessions
+
+The "Problem and observed boundary" and "Smallest correction" sections of
+=2026-12-08-phone-camera-rendering.org= are superseded only where they leave
+physical shutter, dispatch, raw conversion and two durable JPEGs unproved.
+The transient two-photo result now establishes those observations. Its rendering
+failure/probe evidence, bounded recipe and deferred stale Camera status remain
+valid historical facts. Permanent normal-launcher operation and usability remain
+separate pending boundaries.

@@ -9,13 +9,17 @@ camera selection and shutter controls. After processing, Emacs returns to the
 Camera page with the saved filename or an unconfirmed-save error. Photos uses
 ordinary Dired; this adds no gallery, upload, video or model path.
 
-This branch implements the camera path at E1. Transient camera-only software GL
-has displayed native controls on the physical phone; real capture and usable
-performance remain unverified. The
-virtual phone has no camera simulator. Synthetic conversion can establish the
-UI-to-file and feedback boundaries. It substitutes the native app/shutter and
-converter, so native schema consumption and processor dispatch also remain
-unverified, alongside optics, driver support and raw debayering.
+This branch implements the camera path at E1. A transient corrected native
+Megapixels binary plus camera-only software GL captured two fully decoded
+1944 by 2592 JPEGs on the phone, with mode 0600, first-file hash preservation,
+Saved feedback and Photos viewing. Saves took 53.81 and 52.33 seconds. Usable
+latency, scene quality and both-sensor coverage are not established. The
+permanent package and ordinary-launcher repeat remain pending.
+
+The virtual phone has no camera simulator. Its synthetic app/shutter/converter
+fixture establishes the UI-to-file and feedback path, not native optics or
+raw capture. The physical result is separate evidence. See the
+[[file:2026-12-08-phone-camera-native-capture.org][native capture record]] for the observed failure, correction and boundaries.
 
 * Evidence and choice
 
@@ -35,7 +39,7 @@ Existing user sensor configuration remains available through a local symlink.
 The launcher sets =LIBGL_ALWAYS_SOFTWARE=1 only in its copied camera environment
 to provide a GL context on the original PinePhone with GTK 4.18. See the
 [[file:2026-12-08-phone-camera-rendering.org][rendering correction and bounded shutter recipe]] for actual evidence and
-the remaining physical acceptance boundary. Other applications and Sway retain
+the earlier physical boundary. Other applications and Sway retain
 their existing graphics environment.
 
 [[file:../deploy/pinephone/camera-postprocess.py][The postprocessor]] gives the packaged converter a private output directory,
@@ -53,6 +57,10 @@ page. Errors retain processing diagnostics in =*Camera log*=. A failed sync is
 reported as unconfirmed even if a file became visible. No automatic recapture
 or resend occurs.
 
+The [[file:../deploy/pinephone/megapixels/README.org][pinned native package recipe]] makes its optional thumbnail NULL-safe, so
+preview-buffer exhaustion cannot abort the completed raw burst before dispatch.
+Activate the one reviewed runtime APK offline with temporary verification keys
+and retain exact stock rollback; no global graphics or publisher key is added.
 The shared runtime installs the camera package and executable helper. Existing
 snapshot, digest validation and update rollback include the helper. There is
 no new privileged helper, service or listener.
@@ -73,8 +81,9 @@ conversion error. The isolated candidate and current live-source composition
 need separate guest state. Record exact source, screenshots and limitations
 with the acceptance result; test fixtures stay outside the product payload.
 
-Physical acceptance requires native preview, shutter and a valid JPEG, a second
-capture preserving the first photo, saved/error feedback and Photos browsing.
+Physical transient acceptance passed native shutter, two valid JPEGs,
+first-photo preservation, Saved feedback and Photos browsing. Repeat through the
+ordinary launcher after permanent native package and renderer activation.
 Check both available sensors if supported by the installed device configuration.
 Record actual package/version and sensor metadata rather than inferring physical
 support from a successful virtual flow.
@@ -89,7 +98,17 @@ An actual native no-device startup exited zero, so no-result exits now show
 unconfirmed-save feedback; an ERT regression covers that result. The installer
 fixture caught the new payload count, which is corrected to 56 in both paths.
 Affected rereview found no blockers. The full client suite passed 886 tests;
-the focused bootstrap/notification suite passed 126 tests and the five camera
-checks passed. Payload and disposable installer/rollback checks passed. The isolated and combined graphical
-flows, persistence and remaining physical boundary are recorded in
-[[file:phone-camera-acceptance.org][the acceptance record]].
+the focused bootstrap/notification suite passed 127 tests and the five camera
+checks passed. Payload and disposable installer/rollback checks passed. The
+initial isolated/composed graphical flows and persistence are recorded in the
+[[file:phone-camera-acceptance.org][historical software acceptance record]]. The current physical and permanent-
+activation boundaries are in the [[file:2026-12-08-phone-camera-native-capture.org][native capture record]].
+
+The rendering successor passed a real-child causal environment test and fresh
+isolated/composed standard graphical flows. Native package review verified the
+two-line patch, signatures/data digests, exact packaged aarch64 executable,
+unchanged runtime dependencies/imports and all other payload bytes. Source-
+extracted CPU checks reproduced the old abort and verified NULL/normal dispatch
+and ownership on x86 and aarch64. A second offline build reproduced the packaged
+executable exactly. Real APK transactions exercised single-package activation,
+ordinary-add retention and stock rollback in a disposable aarch64 container.
