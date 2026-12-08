@@ -55,6 +55,7 @@ test-pinephone-scripts:
 	tests/test-pinephone-suspend-policy.sh
 	python3 tests/test-pinephone-openrc-power-startup.py
 	python3 tests/test-pinephone-openrc-session.py
+	python3 -B tests/test-camera-postprocess.py
 	python3 tests/test-virtual-phone-operate.py
 	python3 tests/test_pinephone_openrc_sms.py
 	emacs -Q --batch -L . -l tests/test-phone-notifications.el -l tests/test-phone-assist-notifications.el -l tests/test-pinephone-openrc-init.el

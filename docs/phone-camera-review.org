@@ -1,0 +1,86 @@
+#+title: Local PinePhone camera
+
+* Outcome and boundary
+
+The phone needs a discoverable way to take a picture and keep it locally in
+=~/camera=. =M-x emacsos-camera= and =C-c e p= open a Camera page with Open camera,
+Photos and Close camera actions. Open camera uses native Megapixels preview,
+camera selection and shutter controls. After processing, Emacs returns to the
+Camera page with the saved filename or an unconfirmed-save error. Photos uses
+ordinary Dired; this adds no gallery, upload, video or model path.
+
+This branch implements the camera path at E1. Physical sensor operation remains
+unverified until the phone is reachable and a real capture is inspected. The
+virtual phone has no camera simulator. Synthetic conversion can establish the
+UI-to-file and feedback boundaries, not optics, driver support or raw debayering.
+
+* Evidence and choice
+
+Alpine 3.22 publishes Megapixels 1.8.3-r0 with libraw-tools, ImageMagick and
+ExifTool. Its tagged source generates output names with second precision and
+the packaged processor copies over an existing destination. Its native Settings
+can also select a different processor. A launcher and directory setting alone
+would therefore not meet the no-overwrite outcome.
+
+The implementation retains the packaged capture and raw conversion. The
+[[file:../deploy/pinephone/openrc-init.el][phone bootstrap]] compiles a private copy of the installed Megapixels schema
+with the safe processor as its default. The null GSettings backend makes that
+selection read-only for this camera process; global Pictures and camera settings
+are untouched. Launching from the private configuration directory also prevents
+Megapixels' current-directory processor discovery from taking precedence.
+Existing user sensor configuration remains available through a local symlink.
+
+[[file:../deploy/pinephone/camera-postprocess.py][The postprocessor]] gives the packaged converter a private output directory,
+fully decodes the JPEG, syncs it, then publishes with an exclusive hard link.
+A filename collision retries only the name selection and cannot overwrite a
+previous photo. Syncing both =camera= and its parent covers the first capture.
+Conversion has a 120-second limit; validation has a 15-second limit. A timeout
+terminates the processing group. Failed native bursts are removed using the
+native app's exact temporary-directory naming contract.
+
+The result callback uses the existing local Emacs authentication file and a
+per-launch identity. A stale camera session cannot replace a newer session's
+status. Success returns the saved path to Megapixels and focuses the Camera
+page. Errors retain processing diagnostics in =*Camera log*=. A failed sync is
+reported as unconfirmed even if a file became visible. No automatic recapture
+or resend occurs.
+
+The shared runtime installs the camera package and executable helper. Existing
+snapshot, digest validation and update rollback include the helper. There is
+no new privileged helper, service or listener.
+
+* Validation
+
+=tests/test-camera-postprocess.py= uses synthetic conversion to exercise
+exclusive publication under a forced filename collision, conversion failure
+and invalid-image rejection. A real ImageMagick check decodes an intact JPEG
+and rejects a truncated version. A real child-process check verifies that a
+processing timeout stops its child. ERT covers visible saved/error results and
+stale-session rejection. Installer checks cover the shared payload and rollback.
+
+The virtual acceptance flow must use ordinary input to open the Camera page,
+open a synthetic camera boundary, press its shutter, inspect a valid durable
+image in =~/camera=, repeat without changing the first image, and observe a
+conversion error. The isolated candidate and current live-source composition
+need separate guest state. Record exact source, screenshots and limitations
+with the acceptance result; test fixtures stay outside the product payload.
+
+Physical acceptance requires native preview, shutter and a valid JPEG, a second
+capture preserving the first photo, saved/error feedback and Photos browsing.
+Check both available sensors if supported by the installed device configuration.
+Record actual package/version and sensor metadata rather than inferring physical
+support from a successful virtual flow.
+
+* Review status
+
+Round 1 required full JPEG decoding, syncing HOME on first capture, and launching
+from the private directory. All are implemented. The reachable native Settings
+bypass is closed using read-only camera-local defaults. Failed-burst cleanup
+and processing-group teardown are included. Follow-up review found no blockers.
+An actual native no-device startup exited zero, so no-result exits now show
+unconfirmed-save feedback; an ERT regression covers that result. The installer
+fixture caught the new payload count, which is corrected to 56 in both paths.
+Affected rereview found no blockers. The full client suite passed 886 tests;
+the focused bootstrap/notification suite passed 126 tests and the five camera
+checks passed. Payload and disposable installer/rollback checks passed. Exact
+graphical acceptance evidence remains pending.

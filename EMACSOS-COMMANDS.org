@@ -16,6 +16,7 @@ generic =phone-install= target does not define them.
 
 | Action | M-x command |
 |--------+-------------|
+| Take a local photo | =emacsos-camera= |
 | Start or switch to Firefox | =emacsos-firefox-start= |
 | Quit Firefox started by EmacsOS | =emacsos-firefox-quit= |
 | Start or switch to Android | =emacsos-android-start= |
@@ -79,6 +80,7 @@ the generic =phone-install= target does not define them.
 | Key | Action |
 |-----+--------|
 | =C-c e k= | Hide or show the PinePhone keyboard |
+| =C-c e p= | Camera and local photos in =~/camera= |
 | =C-c e b= | Start or switch to Firefox on PinePhone |
 | =C-c e a= | Start or switch to Android on PinePhone |
 

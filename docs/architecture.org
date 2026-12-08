@@ -32,6 +32,13 @@ actions.
   contracts are documented in the README's native adapter boundary. This phone-only
   setup is not loaded by the ordinary desktop shell. It also sets only native
   buffer completion to recent-use ordering and case-insensitive name matching.
+  This branch adds a local camera path within E1: the
+  [[file:../deploy/pinephone/openrc-init.el][PinePhone bootstrap]] opens native Megapixels with camera-local read-only
+  processing defaults. [[file:../deploy/pinephone/camera-postprocess.py][Its postprocessor]] converts a native raw burst,
+  verifies and syncs a JPEG, publishes it exclusively under =~/camera=, and
+  returns a session-fenced saved/error result to the Camera page. Photos uses
+  Dired. No server, model, privileged service or network boundary changes.
+  See [[file:phone-camera-review.org][the camera review guide]] for the native package contract and validation limits.
 - *E2 Local chat client.* [[file:../chat.el][chat.el]] sends =POST /chat= and
   renders bounded NDJSON token/status events without blocking the UI.
   [[file:../emacsos-assist.el][emacsos-assist.el]] also supports file-backed

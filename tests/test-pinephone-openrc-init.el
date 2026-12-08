@@ -1765,6 +1765,42 @@
                      '(:system nil nil "org.freedesktop.DBus.Properties" "PropertiesChanged"
                                emacsos-pinephone-sms-properties-changed))))))
 
+
+(ert-deftest emacsos-camera-stale-result-cannot-replace-current-status ()
+  (let ((emacsos-pinephone-camera-token "new-session")
+        (emacsos-pinephone-camera-status "Current status"))
+    (cl-letf (((symbol-function 'emacsos-camera) (lambda () (ert-fail "stale result opened camera")))
+              ((symbol-function 'start-process) (lambda (&rest _) (ert-fail "stale result focused camera"))))
+      (emacsos-pinephone-camera-result "old-session" "saved" "/tmp/old.jpg")
+      (should (equal emacsos-pinephone-camera-status "Current status")))))
+
+(ert-deftest emacsos-camera-save-and-error-results-are-visible ()
+  (let ((emacsos-pinephone-camera-token "session")
+        (emacsos-pinephone-camera-status "Initial")
+        shown)
+    (cl-letf (((symbol-function 'emacsos-camera)
+               (lambda () (push emacsos-pinephone-camera-status shown)))
+              ((symbol-function 'start-process) (lambda (&rest _) nil)))
+      (emacsos-pinephone-camera-result "session" "saved" "/tmp/synthetic.jpg")
+      (emacsos-pinephone-camera-result "session" "error" "Photo save was not confirmed.")
+      (should (equal (nreverse shown)
+                     '("Saved /tmp/synthetic.jpg" "Photo save was not confirmed."))))))
+
+
+(ert-deftest emacsos-camera-zero-exit-without-capture-reports-unconfirmed ()
+  (let ((emacsos-pinephone-camera-process 'tracked)
+        (emacsos-pinephone-camera-token "session")
+        (emacsos-pinephone-camera-config nil)
+        result)
+    (cl-letf (((symbol-function 'process-status) (lambda (_) 'exit))
+              ((symbol-function 'process-get) (lambda (&rest _) nil))
+              ((symbol-function 'emacsos-pinephone-camera-result)
+               (lambda (token kind text) (setq result (list token kind text)))))
+      (emacsos-pinephone-camera-finished 'tracked "finished")
+      (should-not emacsos-pinephone-camera-process)
+      (should (equal result '("session" "error"
+                              "Camera closed before a save was confirmed. Check *Camera log*."))))))
+
 (ert-run-tests-batch-and-exit)
 
 ;;; test-pinephone-openrc-init.el ends here
