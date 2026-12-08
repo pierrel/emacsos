@@ -1,0 +1,88 @@
+#+title: PinePhone camera acceptance
+
+* Scope and exact sources
+
+Software acceptance ran on 2026-12-08 UTC with synthetic guest state. The
+isolated candidate was =f81a66b31a6492361609671a2b6c193b6b60157c=,
+tree =4386e957f75ba5cc7ea4af1c159c6d03dc16bee8=. The clean composition with
+the existing phone features was =6d6ae162c7747836c7b45c65fbfb7b5ece0e0b7f=,
+tree =c0a0a9c6b70244279fc819503823ede754b8edf2=. Both were built from their
+clean checkouts with separate private =VIRTUAL_PHONE_STATE= directories using
+the documented [[file:../deploy/virtual-phone/README.md][virtual-phone workflow]].
+
+No physical sensor, personal photo, account or production service was used.
+The physical phone's SSH connection timed out before inspection could run.
+Its installed package, sensor configuration, preview and raw conversion remain
+unverified. This is software readiness evidence, not a claim of live deployment
+or working physical photography.
+
+* UI and filesystem results
+
+Both guests passed the following ordinary-input flow:
+
+1. Build and boot the shared graphical runtime, then capture its phone-sized
+   screen. Open Camera using =M-x emacsos-camera= or the =C-c e p= prefix.
+2. Tap Open camera with the real installed Megapixels. The VM has no device
+   configuration; the native app exited zero. Camera visibly reported that no
+   save had been confirmed and pointed to =*Camera log*=.
+3. Install an explicit guest-only boundary fixture. It opens a separate native
+   Wayland window with Megapixels' application ID and a synthetic Shutter button.
+   Its converter returns an ImageMagick-generated 96×64 JPEG. The fixture
+   substitutes the native camera application, shutter and raw converter. The
+   product launcher, schema preparation, postprocessor, exclusive publication,
+   sync, callback and focus path are real. Native Megapixels schema consumption,
+   processor dispatch and capture behavior remain unverified by this fixture.
+4. Tap Shutter. A valid JPEG appeared under the guest user's =~/camera= with
+   mode 0600. The main phone UI regained focus and displayed its Saved path.
+   Reopen the tracked camera and capture again. Both JPEGs fully decoded and
+   the first photo's SHA-256 remained unchanged.
+5. Make the synthetic converter fail, then press Shutter. The Camera page showed
+   unconfirmed-save feedback. Neither guest published a new photo, changed an
+   earlier photo, or retained the temporary burst/output directories. In the
+   composition, a second fixture returned success with a truncated JPEG; the
+   installed Alpine full decoder rejected it before publication.
+6. Tap Photos, inspect Dired and open a saved JPEG with ordinary input. The
+   existing image viewer displayed the generated image. Close camera was also
+   exercised in the isolated candidate and returned a normal closed status.
+7. Use =find-file=, text input, Backspace and =save-buffer= to create and edit a
+   synthetic note. Stop and relaunch each guest. Both JPEGs fully decoded after
+   reboot, their first hashes were unchanged, and the edited note reopened with
+   its saved contents. Reset each stopped overlay and verify the prior photos
+   and note are absent; ordinary =find-file= opens an empty new note.
+8. Retrieve logs and run =operate diag= without an attached console. The expected
+   unavailable Assist/modem state reflects the disconnected test guest.
+
+The source archives and image IDs, fixture scripts, exact command records, logs
+and screenshots are retained privately with the effort evidence. Representative
+captures include =first-saved.png=, =capture-error.png=, =photo-open.png=,
+=note-after-reboot.png=, =candidate-reset-empty.png= and the matching
+=composition-= captures. No fixture is installed by the product payload.
+
+* Deterministic checks and review
+
+The isolated candidate passed 886 client ERT tests, 126 focused bootstrap and
+notification ERT tests, five camera checks, payload/digest checks and the full
+disposable installer/rollback suite. The composition passed 935 client tests,
+144 focused ERT tests, the five camera checks, payload checks and installer/
+rollback. The initial composition client run lacked PyYAML in its interpreter;
+rerunning with the existing dependency-complete Python environment passed all
+935 tests without a source change. No model eval or server code changed.
+
+Independent review covered correctness, concurrency/liveness, errors, security,
+simplicity and design, with separate comment/documentation alignment. Three
+important findings required full JPEG decoding, syncing HOME on first capture
+and a private launch directory. Native Settings could also select an unsafe
+processor; camera-local read-only defaults close that path. Real startup and
+installer checks found a zero-exit/no-device feedback gap and the new payload
+count mismatch. All were fixed. Two broad review rounds and one affected
+rereview ended with no known blockers. No finding was rejected; burst cleanup
+and processing-group timeout teardown were also adopted.
+
+* Physical acceptance still required
+
+Once the phone is reachable, inspect its actual Megapixels version and sensor
+configuration, deploy the exact checked composition, then exercise native
+preview, shutter, a valid local JPEG, second-capture preservation and saved/error
+feedback. Confirm that the native app uses the fixed processor and its Settings
+cannot select another processor. Open the image through Photos. Verify both sensors when supported.
+Keep this physical boundary explicit until those observations exist.

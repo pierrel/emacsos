@@ -12,7 +12,9 @@ ordinary Dired; this adds no gallery, upload, video or model path.
 This branch implements the camera path at E1. Physical sensor operation remains
 unverified until the phone is reachable and a real capture is inspected. The
 virtual phone has no camera simulator. Synthetic conversion can establish the
-UI-to-file and feedback boundaries, not optics, driver support or raw debayering.
+UI-to-file and feedback boundaries. It substitutes the native app/shutter and
+converter, so native schema consumption and processor dispatch also remain
+unverified, alongside optics, driver support and raw debayering.
 
 * Evidence and choice
 
@@ -82,5 +84,6 @@ unconfirmed-save feedback; an ERT regression covers that result. The installer
 fixture caught the new payload count, which is corrected to 56 in both paths.
 Affected rereview found no blockers. The full client suite passed 886 tests;
 the focused bootstrap/notification suite passed 126 tests and the five camera
-checks passed. Payload and disposable installer/rollback checks passed. Exact
-graphical acceptance evidence remains pending.
+checks passed. Payload and disposable installer/rollback checks passed. The isolated and combined graphical
+flows, persistence and remaining physical boundary are recorded in
+[[file:phone-camera-acceptance.org][the acceptance record]].
