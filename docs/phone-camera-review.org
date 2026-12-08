@@ -9,8 +9,9 @@ camera selection and shutter controls. After processing, Emacs returns to the
 Camera page with the saved filename or an unconfirmed-save error. Photos uses
 ordinary Dired; this adds no gallery, upload, video or model path.
 
-This branch implements the camera path at E1. Physical sensor operation remains
-unverified until the phone is reachable and a real capture is inspected. The
+This branch implements the camera path at E1. Transient camera-only software GL
+has displayed native controls on the physical phone; real capture and usable
+performance remain unverified. The
 virtual phone has no camera simulator. Synthetic conversion can establish the
 UI-to-file and feedback boundaries. It substitutes the native app/shutter and
 converter, so native schema consumption and processor dispatch also remain
@@ -31,6 +32,11 @@ selection read-only for this camera process; global Pictures and camera settings
 are untouched. Launching from the private configuration directory also prevents
 Megapixels' current-directory processor discovery from taking precedence.
 Existing user sensor configuration remains available through a local symlink.
+The launcher sets =LIBGL_ALWAYS_SOFTWARE=1 only in its copied camera environment
+to provide a GL context on the original PinePhone with GTK 4.18. See the
+[[file:2026-12-08-phone-camera-rendering.org][rendering correction and bounded shutter recipe]] for actual evidence and
+the remaining physical acceptance boundary. Other applications and Sway retain
+their existing graphics environment.
 
 [[file:../deploy/pinephone/camera-postprocess.py][The postprocessor]] gives the packaged converter a private output directory,
 fully decodes the JPEG, syncs it, then publishes with an exclusive hard link.

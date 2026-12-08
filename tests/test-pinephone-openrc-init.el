@@ -1801,6 +1801,60 @@
       (should (equal result '("session" "error"
                               "Camera closed before a save was confirmed. Check *Camera log*."))))))
 
+
+(ert-deftest emacsos-camera-software-rendering-is-child-local ()
+  "The real child receives software GL; the caller and another child keep theirs."
+  (let* ((native-comp-enable-subr-trampolines nil)
+         (directory (make-temp-file "camera-environment-" t))
+         (temporary-file-directory directory)
+         (default-directory directory)
+         (process-environment (copy-sequence process-environment))
+         (emacsos-pinephone-camera-process nil)
+         (emacsos-pinephone-camera-config nil)
+         (emacsos-pinephone-camera-token nil)
+         (emacsos-chat-auth-file "/synthetic/camera-auth")
+         (camera-buffer (generate-new-buffer " *camera-environment*"))
+         (control-buffer (generate-new-buffer " *camera-control-environment*"))
+         (native-start-process (symbol-function 'start-process))
+         (report "printf '%s|%s|%s|%s' \"$LIBGL_ALWAYS_SOFTWARE\" \"${GDK_DEBUG-unset}\" \"${LIBGL_DEBUG-unset}\" \"${EGL_LOG_LEVEL-unset}\"")
+         camera control before)
+    (unwind-protect
+        (progn
+          (setenv "HOME" directory)
+          (setenv "LIBGL_ALWAYS_SOFTWARE" "0")
+          (dolist (name '("GDK_DEBUG" "LIBGL_DEBUG" "EGL_LOG_LEVEL")) (setenv name nil))
+          (setq before (copy-sequence process-environment))
+          (cl-letf (((symbol-function 'copy-file) #'ignore)
+                    ((symbol-function 'call-process)
+                     (lambda (program &rest _)
+                       (should (equal program "/usr/bin/glib-compile-schemas")) 0))
+                    ((symbol-function 'start-process)
+                     (lambda (name _buffer program &rest _arguments)
+                       (should (equal name "emacsos-camera"))
+                       (should (equal program "/usr/bin/megapixels"))
+                       (setq camera (funcall native-start-process name camera-buffer
+                                             "/bin/sh" "-c" report))))
+                    ((symbol-function 'set-process-sentinel) #'ignore))
+            (emacsos-camera-start))
+          (setq control (funcall native-start-process "camera-control" control-buffer
+                                 "/bin/sh" "-c" report))
+          (dolist (process (list camera control))
+            (should (processp process))
+            (let ((deadline (+ (float-time) 2)))
+              (while (and (process-live-p process) (< (float-time) deadline))
+                (accept-process-output process 0.02)))
+            (should-not (process-live-p process)))
+          (should (equal before process-environment))
+          (with-current-buffer camera-buffer
+            (should (string-prefix-p "1|unset|unset|unset" (buffer-string))))
+          (with-current-buffer control-buffer
+            (should (string-prefix-p "0|unset|unset|unset" (buffer-string)))))
+      (dolist (process (list camera control))
+        (when (process-live-p process) (delete-process process)))
+      (kill-buffer camera-buffer)
+      (kill-buffer control-buffer)
+      (delete-directory directory t))))
+
 (ert-run-tests-batch-and-exit)
 
 ;;; test-pinephone-openrc-init.el ends here

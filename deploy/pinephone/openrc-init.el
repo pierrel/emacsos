@@ -127,6 +127,7 @@
           (setenv "XDG_CONFIG_HOME" config)
           (setenv "GSETTINGS_SCHEMA_DIR" config)
           (setenv "GSETTINGS_BACKEND" "null")
+          (setenv "LIBGL_ALWAYS_SOFTWARE" "1")
           (setenv "EMACSOS_CAMERA_TOKEN" emacsos-pinephone-camera-token)
           (setenv "EMACSOS_CAMERA_AUTH_FILE" emacsos-chat-auth-file)
           (setq emacsos-pinephone-camera-process
