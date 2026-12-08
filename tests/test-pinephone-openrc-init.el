@@ -1793,6 +1793,7 @@
         (emacsos-pinephone-camera-config nil)
         result)
     (cl-letf (((symbol-function 'process-status) (lambda (_) 'exit))
+              ((symbol-function 'process-exit-status) (lambda (_) 0))
               ((symbol-function 'process-get) (lambda (&rest _) nil))
               ((symbol-function 'emacsos-pinephone-camera-result)
                (lambda (token kind text) (setq result (list token kind text)))))
@@ -1800,6 +1801,36 @@
       (should-not emacsos-pinephone-camera-process)
       (should (equal result '("session" "error"
                               "Camera closed before a save was confirmed. Check *Camera log*."))))))
+
+
+(ert-deftest emacsos-camera-later-abnormal-exit-replaces-saved-feedback ()
+  "A real later exit cannot leave an earlier Saved result as current feedback."
+  (dolist (case '(("exit 7" nil t) ("kill -TERM $$" nil t)
+                  ("exit 0" nil nil) ("exit 7" t nil)))
+    (let* ((native-comp-enable-subr-trampolines nil)
+           (emacsos-pinephone-camera-token "session")
+           (emacsos-pinephone-camera-config nil)
+           (emacsos-pinephone-camera-status "Initial")
+           (child (start-process "camera-exit-fixture" nil "/bin/sh" "-c"
+                                 (concat "read -r trigger; " (car case))))
+           (emacsos-pinephone-camera-process child))
+      (unwind-protect
+          (cl-letf (((symbol-function 'emacsos-camera) #'ignore)
+                    ((symbol-function 'start-process) (lambda (&rest _) nil)))
+            (set-process-query-on-exit-flag child nil)
+            (set-process-sentinel child #'emacsos-pinephone-camera-finished)
+            (emacsos-pinephone-camera-result "session" "saved" "/tmp/first.jpg")
+            (when (cadr case) (process-put child 'camera-closed t))
+            (process-send-string child "finish\n")
+            (let ((deadline (+ (float-time) 3)))
+              (while (and (process-live-p child) (< (float-time) deadline))
+                (accept-process-output child 0.1)))
+            (should-not (process-live-p child))
+            (should-not emacsos-pinephone-camera-process)
+            (if (nth 2 case)
+                (should (string-match-p "Camera stopped unexpectedly" emacsos-pinephone-camera-status))
+              (should (equal emacsos-pinephone-camera-status "Saved /tmp/first.jpg"))))
+        (when (process-live-p child) (delete-process child))))))
 
 
 (ert-deftest emacsos-camera-software-rendering-is-child-local ()

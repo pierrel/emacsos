@@ -80,18 +80,22 @@
                    "[app_id=\"emacs\"] focus")))
 
 (defun emacsos-pinephone-camera-finished (process _event)
-  "Clean up camera-local configuration when tracked PROCESS exits."
+  "Clean up tracked PROCESS and report an unexpected exit even after a save."
   (when (and (eq process emacsos-pinephone-camera-process)
              (memq (process-status process) '(exit signal)))
     (setq emacsos-pinephone-camera-process nil)
     (when emacsos-pinephone-camera-config
       (delete-directory emacsos-pinephone-camera-config t)
       (setq emacsos-pinephone-camera-config nil))
-    (unless (or (process-get process 'camera-result)
-                (process-get process 'camera-closed))
-      (emacsos-pinephone-camera-result
-       emacsos-pinephone-camera-token "error"
-       "Camera closed before a save was confirmed. Check *Camera log*."))))
+    (unless (process-get process 'camera-closed)
+      (let ((abnormal (or (eq (process-status process) 'signal)
+                          (not (zerop (process-exit-status process))))))
+        (when (or abnormal (not (process-get process 'camera-result)))
+          (emacsos-pinephone-camera-result
+           emacsos-pinephone-camera-token "error"
+           (if abnormal
+               "Camera stopped unexpectedly. Check *Camera log*."
+             "Camera closed before a save was confirmed. Check *Camera log*.")))))))
 
 (defun emacsos-camera-start ()
   "Open Megapixels with camera-local processing and local saved/error feedback."

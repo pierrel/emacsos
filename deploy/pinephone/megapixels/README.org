@@ -48,6 +48,11 @@ version snapshot. The corrected executable has the same required shared
 libraries and imported symbols as the exact stock binary; no added runtime
 packages are required. All other packaged files match stock byte for byte.
 
+Both physical installers now enforce this reviewed version and executable
+digest before UI publication or update stop. Activate this native prerequisite
+first; ordinary package installation alone cannot satisfy it. Virtual
+provisioning is unchanged.
+
 Simulate a no-network transaction with the one selected local APK, then require
 that only =megapixels= changes from =1.8.3-r0= to =1.8.3-r1=. Install that same
 local APK offline using the same private keys directory. Recheck every installed

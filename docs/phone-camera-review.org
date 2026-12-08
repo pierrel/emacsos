@@ -56,7 +56,9 @@ The result callback uses the existing local Emacs authentication file and a
 per-launch identity. A stale camera session cannot replace a newer session's
 status. Success returns the saved path to Megapixels and focuses the Camera
 page. Errors retain processing diagnostics in =*Camera log*=. A failed sync is
-reported as unconfirmed even if a file became visible. No automatic recapture
+reported as unconfirmed even if a file became visible. An abnormal native exit
+replaces an earlier Saved display with an unexpected-stop message; normal exit
+after a result and intentional Close retain their behavior. No automatic recapture
 or resend occurs.
 
 The [[file:../deploy/pinephone/megapixels/README.org][pinned native package recipe]] makes its optional thumbnail NULL-safe, so
@@ -64,8 +66,10 @@ preview-buffer exhaustion cannot abort the completed raw burst before dispatch.
 Activate the one reviewed runtime APK offline with temporary verification keys
 and retain exact stock rollback; no global graphics or publisher key is added.
 The shared runtime installs the camera package and executable helper. Existing
-snapshot, digest validation and update rollback include the helper. There is
-no new privileged helper, service or listener.
+snapshot, digest validation and update rollback include the helper. Both physical installers require the corrected native package version and
+executable digest before UI publication. Missing or modified native code points
+to the existing offline activation guide; virtual provisioning is unchanged.
+There is no new privileged helper, service or listener.
 
 * Validation
 
@@ -115,3 +119,9 @@ extracted CPU checks reproduced the old abort and verified NULL/normal dispatch
 and ownership on x86 and aarch64. A second offline build reproduced the packaged
 executable exactly. Real APK transactions exercised single-package activation,
 ordinary-add retention and stock rollback in a disposable aarch64 container.
+
+The [[file:2026-12-08-phone-camera-review-corrections.org][native admission and later-exit corrections]] add a real-child exit/signal
+regression with normal/intentional-close controls, plus physical-installer
+version/digest rejection and preserved-UI checks. The focused suite now passes
+128 tests. These source corrections are pending exact target delivery; the
+previous default-launch physical result and its latency limitation remain.

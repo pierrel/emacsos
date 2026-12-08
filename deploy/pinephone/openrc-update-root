@@ -18,7 +18,7 @@ lock=/run/emacsos-openrc-install.lock
 boot_lock=/run/emacsos-openrc-boot-mode.lock
 wvkbd_legacy_lock=/run/wvkbd-emacos-install.lock
 wvkbd_lock=/run/wvkbd-emacsos-install.lock
-manifest_hash=c78cf139b8126698960e4dba0296fe735dc972ceb53d4d8f01c28fe2927381d3
+manifest_hash=b186d99deac18301d79b34ade21eb200328bdfe520b38ec0e384aebde0cae833
 mutating=0
 committed=0
 restart_only=0
@@ -857,6 +857,8 @@ timeout -s TERM -k 5 30 apk add "$@" >/dev/null
 for package do
     apk info -e "$package" >/dev/null || fail "package did not install: $package"
 done
+camera_native_ready ||
+    fail 'corrected Camera native package is not active; activate the reviewed Megapixels 1.8.3-r1 APK first (deploy/pinephone/megapixels/README.org)'
 [ -x /usr/bin/python3 ] && [ -x /usr/bin/git ] && [ -x /usr/bin/ssh ] && \
     apk info -e py3-dbus >/dev/null && apk info -e emacs-magit >/dev/null && \
     /usr/bin/python3 -I -c 'import dbus, sqlite3, requests, yaml' || fail 'SMS dependencies are absent'

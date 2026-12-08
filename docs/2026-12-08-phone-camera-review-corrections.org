@@ -1,0 +1,63 @@
+#+title: Camera native admission and later-exit feedback
+#+date: 2026-12-08
+
+* Verified gaps
+
+A fresh physical installer requested bare =megapixels= and accepted stock
+1.8.3-r0 without enforcing the corrected native package. That exact stock
+binary had already written raw frames and aborted before postprocessing on the
+phone. The documented manual APK activation was necessary, but the installer
+could still publish a Camera UI without that prerequisite.
+
+Separately, native Camera stays open across captures. Its process retained a
+historical result flag after Saved feedback. A real harmless CPU child that
+reported Saved and then exited with status 7 demonstrated that the sentinel
+cleared process tracking while leaving the old Saved filename displayed.
+
+* Minimal corrections
+
+The digest-verified shared runtime defines the reviewed native package version
+and executable digest once. Both physical installers check that version,
+executable availability and SHA-256 after ordinary package establishment and
+before UI publication or update stop. Stock, missing or modified native code
+fails with the existing package activation guide as the next action. The
+installer does not download a private APK, add a publisher key or introduce a
+second activation mechanism. The existing offline APK contract remains. Virtual
+provisioning does not call this physical prerequisite and is unchanged.
+
+The camera sentinel now reports an unexpected signal/nonzero exit even after
+an earlier Saved result. Its message says the camera stopped unexpectedly and
+points to the log, without claiming the earlier photo disappeared or that a new
+save definitely failed. Normal exit after a result and intentional Close keep
+their existing behavior. A zero-result normal exit still reports unconfirmed
+save. Session identity checks and temporary configuration cleanup remain.
+
+* Causal checks
+
+The real-child ERT regression first failed on the old source. Its child waits
+for a test input, allowing Saved feedback to happen before a deterministic
+exit 7 or signal. The corrected code replaces that old Saved display; controls
+for normal exit 0 and intentional Close preserve it. The focused 128-test ERT
+run passes with the existing save/error/stale-session and zero-result cases.
+
+The installer fixture exercises the actual shared gate with a harmless native
+file and real hashing, rejects modified bytes and a missing corrected version,
+then tests both installer callers with wrong-version and wrong-digest inputs.
+Fresh rejection precedes UI publication; update rejection preserves the running
+UI and installed init. Healthy publication and existing rollback cases remain
+covered. Full transaction fixtures substitute only the native executable digest;
+other payload hashing remains real. This is CPU/disposable-container evidence,
+not a new physical capture or a fresh graphical run.
+
+* Delivery boundary
+
+These corrections require a reviewed successor, exact composition checks and
+target delivery before publication. The already delivered native APK and its
+52-second capture latency are unchanged. No performance, sensor or gallery work
+is included. Previous physical photos and native package state remain untouched
+by this source work.
+
+* Historical supersessions
+
+No historical acceptance result is superseded. These checks add fresh-install
+admission and later-abnormal-exit coverage beyond the earlier observed captures.
