@@ -1,0 +1,20 @@
+#+title: Native viewer launch directory
+
+The native viewer is independent of the thread checkout. Its subprocess now
+starts from the existing home directory, so removing a previously selected
+checkout cannot prevent opening the current authorized browser offer.
+Credentials, generation, helper identity and the source draft are unchanged.
+
+The causal regression calls the real launch entrypoint from a source buffer
+whose current directory was removed. The prior code raises a process current
+directory error; the successor starts its short-lived stand-in from home.
+A real-process healthy-directory control separately established the failure
+cause. This CPU check does not establish GTK focus behavior or physical input.
+
+The review overview also mentioned viewer reactivation without a specific
+failing sequence. Existing Sway focus and GTK activation paths remain; no
+reactivation change is justified by that unwitnessed lead.
+
+* Historical supersessions
+
+No earlier dated observation is invalidated by this launcher correction.

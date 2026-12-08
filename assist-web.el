@@ -3231,7 +3231,7 @@ Hidden, cached and failed views do not acknowledge unread notifications."
      (alist-get 'revision (alist-get 'thread snapshot)))))
 
 (defun emacsos-assist-web--launch-native-browser (thread)
-  "Launch THREAD's native viewer with private startup data."
+  "Launch THREAD's native viewer from home with private startup data."
   (let* ((tid (alist-get 'id thread))
          (source (current-buffer))
          (parsed (url-generic-parse-url (emacsos-assist-web--endpoint "")))
@@ -3257,10 +3257,11 @@ Hidden, cached and failed views do not acknowledge unread notifications."
           (unwind-protect
               (condition-case nil
                   (progn
-                    (setq process (make-process
+                    (let ((default-directory (expand-file-name "~/")))
+                      (setq process (make-process
 				   :name "emacsos-native-browser" :buffer output
 				   :command (list "python3" emacsos-assist-web-native-browser)
-				   :connection-type 'pipe :noquery t))
+				   :connection-type 'pipe :noquery t)))
 		    (puthash tid process emacsos-assist-web--native-viewers)
 		    (process-put process 'emacsos-native-identity identity)
 		    (set-process-sentinel

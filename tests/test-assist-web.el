@@ -5610,3 +5610,24 @@ server clears only flags for a view that is still current."
                      (current-buffer) "GET" "threads/thread-1/git" 403 nil nil
                      "thread-1" (cons record 1)))
         (should-not emacsos-assist-web--denied)))))
+
+(ert-deftest test-assist-web-native-launch-survives-deleted-source-checkout ()
+  (let ((checkout (make-temp-file "native-deleted-checkout-" t))
+        (home (file-name-as-directory (expand-file-name "~/")))
+        observed-directory)
+    (unwind-protect
+        (with-temp-buffer
+          (emacsos-assist-web-mode)
+          (setq emacsos-assist-web--thread-id "thread-1"
+                default-directory (file-name-as-directory checkout))
+          (delete-directory checkout)
+          (test-assist-web--with-native-processes
+            (let ((launch (symbol-function 'make-process)))
+              (cl-letf (((symbol-function 'make-process)
+                         (lambda (&rest args)
+                           (setq observed-directory default-directory)
+                           (apply launch args))))
+                (emacsos-assist-web--launch-native-browser
+                 '((id . "thread-1") (native_browser . ((generation . "generation"))))))))
+          (should (equal observed-directory home)))
+      (when (file-directory-p checkout) (delete-directory checkout)))))
