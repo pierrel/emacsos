@@ -103,8 +103,8 @@
           (emacsos-assist-web-git--status-refresh))))))
 
 (defun emacsos-assist-web-git--defer-merge-result ()
-  "Check merge incorporation after the current canonical HTTP callback returns.
-The URL transport must finish the outer response before starting this read."
+  "Schedule merge incorporation verification for a later event-loop callback.
+Keep the read tied to this source buffer, refresh generation and merge intent."
   (when-let ((intent (emacsos-assist-web-git--current-merge-intent)))
     (let ((source (current-buffer))
           (generation emacsos-assist-web--refresh-generation))
