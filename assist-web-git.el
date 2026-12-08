@@ -91,8 +91,9 @@
     emacsos-assist-web-git--merge-intent))
 
 (defun emacsos-assist-web-git--refresh-merge-result ()
-  "Read the confirmed merge result without a POST or checkout operation."
-  (when-let ((intent (emacsos-assist-web-git--current-merge-intent)))
+  "Verify an uncertain merge without a POST or checkout operation."
+  (when-let* ((intent (emacsos-assist-web-git--current-merge-intent))
+              ((not (plist-get intent :verified))))
     (let ((source (current-buffer))
           (view (get-buffer-create (format "*Assist Git %s*" emacsos-assist-web--thread-id))))
       (with-current-buffer view
@@ -103,9 +104,10 @@
           (emacsos-assist-web-git--status-refresh))))))
 
 (defun emacsos-assist-web-git--defer-merge-result ()
-  "Schedule merge incorporation verification for a later event-loop callback.
+  "Schedule deferred verification only for an unverified merge intent.
 Keep the read tied to this source buffer, refresh generation and merge intent."
-  (when-let ((intent (emacsos-assist-web-git--current-merge-intent)))
+  (when-let* ((intent (emacsos-assist-web-git--current-merge-intent))
+              ((not (plist-get intent :verified))))
     (let ((source (current-buffer))
           (generation emacsos-assist-web--refresh-generation))
       (run-at-time
