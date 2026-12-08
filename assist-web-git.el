@@ -120,8 +120,9 @@ Keep the read tied to this source buffer, refresh generation and merge intent."
                (emacsos-assist-web-git--refresh-merge-result)))))))))
 
 (defun emacsos-assist-web-git--reconcile-merge-result (intent value)
-  "Apply VALUE's positive source-main proof only to the current INTENT."
-  (when (and intent (buffer-live-p emacsos-assist-web-git--status-source)
+  "Apply VALUE's positive source-main proof to the current unverified INTENT."
+  (when (and intent (not (plist-get intent :verified))
+             (buffer-live-p emacsos-assist-web-git--status-source)
              (with-current-buffer emacsos-assist-web-git--status-source
                (eq intent (emacsos-assist-web-git--current-merge-intent))))
     (let ((check (alist-get 'merge_check value)))

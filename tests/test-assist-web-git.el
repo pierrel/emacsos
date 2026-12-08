@@ -177,6 +177,52 @@
               (funcall deferred)))
         (kill-buffer view)))))
 
+(ert-deftest test-assist-web-git-explicit-facts-preserves-checkout-warning ()
+  "A facts-only observation cannot repair an incomplete checkout."
+  (let ((source (generate-new-buffer " *r2-source*"))
+        (view (generate-new-buffer " *r2-status*"))
+        (emacsos-assist-web--thread-safety (make-hash-table :test #'equal))
+        (oid (make-string 40 ?a)) (reads 0))
+    (unwind-protect
+        (progn
+          (with-current-buffer source
+            (setq-local emacsos-assist-web--thread-id "thread-1"
+                        emacsos-assist-web-git--metadata
+                        '(:tid "thread-1" :repo-key "aaaaaaaaaaaaaaaaaaaa"
+                          :branch "assist/thread" :status "ready")
+                        emacsos-assist-web-git--merge-intent
+                        (list :identity '("thread-1" . "aaaaaaaaaaaaaaaaaaaa")
+                              :branch "assist/thread" :commit oid :auth 0
+                              :verified t :message "Merged and pushed")))
+          (with-current-buffer view
+            (special-mode)
+            (setq-local emacsos-assist-web-git--status-source source
+                        emacsos-assist-web-git--status-identity
+                        '("thread-1" . "aaaaaaaaaaaaaaaaaaaa"))
+            (cl-letf (((symbol-function 'emacsos-assist-web-git--status-inspect-local)
+                       (lambda (_view _generation _metadata completed)
+                         (funcall completed t)))
+                      ((symbol-function 'emacsos-assist-web--request)
+                       (lambda (method path _body completed &rest _)
+                         (should (equal method "GET"))
+                         (should (equal path "threads/thread-1/git"))
+                         (cl-incf reads)
+                         (funcall completed
+                                  `((thread_id . "thread-1")
+                                    (repo_key . "aaaaaaaaaaaaaaaaaaaa")
+                                    (branch . "assist/thread")
+                                    (published_revision . ,oid) (state . "available")
+                                    (observed_at . "2026-12-08T09:00:00Z")
+                                    (merge_check . ((commit . ,oid)
+                                                    (main_revision . ,(make-string 40 ?c))
+                                                    (incorporated . t)))) nil))))
+              (emacsos-assist-web-git--finish-merge-refresh nil)
+              (should (string-match-p "checkout update incomplete" (buffer-string)))
+              (emacsos-assist-web-git--status-refresh)
+              (should (= reads 2))
+              (should emacsos-assist-web-git--status-fresh)
+              (should (string-match-p "checkout update incomplete" (buffer-string))))))
+      (kill-buffer view) (kill-buffer source))))
 (defconst test-assist-web-git--browser-snapshot
   '((thread . ((id . "thread-1") (description . "Synthetic") (status . "ready")
                (workspace . ((repo_label . "Synthetic")))))
