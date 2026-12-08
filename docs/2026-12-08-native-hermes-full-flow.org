@@ -1,0 +1,77 @@
+#+title: Packaged native Hermes offer, input and Return
+
+On December 8 at 07:36 UTC, a standard virtual-phone build of candidate
+=734945bf= completed the actual Emacs browser-control flow. At 07:43 UTC,
+a separate standard build of composed phone =158d2e76= repeated it against
+composed server =b99f8947=. Both used native runtime image
+=eeb5dbc2806e87752c2792de7fa7541a1818521838dd904762dd9b69acf9eb8c=.
+
+* Observed path
+
+The real Emacs thread view loaded its authenticated canonical snapshot. An
+ordinary pointer activation of =Control the live browser= fetched the current
+generation and launched the installed GTK helper in its own Sway window.
+The thread's independent unsent draft stayed in its original buffer.
+
+Ordinary pointer input focused the browser field. Ctrl+A, Unicode typing and
+the real wvkbd keyboard produced =Packaged café 734!h= in the isolated run and
+=Composed café 158!h= in the composed run. A held pointer drag moved the slider
+from 10 to 76. The composed run also recorded wheel scrolling from 0 to 107
+and back to 0. Clock-forced inactivity retained the native browser while the
+human lease was held.
+
+Explicit Return restored agent ownership. The original native Python process
+then read both original page targets in the same browser context: the edited
+tab retained its exact text and slider 76; the other retained =unsent= and 10.
+Chromium identity and start time were unchanged, PID 156 at 07:34:37 UTC in
+the isolated run and PID 150 at 07:41:35 UTC in the composed run. Emacs reported
+=Browser control returned=, retired the viewer process and displayed the same
+source buffer. The drafts remained byte-identical: =Unsent source draft café 734= and =Unsent composed draft café 158=.
+
+Both installed GTK helpers matched SHA256
+=c765d15bc735477b129fdba3aef2549881c2ce6b90cf52a80e93ad01bfa0a5a3=.
+The isolated run mounted the reviewed display helper read-only; its bytes
+matched the packaged helper. The composed run used the packaged helper
+directly, without that overlay. Its SHA256 was
+=0ec70d6e9c2a5b9e5cc1bc7a1aabf0dde29a529fc247ce4c804a72a5acace4fd=.
+Independent evidence review found no concrete gap in these synthetic claims.
+Both owned guests shut down cleanly and their native containers were removed.
+
+* Fixture and limits
+
+Each disposable guest ran the normal OpenRC/Sway/Emacs payload with 2 GiB RAM.
+The fixture used the actual HTTPS phone snapshot, authorization, control,
+WSS bridge, native display helper and stock Hermes RFB filter. Its retained
+native process created two local synthetic pages through =browser_exec=.
+Only the scheduling/parking boundary was synthetic; no model ran. The
+source-thread drafts and bearer were synthetic fixture data. No message was
+sent to a production thread.
+
+Guest loopback reached only the owned localhost server through a temporary
+SSH forward. TLS verification remained enabled. The isolated run used a
+CA-signed local TLS frontend which also verified its HTTPS upstream; the
+composed server served the signed leaf directly. A standalone guest GnuTLS
+check reported no warnings for that leaf. The temporary SSH policy was
+restored before shutdown.
+
+Earlier attempts are retained as failures. A single self-signed server
+certificate produced an Emacs security prompt despite the fixture's CA
+configuration. Setup then outlasted the stock browser's pre-takeover idle
+limit, leaving a desktop without its browser. A CA-signed leaf and completing
+TLS/Emacs setup before browser startup corrected the fixture ordering. The
+successful runs acquired the human lease promptly; no idle limit or product
+HTTP code changed.
+
+This establishes packaged synthetic GUI continuity, including the actual
+Emacs offer and draft return. It does not establish physical touchscreen
+sequences, phone keyboard interaction/occlusion, aarch64 performance, cellular loss,
+real model contention or production-site challenges. The earlier focused
+input record supplies the additional Shift, Backspace, Enter and causal
+focus-loss checks; those were not all rerun in these two full flows.
+
+* Historical supersessions
+
+This advances the final validation paragraph beginning =Explicit Return= in
+[[file:2026-12-08-native-hermes-startup.org][the startup record]]: packaged isolated/composed GUI and the Emacs offer/draft
+flow now have the evidence above. Its startup mechanism and physical-device
+boundary remain unchanged. The earlier dated record stays historical.

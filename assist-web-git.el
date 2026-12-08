@@ -503,6 +503,7 @@ Status can hide the source buffer, which suspends its automatic observation."
         (request (list 'browser-control)))
     (setq emacsos-assist-web-git--status-browser-request request)
     (with-current-buffer source
+      (setq emacsos-assist-web--browser-request request)
       (let ((auth emacsos-assist-web--auth-epoch)
             (refresh emacsos-assist-web--refresh-generation))
         (emacsos-assist-web--request
@@ -516,17 +517,22 @@ Status can hide the source buffer, which suspends its automatic observation."
                           (emacsos-assist-web-git--status-valid-source-p)
                           (with-current-buffer source
                             (and (eql auth emacsos-assist-web--auth-epoch)
-                                 (= refresh emacsos-assist-web--refresh-generation))))
+                                 (= refresh emacsos-assist-web--refresh-generation)
+                                 (eq request emacsos-assist-web--browser-request))))
                  (condition-case error
                      (progn
                        (when problem (error "%s" problem))
                        (emacsos-assist-web--require-snapshot value (car identity))
                        (with-current-buffer source
                          (emacsos-assist-web--canonical-authorized auth))
-                       (if-let ((url (alist-get 'browser_control_url
-                                               (alist-get 'thread value))))
-                           (browse-url url)
-                         (message "No live browser control offer")))
+                       (let ((thread (alist-get 'thread value)))
+                         (cond
+                          ((alist-get 'native_browser thread)
+                           (with-current-buffer source
+                             (emacsos-assist-web--launch-native-browser thread)))
+                          ((alist-get 'browser_control_url thread)
+                           (browse-url (alist-get 'browser_control_url thread)))
+                          (t (message "No live browser control offer")))))
                    (error (message "Browser control unavailable: %s"
                                    (error-message-string error)))))))))))))
 
@@ -535,8 +541,9 @@ Status can hide the source buffer, which suspends its automatic observation."
   (when (emacsos-assist-web-git--status-valid-source-p)
     (if (with-current-buffer emacsos-assist-web-git--status-source
           (and (not emacsos-assist-web--snapshot-stale-p)
-               (alist-get 'browser_control_url
-                          (alist-get 'thread emacsos-assist-web--snapshot))))
+               (let ((thread (alist-get 'thread emacsos-assist-web--snapshot)))
+                 (or (alist-get 'browser_control_url thread)
+                     (alist-get 'native_browser thread)))))
         (insert-text-button "Control the live browser" 'follow-link t
                             'action #'emacsos-assist-web-git--status-browser-control)
       (insert "No live browser control offer; refresh the thread or ask Assist to open a page."))

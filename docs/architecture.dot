@@ -21,6 +21,7 @@ digraph EmacsOS {
   E5 [label="E5  Phone callback\nEmacsBackend / eval_elisp"];
   E6 [label="E6  Config history\napply + Git versions", fillcolor="#fff4d7"];
   E7 [label="E7  Assist Web client\nlocal drafts + observed history\nPR93 visible observation (unmerged)"];
+  N1 [label="N1  Native browser window\nGTK / GtkVnc · touch + Return"];
   E8 [label="E8  Assist Web service\ncanonical threads + Runs (external)", fillcolor="#f3f3f3"];
   E9 [label="E9  Model endpoint\nOpenAI-compatible HTTP", fillcolor="#f3f3f3"];
 
@@ -32,6 +33,8 @@ digraph EmacsOS {
   E4 -> E6 [xlabel="config tools"];
   E4 -> E9 [xlabel="model calls"];
   E1 -> E7 [xlabel="shared threads"];
+  E7 -> N1 [xlabel="exact thread / generation via private stdin"];
+  N1 -> E8 [xlabel="authenticated HTTPS control / WSS RFB"];
   E7 -> E8 [xlabel="HTTPS messages / snapshots / exact Run"];
   E8 -> E7 [xlabel="canonical history + active_run / SSE", constraint=false];
 }

@@ -1,0 +1,53 @@
+#+title: Native Hermes input evidence and keyboard boundary
+
+At 05:22 UTC on December 8, an isolated Alpine virtual phone demonstrated
+native GTK input and Return against the same stock Hermes Chromium. Both
+original page targets remained in one browser context. Native post-Return
+observation found the unchanged second tab and the edited visible tab with its
+exact unsent field and slider value 76, changed from 10. The lease was agent
+owned. This proves core continuity, not final feature acceptance.
+
+The packaged GTK helper first exposed a pointer-coordinate mismatch under
+aspect-preserving scaling. A narrow successor routed mouse events through the
+same transform already used for touch; a held drag then reached the visible
+slider. Printable input and real wvkbd taps reached the page. Ctrl+A and text
+fidelity still failed. The final keyboard successor has not yet had GUI proof.
+
+* Keyboard mechanism
+
+The guest package is GtkVnc 1.4.0-r0. Its public =send_keys_ex= derives XT
+scancodes through the local keymap, while Wayland virtual keyboards can change
+that map and publish modifiers without individual modifier key events. The
+successor uses resolved GDK keysyms, reconciles modifier state, and releases
+tracked input on focus loss, transform changes, reconnect and Return.
+
+It requests GtkVnc 1.4's lossless default encodings except the extended XT-key
+encoding. Public =GVnc.Connection.set_encodings= resets the extended-key flag.
+An old initial server acknowledgment can arrive later, so each key callback
+checks that flag and resets the encoding list before calling =key_event=.
+The reset can synchronously yield to the reader and consume the old reply, so
+the callback rechecks after each reset. =key_event= serializes its chosen
+message before yielding. This keeps each outgoing key in the classic form and
+avoids an extended event with keycode zero, which TigerVNC rejects. The stock native RFB lease filter remains unchanged.
+
+Source: [[https://download.gnome.org/sources/gtk-vnc/1.4/gtk-vnc-1.4.0.tar.xz][GNOME GtkVnc 1.4 source]], =src/vncconnection.c= (encoding reset and key wire shape),
+=src/vncdisplay.c= (default encodings and keysym/scancode conversion), and
+[[https://github.com/TigerVNC/tigervnc/blob/master/common/rfb/SMsgReader.cxx][TigerVNC's extended-key reader]].
+
+* Validation boundaries
+
+CPU replays cover aspect-fit pointer coordinates, release outside the image,
+state-only Ctrl, changed release keysyms, a late extended-key acknowledgment,
+focus loss, Shift+Tab, read-only refusal and smooth touch scrolling. Actual
+final keyboard fidelity, full candidate/composition GUI, source-thread draft
+return and physical PinePhone behavior remain to be established. Synthetic
+fixture transport used a temporary guest-local SSH listener restriction; the
+original policy was restored before guest shutdown. No physical phone, local
+model or production browser participated.
+
+* Historical supersessions
+
+This replaces only the reliance on GtkVnc's ordinary mouse/keyboard handlers
+in *User path and phone input* of
+[[file:2026-12-05-native-hermes-sway-takeover.org][the December 5 design]]. The existing native viewer, browser session, lease,
+filter and host parking choice remains. Earlier dated records stay historical.

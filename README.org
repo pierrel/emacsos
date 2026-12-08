@@ -20,8 +20,28 @@ The chat panel POSTs to =emacsos-chat-server-url= (default =http://localhost:876
 * Features
 
 Assist Web threads show *Control the live browser* while the server offers a live
-page. The link survives refreshing or reopening the thread and opens the exact
-server-provided viewer URL in the browser. The same action is available from the
+page. A native Hermes offer opens =phone-browser.py= in its own Sway window,
+using GTK 3 and GtkVnc to control that same browser session. *Return* restores
+agent ownership only after the server confirms input cleanup. *Reconnect*
+replaces a dropped viewer explicitly; closing or losing a connection does not
+silently return ownership. Pointer mode supports taps and held drags; Scroll
+mode maps a vertical touch gesture to wheel input. Fit and zoom adjust the
+local view, while the existing phone keyboard supplies ordinary keys.
+Standard virtual-phone builds of the isolated candidate and composed phone
+have demonstrated the actual Emacs current-offer action, native Unicode and
+wvkbd input, a held slider drag, and explicit Return. Both original Chromium
+tabs and the edited form state survived; Emacs returned to the same source
+buffer with its unsent draft unchanged. The composed run used the packaged
+display helper directly. Earlier input coverage also demonstrated Ctrl/Shift,
+focus-loss release and scrolling. These synthetic runs use a parking fixture
+without a model. Physical touch/keyboard, real model contention and aarch64
+behavior remain unverified. See [[file:docs/2026-12-08-native-hermes-full-flow.org][the packaged full-flow evidence]].
+
+The native helper uses the configured API origin, bearer and CA, with private
+startup data on stdin. Install its GTK/GtkVnc, PyGObject, Requests and websockets
+packages through the runtime payload. Desktop users need the same packages.
+The existing Deep Agents offer opens the exact server-provided viewer URL in
+the browser. The link survives refreshing or reopening the thread. The same action is available from the
 existing Status view, including threads without a Git repository. That action
 fetches the original thread's current offer before opening it, so returning
 control also retires a link left in a hidden thread. Cached snapshots do not
@@ -29,6 +49,15 @@ advertise a live link; loading older history preserves that restriction. A
 successful canonical thread read restores the action even when the snapshot
 itself has not changed. A reply overtaken by a source-thread refresh cannot
 reopen an old offer.
+
+Native viewers match the API origin and current browser generation as well as
+the thread. A changed offer retires the obsolete helper. Confirmed Return
+displays its captured source buffer without rerendering the draft; an obsolete
+helper cannot select that buffer. Reconnect restores Fit at 100 percent so
+pointer mapping matches the replacement display. These branches have causal
+CPU and exact isolated/composed GUI coverage, including actual origin
+replacement and Return after navigating away from the source. Generation
+replacement has CPU coverage. See [[file:docs/2026-12-08-native-hermes-viewer-lifecycle.org][the lifecycle evidence and remaining limits]].
 
 ** Phone Calendar
 

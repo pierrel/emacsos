@@ -1,0 +1,59 @@
+#+title: Native viewer replacement, reconnect and source Return
+
+The December 8 standard virtual-phone runs at 08:51 and 08:58 UTC exercised
+viewer lifecycle branches beyond the earlier normal full flow. The isolated
+source was =7d1a3eb=; the composed source was =d35db6e=. Every tracked build
+context blob matched its stated source, 480 and 497 respectively. Both used
+installed helper SHA256
+=8c534551ef1feac39ecfc0baf0098eed031aabd0132fdb26d8b7b7c40c394968=,
+server fixture =fb896b58= and native image =2755789b=.
+
+* Observed paths
+
+The actual Status view showed a native-only browser offer without a Git
+repository. Ordinary pointer activation fetched the current offer and opened
+the installed GTK viewer. Changing the synthetic API origin from guest
+loopback port 8443 to 8444 then exercising that action retired the old helper
+and launched a new process for the same browser generation. The source run
+replaced PID 2241 with 2370; the composed run replaced 2229 with 2248. The old
+processes were no longer live. Both origins reached the same isolated HTTPS
+application, with certificate verification enabled.
+
+An actual zoom action enlarged the native image. Explicit Reconnect restored
+its visible aspect-fit display. Pointer focus, Ctrl+A, Unicode input and the
+real wvkbd keyboard produced =Lifecycle café 7d!h= and =Lifecycle café d35!h=;
+a held pointer drag moved each visible slider from 10 to 76.
+
+While the viewer remained open, Emacs was deliberately switched to a different
+buffer and the source thread was no longer visible. Explicit Return restored
+agent ownership and selected the original source buffer. Its independent
+unsent draft remained byte-identical and the viewer registry was empty.
+The original native process then read both original page targets in the same
+browser context: one retained the exact edited text and slider 76, while the
+other retained =unsent= and 10. Chromium identity and start time were unchanged,
+PID 146 at 08:46:10 UTC and PID 157 at 08:56:00 UTC respectively.
+
+Independent evidence review accepted both declared results. Each owned guest
+shut down cleanly; its native container, helper processes and temporary SSH
+forward were removed. The normal external-network isolation was retained.
+
+* Scope
+
+The runs used the standard OpenRC/Sway/Emacs payload and actual authenticated
+phone snapshot/control/WSS/native RFB paths. Scheduling was a synthetic parking
+fixture, with local synthetic pages and drafts and no model calls. API-origin
+replacement has GUI evidence; generation comparison separately has causal CPU
+coverage. The CPU suite also covers obsolete confirmed sentinels and existing
+Status authorization/source guards. Isolated installer staging was corrected
+from 55 to 56 inputs; the composed camera union retained its distinct 61-input
+stage. Both manifest and disposable installer transaction checks passed.
+
+These observations qualify the exact stated sources. Later compositions need
+explicit native-file equivalence or affected validation; this record does not
+implicitly qualify a later camera change. Physical touch, phone keyboard
+occlusion, aarch64 performance, cellular loss, real model contention and
+production-site challenges remain unproved.
+
+* Historical supersessions
+
+No earlier dated observation is invalidated by this additional coverage.

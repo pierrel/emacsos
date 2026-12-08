@@ -1,0 +1,407 @@
+#+title: Native Hermes browser takeover on PinePhone
+#+date: 2026-12-05
+
+* Problem and decision
+
+When Hermes needs a person to use a website, the person should open its live
+browser in a separate Sway window, finish the interaction with the phone's
+touchscreen and keyboard, then return control and return to Emacs. The window
+must show the Chromium Hermes already uses, with its live tabs and unsent
+fields. Opening the URL in another browser loses that continuity.
+
+Use the existing *GtkVnc.Display* native RFB viewer widget in a small GTK 3
+phone application. Give it an authenticated WebSocket connection through
+Assist, converted locally to a connected file descriptor. On the server, use
+Hermes's stock Bot Desktop, shared browser profile, human lease and RFB input
+filter. The new code is the phone shell and the host attachment/lifecycle
+adapter. Neither Firefox, Electron nor a noVNC web page is part of this path.
+
+This is a proposed design, not an implemented or tested viewer. GTK's API and
+the native server source support the choice; package import, actual Wayland
+rendering and touch/keyboard behavior remain the first implementation proof.
+There is no performance or website-access guarantee.
+
+* Evidence and present boundaries
+
+** Sources and runtime identity
+
+The design was read against EmacsOS =91c3cf8b1837c474f0a90b34c542db1d58af19f9=
+and Assist =9a21cee1cd34740b74586077ebaf24872dabfef7=. The supplied installed
+source identities were EmacsOS =8f80b710dc219ae4f5d6a12c1e77be99ecca4e02= and
+Assist =eee8df91418b6220fd50e82046a940347b1064fd=. Relevant live-source
+differences were inspected locally; no device or service was probed here.
+In particular, the installed Hermes capability branch enables native browser
+tools and attributed Chromium proxy routing beyond the Assist target baseline.
+An implementation must preserve those changes rather than replace that live
+composition with the older target branch.
+
+Hermes is pinned at =ec3249919accf7bc51f780dcff663e8f19a0e176=. Its
+[[https://github.com/NousResearch/hermes-agent/blob/ec3249919accf7bc51f780dcff663e8f19a0e176/tools/bot_desktop/runtime.py][Bot Desktop runtime]] and
+[[https://github.com/NousResearch/hermes-agent/blob/ec3249919accf7bc51f780dcff663e8f19a0e176/tools/bot_desktop/launcher.sh][launcher]] publish a profile-scoped X display and a mode-0600 RFB Unix
+socket. Xvnc disables its TCP listener and uses no RFB password because the
+authenticated bridge is the external boundary. The stock launcher also
+disables outbound clipboard sharing. Do not publish that raw socket or a
+passwordless VNC TCP port to the phone.
+
+The native [[https://github.com/NousResearch/hermes-agent/blob/ec3249919accf7bc51f780dcff663e8f19a0e176/tools/browser_session.py][browser session]] selects Bot Desktop's existing Chromium binary and
+user-data directory while that screen is up. The desktop's Browser launcher
+uses that same profile. Configure the screen before creating the first headed
+browser; a running headless browser cannot be turned into that screen merely
+by opening a viewer. The current native default desktop is 1440 by 900; the
+installed browser configuration also supplies a 1365 by 900 window argument.
+Those are server geometry, not the phone's display size.
+
+The native [[https://github.com/NousResearch/hermes-agent/blob/ec3249919accf7bc51f780dcff663e8f19a0e176/tools/bot_desktop/lease.py][human lease]] refuses stock browser reads/actions and computer-use
+captures while a human holds control. It is explicitly a tool fence within a
+same-user environment. A terminal process accessing the published display or
+browser profile is not isolated by this lease. The proposed adapter preserves
+that boundary; it must not advertise protected credential entry or equivalence
+to Assist's separate browser UID. Stronger isolation is a separate design
+choice, not a property supplied by a native window or by parking model calls.
+
+** The phone is a PinePhone, not the earlier small-screen Pi
+
+The current [[file:../deploy/pinephone/openrc-sway.config][Sway configuration]] selects 720 by 1440 at scale 2, maps touch
+to the DSI output, disables Xwayland and uses tabbed windows. Its logical
+output is therefore 360 by 720 before keyboard, tab strip and application
+controls. [[file:../deploy/pinephone/emacsos-wvkbd-launch][The keyboard launcher]] requests height 300; the keyboard also reserves
+its visibility handle. The design uses the remaining allocation reported by
+GTK, not a hardcoded screenshot rectangle or the old 320 by 240 assumption.
+
+[[file:../assist-web.el][The existing Assist Web client]] opens =browser_control_url= through
+=browse-url=. The installed phone bootstrap launches Firefox for ordinary
+browser use. The new native action belongs beside that existing thread action;
+it does not change the user's general URL handler or remove Firefox.
+[[file:architecture.org][E7]] is the phone's direct authenticated Assist client. It does not route
+this operation through the local EmacsOS =/chat= server.
+
+** Cases already observed, and what they establish
+
+Prior retained research used a local synthetic page and a fresh native headed
+Chromium under Xvfb. Bot Desktop reported missing Xvnc, xfwm4, xfce4-panel,
+xfdesktop, xfsettingsd and xdpyinfo; its RFB open failed because =rfb.sock=
+did not exist. Acquiring the native human lease refused a browser read, and
+releasing it restored a read of that same page. This establishes the native
+tool fence and the missing screen infrastructure. It does not establish an
+actual viewer attachment or phone input.
+
+The existing Assist viewer checks for a Deep Agents thread and returns 409
+for Hermes. Its JSON/JPEG page commands are not RFB, and its pointer-up
+click/scroll path is not a complete drag path. Stock Hermes Desktop has noVNC
+source, but its React/plugin/RPC dependencies are not a standalone deployed
+asset. Neither viewer is an existing native Sway client for this request.
+
+Earlier public-site trials still received HTTP 403; a headed trial exposed an
+interactive slider. No challenge was completed and no catalog recovery was
+proved. This design requires only a synthetic slider. Real-site interaction
+would be a later separately authorized human action.
+
+This session performed source/API/package-metadata inspection only. The host
+has no GUI/VNC binaries. A bounded attempt to read an Alpine package archive
+failed at DNS resolution, so neither installed package contents nor a GTK
+import were verified. No package was installed and no VM was started.
+
+* Proposed components and ownership
+
+[[file:2026-12-05-native-hermes-sway-takeover.svg]]
+
+All new boxes and connections in this diagram are proposed. E7/E8 retain their
+meaning from the existing architecture map. N1 is a native application, not a
+browser embedding an HTML viewer. N2 is part of Assist's existing host runtime,
+not a new public Hermes gateway or a persistent remote-desktop service.
+
+| Owner | Responsibility and smallest change |
+|-------+------------------------------------|
+| EmacsOS E7 | Discover a current native offer; launch/focus N1 with the exact source-thread identity and existing HTTPS/CA settings. Preserve the source buffer and draft. |
+| EmacsOS N1 | GTK application with GtkVnc.Display, touch mapping and a small control bar; translate WSS to a local socket pair and pass its connected descriptor to the widget. |
+| Assist E8/N2 | Authenticate, select the current native work/generation, park its execution, issue/redeem a scoped attachment, manage handback and retire streams on cancellation/replacement. |
+| Hermes N3 | Unmodified Bot Desktop Xvnc/Xfce, native shared Chromium/profile, native lease and RfbClientFilter inside the managed container. |
+
+The Assist changes concentrate in the existing native runtime/provider relay,
+phone API and runtime image. Their current contracts are visible in
+[[https://github.com/pierrel/assist/blob/9a21cee1cd34740b74586077ebaf24872dabfef7/assist/hermes_runtime.py][HermesRuntimeManager]],
+[[https://github.com/pierrel/assist/blob/9a21cee1cd34740b74586077ebaf24872dabfef7/assist/hermes_provider_relay.py][the provider relay]],
+[[https://github.com/pierrel/assist/blob/9a21cee1cd34740b74586077ebaf24872dabfef7/assist/hermes_runtime/worker.py][the native worker]] and
+[[https://github.com/pierrel/assist/blob/9a21cee1cd34740b74586077ebaf24872dabfef7/manage/web/phone_api.py][the phone API]].
+These links identify the published target baseline. The inspected installed
+capability differences are described above; an internal deployment composition
+is not assumed to have a public source URL.
+
+** Why this viewer
+
+[[https://lazka.github.io/pgi-docs/GtkVnc-2.0/classes/Display.html][GtkVnc.Display]] already supplies RFB decoding, a GTK drawing widget,
+connected-FD input, read-only mode, scaling/zoom and pointer/key methods. The
+phone code supplies connection authentication and its application controls,
+not an RFB decoder or a second browser. Prefer Python/PyGObject to match the
+existing phone helpers, conditional on proving the GtkVnc typelib import in
+the first isolated build. Alpine's v3.22 package metadata lists gtk-vnc 1.4.0
+and aarch64 subpackages/dependents, py3-gobject3 and py3-websockets. This is a
+plausible package path, not proof of the installed postmarketOS package set.
+
+| Candidate | Fit and decision |
+|-----------+------------------|
+| GtkVnc.Display in a small GTK shell | Selected. It accepts a connected FD, so a socket pair avoids a local unauthenticated listener. The shell can provide visible handback and explicit touch behavior. Native Wayland/keyboard operation still needs the first proof. |
+| Stock gvncviewer | Shares the selected RFB widget, but its generic connection UI does not own Assist authentication, exact-generation handback or the phone controls. A separate supervisor would still be needed. |
+| Remmina | Existing GTK native client, but it adds generic connection/profile UI and still needs the same authenticated tunnel and host handback adapter. No smaller integration was demonstrated. |
+| wlvncc | Upstream calls it work in progress. Inspected current main.c binds pointer and keyboard capabilities, but no touch capability in its seat handler. Selecting it would first require proving or adding the phone input path. |
+| TigerVNC viewer | The inspected Linux viewer uses KeyboardX11. The phone deliberately disables Xwayland; adding it solely for this client is unnecessary when a GTK path exists. |
+
+* User path and phone input
+
+1. In a current Hermes thread, tap *Control browser*. A fresh authenticated
+   read resolves that thread's current offer. Cached history cannot open a
+   previous generation. An absent browser reports that there is no live screen;
+   it does not start a second browser from the saved URL.
+2. Emacs launches or focuses the native *Hermes browser* window. It displays
+   *Waiting for Hermes to finish the current operation* until the host proves
+   takeover. Website input is disabled during that wait. Failure leaves the
+   thread and draft intact with an accurate error.
+3. The window shows the exact remote desktop and existing Chromium. A visible
+   *You control this browser* state appears only after host parking and native
+   lease acquisition both succeed. Remote browser tabs remain ordinary
+   Chromium tabs; the phone does not maintain another tab model.
+4. Use *Pointer* mode for tapping or dragging, and *Scroll* mode for swipe
+   scrolling. *Fit*, *+* and *-* change local view scale. A zoomed view can pan
+   through native scroll adjustments without resizing the remote desktop.
+   These modes are explicit so a slider drag cannot silently become a scroll.
+5. Tap *Return to Emacs*. The viewer stops accepting input, asks the host to
+   hand back, waits for acknowledgment, closes and restores the original Emacs
+   thread. Switching Sway tabs or using Alt+Tab only changes focus and does not
+   silently return control. Reopening the thread can recover a lost viewer.
+
+Keep the header controls visible in a small number of rows, with touch-sized
+targets, above the allocated viewer. Keep the existing wvkbd layer and its
+show/hide control. Set a distinct application ID and focus it through Sway's
+existing tabbed application path. Do not use a modal confirmation or a global
+shortcut grab that prevents returning to Emacs.
+
+Handle GTK touch sequences explicitly. [[https://docs.gtk.org/gdk3/struct.EventTouch.html][GDK provides begin, update, end and
+cancel events]] with sequence identity and coordinates. In Pointer mode,
+one accepted sequence becomes button-1 down, moves with button-1 held, then
+button release. Cancellation, loss of control or teardown must release the
+held button. Consume pointer emulation for that touch so it cannot also create
+a duplicate click. In Scroll mode, send ordinary RFB wheel steps with releases;
+do not send a button-1 drag. Mouse input may use the widget's normal handlers.
+
+Derive one coordinate transform from the actual widget allocation, framebuffer
+size, zoom and scroll offsets. Reject letterbox touches; do not clamp them into
+an unintended edge click. Freeze or cancel the active gesture before changing
+that transform. Use GtkVnc's public pointer method with remote coordinates;
+do not multiply by Sway's scale a second time.
+
+The focused viewer receives wvkbd's ordinary virtual-keyboard events and
+forwards them through GtkVnc. Validate letters, punctuation, Unicode, space,
+Enter, Backspace, modifiers and hold/release on the actual stack. Direct text
+entry is the intended path; no hidden Firefox text box is required. Keyboard
+focus must return to the display after a mode/zoom control. Disable automatic
+clipboard synchronization and credentials/screenshot logging. Local passkeys,
+file upload and phone-browser autofill are outside this first viewer's contract.
+
+* Authentication, transport and exact session identity
+
+Use the existing phone API bearer token and configured CA validation. The
+server's current phone token is a broad operator credential, not a per-thread
+account ACL; retain that actual model rather than claiming a new one. Native
+HTTPS/WSS requests authenticate before any thread or container lookup. Do not
+reuse the web viewer's trusted-network-only page route as a native API.
+
+E7 supplies N1's startup settings through a private pipe, including the already
+configured API origin, CA and credential. Do not put a token, ticket or viewer
+identity in argv, URLs, process titles, caches or diagnostics. Accept only the
+configured HTTPS origin; no redirects or server-provided arbitrary tunnel
+destination may receive the credential. Keep the credential in memory only.
+
+The proposed phone API has a small native-display resource under the source
+thread: current status/offer, request takeover, attach WSS, and return control.
+Exact endpoint names are implementation detail. The host mints an opaque
+attachment tied to the authenticated caller, thread ID, logical work ID,
+owner Run ID and exact container generation. Its associated native viewer ID
+is server-minted. The client may echo an offered generation as a comparison;
+it never selects a container, Hermes home, socket path, command or CDP URL.
+Redeem once for a stream; obtain a fresh attachment for reconnect. Reuse the
+native observe ticket's short redemption lifetime rather than inventing a
+maximum human-control session duration.
+
+Inside the exact selected container, a fixed helper connects only its trusted
+Hermes profile's =bot-desktop/rfb.sock=. The host uses an attached, fixed Docker
+exec/Unix transport, with no shell expansion of client input and no published
+container port. This helper imports the pinned native runtime, lease and
+[[https://github.com/NousResearch/hermes-agent/blob/ec3249919accf7bc51f780dcff663e8f19a0e176/tools/bot_desktop/rfb_filter.py][RfbClientFilter]]. It filters the arbitrary-chunk client stream before writing
+to Xvnc, admits input only for the current viewer/lease, and applies native
+activity stamping and conditional release. It must retain the stock filter's
+clipboard bound and rejection of unknown client messages. Raw RFB transport
+alone would bypass these controls.
+
+The reference for these semantics is the pinned
+[[https://github.com/NousResearch/hermes-agent/blob/ec3249919accf7bc51f780dcff663e8f19a0e176/hermes_cli/web_routers/display.py][native display bridge]]. Reuse its modules and behavior; do not expose a full
+Hermes web/gateway/RPC service per thread. Its Desktop connection-bound ticket
+minting is not an authentication path already available in Assist. The host
+adapter supplies the equivalent phone-authenticated attachment ownership.
+
+The phone connects that authenticated WSS stream to a local socket pair and
+passes the other connected FD to GtkVnc. There is no phone TCP listener or
+general-purpose VNC proxy. Apply backpressure in both directions with bounded
+chunks/queues; blocking Docker, profile/lease I/O and GTK work must stay off
+the public server event loop. Close both pumps and reap the exact helper when
+either side ends. Reject unsupported RFB extensions truthfully; do not weaken
+the native filter just to make a chosen client connect.
+
+* Takeover, handback and failure ordering
+
+The host runtime remains the sole owner of model admission and generation
+teardown. The native disk lease remains the sole owner of native browser
+tool/RFB input permission. Host state describes pending/human/returning work;
+it does not create a competing human lease. Keep that state with the existing
+retained native invocation, not a second durable session database.
+
+For these managed generations, set the supported native
+=bot_desktop.idle_stop_minutes: 0=. Stock Bot Desktop otherwise stops an idle
+screen and eventually releases an abandoned human lease, including after a
+dropped link. That independent screen owner conflicts with the host's retained
+generation contract. Disable its idle stop through configuration, preserving
+the host's existing exact-generation cleanup and owning-work cancellation.
+Do not add a second expiry policy or infer model admission from a lease lapse.
+
+** Takeover
+
+Under the existing runtime/authority ordering, resolve the current native work
+and request its cooperative pause. Close new operation admission and drain
+in-flight model, auxiliary and tool work through the existing relay. Pending
+calls that were planned before the handoff must not execute later against a
+changed screen: a boundary overtaken by human control returns the native
+human-control refusal before its tool body instead of waiting and replaying it
+after handback. A later model step can then observe and plan again normally.
+Preserve the current native delegation drain rules.
+
+Only once quiescence is proved acquire the native lease for the server-minted
+viewer, stamp native activity, and release the model queue while retaining
+the exact invocation and container. Keep the container running for Chromium,
+the desktop and human input; Docker-pausing it would freeze the viewer too.
+Allow the RFB stream to become interactive only after both facts are true.
+No fixed delay is proof of parking. A long operation stays visibly pending
+and can be cancelled through the existing exact-work cancellation path.
+
+Normal completion races with takeover under the same ownership decision. If
+completion/teardown wins, return no live screen. If takeover wins, the worker's
+completion path cannot remove the retained human generation. Do not resurrect
+a finished process, auto-open a saved URL, or add a detached lifetime beyond
+the managed generation. An already headless session needs a fresh ordinary
+generation configured for Bot Desktop, with its continuity limitation stated.
+
+** Handback
+
+First stop accepting viewer input and close/drain its RFB stream. Release only
+the matching native viewer and lease epoch. Then make the same logical work
+eligible for the existing queue and resume its retained native invocation when
+it receives admission. Return acknowledgment describes the committed state;
+it must not wait for a model response. Pending or changed-owner release is
+not success. No stale close or old viewer may release a replacement's lease.
+
+Deliver a short changed-screen event through the existing native steering
+path. Do not replay a queued pre-takeover browser operation. Stock native
+browser reads/actions remain stock; the resumed agent should re-observe the
+page before acting. The first acceptance scenario must inspect this actual
+behavior. This design does not add a new browser tool family or classify
+arbitrary browser code as read-only to enforce a new policy.
+
+** Disconnect, replacement and restart
+
+A dropped link keeps human exclusion and host parking, matching the native
+bridge's dropped-link rule. The phone shows *Connection lost; control is still
+held* and offers explicit reconnect/return. Reconnect authenticates again and
+rechecks the same current generation. A new authenticated viewer may take the
+native lease using its normal replacement semantics; an old socket is then
+closed and cannot send input or release the new holder.
+
+A normal close is an explicit return attempt, not an assumption that any EOF
+means consent to resume. If the return result is unknown, Emacs shows that
+control may still be held and can reread current status. Do not create an
+automatic reconnect/resume loop or silently release on a network timeout.
+
+Cancellation, thread deletion and generation replacement first revoke new
+attachments and close existing streams, then use the current exact-stop
+cleanup. Late stream opens recheck the retired generation. They cannot attach
+to the next container through the same thread URL. A host restart ends live
+continuity through existing cleanup/reconciliation; no attempt is made to
+reconstruct the vanished worker from its profile. Saved cookies are not proof
+that live tabs or unsent form input survived.
+
+* Implementation proof and acceptance plan
+
+The next authorized implementation should begin with one integrated synthetic
+path, not a new UI framework. First rebase on then-current targets, inspect the
+then-current native runtime and preserve all live capability/input changes.
+Review any changed contracts before feature edits.
+
+1. *Native viewer proof.* In an isolated image/guest, import GTK 3 and GtkVnc
+   using the actual package set, require =GDK_BACKEND=wayland=, and connect the
+   widget through a socket pair to a synthetic RFB server. Demonstrate the
+   native Sway application ID, framebuffer display, touch drag, scroll and
+   wvkbd text. Failure is an early viewer/package decision, not a reason to
+   install software on the phone or enable Xwayland silently.
+2. *Same-browser server proof.* Add only Bot Desktop's declared image
+   prerequisites and supported headed configuration. A native tool opens a
+   local page with a random session marker, an unsent field and two tabs.
+   Attach N1 to that exact Chromium. The human changes the field and drags a
+   synthetic slider; the resumed native tool reads those exact values without
+   reopening the page. Record Chromium/CDP/profile and container identities.
+3. *Ownership proof.* With a model/tool active, request takeover and show
+   pending then active only after drain. Prove no model admission during human
+   control, native reads/actions refuse, an overtaken queued operation never
+   executes after return, and an unrelated thread can progress. Exercise
+   completion/takeover and handback/replacement races causally.
+4. *Authority and lifecycle proof.* Reject missing/wrong tokens, reused
+   attachments, stale generations, foreign viewer release and arbitrary
+   profile/socket inputs. Send fragmented/coalesced RFB keys, pointer, resize,
+   clipboard and unknown messages through the real native filter. A watcher
+   or evicted viewer must not inject input. Drop the link, reconnect, return,
+   cancel and replace while attaching; prove exact helper/container cleanup
+   and that stale cleanup leaves unrelated/current work intact.
+   With the native idle clock advanced beyond its ordinary abandonment
+   window, prove the configured managed screen and human lease remain held,
+   then prove explicit return and cancellation still work. This is a bounded
+   clock-controlled check, not a real multi-hour wait.
+5. *Phone acceptance.* Use the real [[file:../deploy/virtual-phone/README.md][virtual phone]] with synthetic state in
+   both the isolated candidate and the exact intended live composition. Its
+   default no-network policy cannot contact a host test service: provide an
+   explicitly isolated synthetic transport fixture, not production URLs or
+   credentials. Exercise ordinary UI input and collect visible evidence of
+   pointer down/move/up, touch cancel, scroll, zoom/pan coordinates, Unicode
+   typing, controls/focus, lost link and Return to the original draft. VM
+   pointer emulation alone does not prove physical touchscreen sequences.
+   Physical PinePhone touch, keyboard, Wi-Fi/cellular responsiveness and
+   usability remain separate acceptance after authorized deployment.
+
+Keep deterministic protocol/ownership tests and the native GTK/RFB smoke
+separate from later model behavior trials. A window appearing, HTTP 200, a
+stock lease unit test or a synthetic slider alone is not end-to-end takeover
+acceptance. Use measured frame/interaction results to assess usability, without
+promising a latency or frame rate before observing it. There are no model
+runs, source changes or deployment actions in this design effort.
+
+* Historical supersessions and remaining decisions
+
+This document supersedes no dated design. It selects a native phone direction
+after earlier viewer feasibility research; it does not revise that research's
+failed attachment or website outcome.
+
+No additional product choice is needed to attempt the bounded GTK/RFB proof
+after implementation is authorized. If native package/Wayland input fails,
+return the concrete result and compare the same widget with a C shell versus
+another existing native client before expanding the design. Strong credential
+isolation, local passkeys/autofill/upload and real-site challenge success are
+outside this first viewer. The existing same-user boundary must remain visible
+in any eventual release description.
+
+* Supporting references
+
+- [[https://pkgs.alpinelinux.org/package/v3.22/community/armv7/gtk-vnc][Alpine gtk-vnc 1.4.0 package metadata]] and
+  [[https://pkgs.alpinelinux.org/package/v3.22/community/aarch64/gtk-vnc-lang][aarch64 gtk-vnc subpackage metadata]].
+- [[https://pkgs.alpinelinux.org/package/v3.22/main/aarch64/py3-gobject3][aarch64 PyGObject]] and
+  [[https://pkgs.alpinelinux.org/package/v3.22/community/aarch64/py3-websockets][aarch64 WebSocket library metadata]].
+- [[https://github.com/any1/wlvncc][wlvncc's project status]] and
+  [[https://raw.githubusercontent.com/any1/wlvncc/master/src/main.c][the inspected current Wayland seat handler]].
+- [[https://raw.githubusercontent.com/TigerVNC/tigervnc/master/vncviewer/Viewport.cxx][TigerVNC's inspected Linux keyboard selection]].
+
+The package and moving-branch references were inspected on 2026-12-05; they
+must be rechecked for an implementation. They are not pinned build inputs.

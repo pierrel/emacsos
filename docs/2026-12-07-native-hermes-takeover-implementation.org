@@ -1,0 +1,117 @@
+#+title: Native Hermes takeover after the browser capability merge
+#+date: 2026-12-07
+
+* Problem and updated baseline
+
+The requested outcome remains a native Sway window controlling the same
+Hermes Chromium, with touch drag, scrolling, keyboard input and an explicit
+Return to Emacs. The December 5 design selected GtkVnc.Display and a connected
+socket pair, stock Hermes Bot Desktop/lease/RFB filtering, and a narrow
+authenticated Assist attachment. That choice still fits the updated source.
+
+Implementation starts from Assist
+=7209977a39a084b45f75233aa768f2a371bc2907= and EmacsOS
+=91c3cf8b1837c474f0a90b34c542db1d58af19f9=. The local EmacsOS design commit
+=867b075d46299b29fe8f3f5c025b443f11ca7ffa= remains on top of its target.
+These are source facts, not deployment claims. Production contains additional
+unmerged work; delivery must compose with it rather than replace it.
+
+* Evidence and changed conclusions
+
+Assist's merged native tool set now includes browser and vision alongside web,
+files, terminal, skills, delegation, memory and session search. The native
+worker retains its stock tool implementations. Native vision's supported
+auxiliary timeout is 600 seconds. Browser tools retain the attributed Chromium
+proxy route, and web search/extraction use the host-only Tavily relay. The
+takeover implementation must preserve those settings and the existing
+cross-engine network policy. It does not copy a provider key into the viewer
+or introduce a new site-access policy.
+
+The current runtime still owns one native invocation in an exact managed
+container. Its relay already drains native model/tool/auxiliary boundaries,
+and its scheduler retains the same process across fairness slices. Its
+ordinary completion path still stops that generation. Thus takeover applies
+to a live invocation, not to reconstructing a browser after a completed reply.
+Separately deployed metadata/title work uses these same cooperative boundaries;
+composition must preserve those callbacks without making title jobs a viewer.
+
+No native viewer has yet been run. The first proof must establish the actual
+GtkVnc package import, native Wayland rendering, RFB compatibility and ordinary
+input. Source inspection and the older native lease probe do not replace it.
+
+* Implementation boundary
+
+Keep the original component split. The phone application reuses GtkVnc for
+RFB and GTK for touch/keyboard controls. Its private startup pipe carries the
+configured HTTPS origin, CA, source thread and existing phone credential.
+The network path carries standard binary RFB over authenticated WSS. A local
+socket pair connects that stream to GtkVnc; there is no phone listener.
+
+Assist authenticates through the existing phone API, selects its trusted
+thread/work/Run/container, and mints the viewer capability. The fixed helper
+inside that container imports stock native lease and RfbClientFilter code;
+raw RFB socket access is not sufficient authorization. No full Hermes gateway
+or new remote-desktop protocol is added. Both harnesses retain their existing
+authorization and network policy, and the existing Deep Agents viewer remains
+compatible with the phone client.
+
+Takeover closes new native admission, drains existing operations, acquires the
+native human lease and leaves the desktop running while model work is parked.
+Pending scheduler notifications are deferred with the retained invocation,
+then submitted through the existing scheduler on acknowledged handback.
+Native tool calls planned before a human-control transition must return a
+control-change refusal instead of executing stale arguments after resume.
+Ordinary fairness parking must retain its current behavior. Host-owned
+startup/metadata exchanges retain their cooperative boundary.
+
+The supported native =browser.headed= and =bot_desktop.auto_start= settings
+start the desktop before the first browser session. Configure the supported
+=bot_desktop.idle_stop_minutes: 0= for these host-owned generations, as the
+reviewed design requires. Exact host cancellation/retirement remains the
+lifetime owner. Preserve native tool-level exclusion and its documented
+same-user limit; parking is not a stronger credential-isolation claim.
+
+The viewer sends real pointer down/move/up and release on gesture cancellation,
+uses an explicit scroll mode and retains wvkbd. Fit/zoom/pan are local display
+operations. Letterboxing, scale 2 and changing allocations must not turn a
+touch into an unrelated remote click. A disconnected stream keeps human
+ownership; an old viewer cannot release a newer one. Return stops input,
+closes/drains its stream, conditionally releases its native lease and resumes
+only the same retained work through the queue.
+
+* Acceptance and first integrated proof
+
+Use isolated synthetic state and no model requests. Show a native Sway window
+on the real GTK/Wayland stack controlling the same native Chromium that opened
+a local page. Retain a random session marker, two tabs and an unsent field.
+Enter text through ordinary input, drag the synthetic slider and return;
+the resumed native browser must read those exact values without reopening it.
+Capture the visible window and exact source/container/browser identities.
+
+Then exercise pending takeover under actual boundary contention, stale planned
+tool refusal, unrelated-thread progress, drop/reconnect, changed-holder return,
+cancel/replace during attach and exact helper cleanup. Cover native idle
+retention with a clock-controlled check, not a multi-hour wait. Keep focused
+unit/protocol checks and actual GTK/RFB input evidence distinct.
+
+Phone-affecting publication/delivery requires the real virtual phone in both
+the isolated candidate and the intended live composition, with synthetic
+endpoints and ordinary UI input. Its default no-network policy must remain
+intact; use an explicitly isolated fixture transport. Physical touchscreen,
+keyboard and cellular usability remain separate acceptance. Desktop behavior
+must remain compatible where the shared thread action changes. No private
+accounts, production challenges, physical-phone changes or model/GPU/service
+operations belong to these tests.
+
+The first integrated path is expected within 30–45 minutes of this main
+revision becoming available. At 60 minutes without an observable advance, or
+on a material redesign, reassess with concrete evidence and recovery options.
+
+* Historical supersessions
+
+This updates only *Evidence and present boundaries / Sources and runtime
+identity* and *Implementation proof and acceptance plan* in
+[[file:2026-12-05-native-hermes-sway-takeover.org][the December 5 design]]: native capabilities and host-only Tavily are now
+merged, and implementation is authorized against the exact updated targets.
+The selected viewer, same-browser requirement, input/lifecycle design and
+explicit unproved boundaries remain. The earlier document stays historical.

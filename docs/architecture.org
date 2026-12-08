@@ -201,3 +201,59 @@ QEMU/container networking blocks external access. No phone HOME or personal
 credentials enter the image. Physical audio, power, modem and device helpers
 are omitted, with unavailable UI states explicitly retained. This is a development
 instance boundary, not a replacement for physical device validation.
+
+* Native browser window
+
+E7 validates a fresh =native_browser= offer before launching or focusing N1,
+[[file:../phone-browser.py][phone-browser.py]]. Credentials and the exact
+source-thread generation cross a private stdin pipe. N1 uses the configured
+HTTPS origin and CA for both control and WSS; bearer and attachment values do
+not appear in URLs or process arguments. GtkVnc consumes a local socketpair;
+its connected peer carries only the server's filtered native RFB stream.
+This path enters E8 directly and does not create another Firefox browser.
+The process registry and GTK application identity include the API origin and
+generation. A changed offer retires the obsolete helper before launching the
+replacement. The Status view uses the same fresh native offer and source
+authorization fence. Confirmed handback selects the captured source buffer
+only for its current helper and thread identity, without rerendering its draft.
+Thread and Status browser reads share their latest request identity and
+reject responses overtaken by a source refresh. A successful canonical read
+advances the existing authorization floor before launch. Private startup data
+uses the expanded CA filename, including desktop configurations written with
+=~/=.
+
+Standard virtual-phone builds of the isolated and composed candidates have
+established the actual Emacs offer, native input, same-browser form/slider
+continuity through Return, and preservation of the source buffer's unsent
+draft. The composed run used the packaged display helper directly. Scheduling
+used a synthetic parking fixture without a model; physical input and real
+model contention remain separate. See [[file:2026-12-08-native-hermes-full-flow.org][the full-flow evidence]].
+
+The GTK window starts read-only. It waits for an initial pixel update that
+proves the native server's extended-key acknowledgment arrived, then withdraws
+that extension and enables input. Withdrawing before receipt can make Xvnc
+reject its pending acknowledgment. The window supports Pointer/Scroll touch modes, Fit and zoom. Pointer and touch use one
+aspect/zoom transform. Keys use resolved GDK keysyms with classic RFB keyboard
+messages through public GVnc APIs; state-only virtual-keyboard modifiers are
+reconciled before input. Focus loss releases tracked buttons, keys and
+modifiers. The ordinary lossless GtkVnc encodings remain except the fixed XT
+keyboard extension, avoiding the observed local-keymap/scancode mismatch. Return disables input and
+closes only after a confirmed server handback. An unknown Return can be retried.
+Disconnect retains human ownership. Explicit Reconnect retires the previous
+connection before replacing it; callbacks from that connection cannot enable
+input in the new widget. Repeated application activation focuses its current
+window. The existing Deep Agents browser action still opens its canonical URL.
+Reconnect resets the replacement to Fit at 100 percent, matching its visible
+aspect transform. Exact isolated and composed GUI runs cover origin
+replacement, alternate-buffer Return, native Status and reconnect mapping.
+Generation replacement separately has causal CPU coverage. See
+[[file:2026-12-08-native-hermes-viewer-lifecycle.org][the lifecycle evidence]] for exact sources and remaining physical/model
+limits; later compositions require explicit native-file equivalence or
+affected validation.
+
+The PinePhone OpenRC payload declares GTK/GtkVnc, PyGObject, Requests and
+websockets, and includes the helper in the verified install/update manifest and
+rollback set. The standard virtual phone inherits this same runtime payload.
+Actual physical touchscreen, keyboard occlusion, cellular loss and aarch64
+performance remain separate validation from host CPU checks and synthetic GUI
+fixtures.

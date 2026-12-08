@@ -16,13 +16,15 @@ cmp "$repo/chat.el" "$destination/chat.el"
 cmp "$repo/assist-web.el" "$destination/assist-web.el"
 cmp "$repo/assist-web-git.el" "$destination/assist-web-git.el"
 cmp "$repo/assist-web-git-helper.py" "$destination/assist-web-git-helper.py"
+cmp "$repo/phone-browser.py" "$destination/phone-browser.py"
 [ "$(stat -c '%a' "$destination/chat.el")" = 644 ]
 [ "$(stat -c '%a' "$destination/assist-web.el")" = 644 ]
 [ "$(stat -c '%a' "$destination/assist-web-git.el")" = 644 ]
 [ "$(stat -c '%a' "$destination/assist-web-git-helper.py")" = 755 ]
+[ "$(stat -c '%a' "$destination/phone-browser.py")" = 755 ]
 [ "$(cat "$destination/sentinel")" = keep ]
 [ "$(find "$destination" -maxdepth 1 -type f -printf '%f\n' | sort | tr '\n' ' ')" = \
-  "assist-web-git-helper.py assist-web-git.el assist-web.el chat.el emacsos-typography.el sentinel " ]
+  "assist-web-git-helper.py assist-web-git.el assist-web.el chat.el emacsos-typography.el phone-browser.py sentinel " ]
 grep -Fq 'Credentials, certificates, and Emacs configuration were not changed.' \
   "$temporary/install.out"
 grep -Fq 'Set emacsos-assist-web-api-url to your HTTPS Assist phone API endpoint.' \

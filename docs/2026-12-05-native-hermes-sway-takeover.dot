@@ -1,0 +1,33 @@
+digraph native_takeover_proposal {
+  graph [rankdir=TB, label="PROPOSED: native Hermes browser takeover", labelloc=t, bgcolor="white"];
+  node [shape=box, style="rounded", fontname="sans-serif"];
+  edge [fontname="sans-serif", fontsize=10];
+  subgraph cluster_phone {
+    label="PinePhone / Sway";
+    E7 [label="E7 Emacs Assist Web client\nexisting authenticated thread UI"];
+    N1 [label="N1 Native GTK phone shell (new)\nGtkVnc.Display + WSS/socket pair\ntouch / keyboard / Return"];
+    K [label="Existing wvkbd\nWayland virtual keyboard"];
+    E7 -> N1 [label="private startup pipe / source thread"];
+    K -> N1 [label="ordinary focused key events"];
+    N1 -> E7 [label="acknowledged return / focus"];
+  }
+  subgraph cluster_host {
+    label="Assist host";
+    E8 [label="E8 Existing phone API\nbearer auth + CA-verified HTTPS"];
+    N2 [label="N2 Native display adapter (new)\nexact work / Run / generation\npark, attach, handback, retire"];
+    E8 -> N2 [label="authenticated native display resource"];
+  }
+  subgraph cluster_generation {
+    label="Exact managed Hermes container generation";
+    H [label="Fixed stream helper (new)\nstock RfbClientFilter + native lease"];
+    N3 [label="N3 Stock Hermes Bot Desktop\nXvnc private Unix socket + Xfce"];
+    B [label="Same native headed Chromium\nshared native profile / live tabs"];
+    A [label="Existing native Hermes worker\nstock browser tools + host relay"];
+    H -> N3 [dir=both, label="filtered RFB / private socket"];
+    N3 -> B [dir=both, label="same X display"];
+    A -> B [dir=both, label="stock native browser session / lease fence"];
+  }
+  N1 -> E8 [dir=both, label="HTTPS control + binary RFB over WSS"];
+  N2 -> H [dir=both, label="fixed attached exec / no public port"];
+  N2 -> A [dir=both, label="existing relay park / same-work resume"];
+}

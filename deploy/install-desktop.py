@@ -12,7 +12,7 @@ import tempfile
 
 
 FILES = ("assist-desktop.el", "emacsos-typography.el", "chat.el", "assist-web.el", "assist-web-git.el",
-         "assist-web-git-helper.py")
+         "assist-web-git-helper.py", "phone-browser.py")
 
 
 def digest(path):
