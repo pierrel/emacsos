@@ -239,10 +239,12 @@ connection before replacing it; callbacks from that connection cannot enable
 input in the new widget. Repeated application activation focuses its current
 window. The existing Deep Agents browser action still opens its canonical URL.
 Reconnect resets the replacement to Fit at 100 percent, matching its visible
-aspect transform. The replacement, alternate-buffer Return, native Status and
-reconnect branches have causal CPU coverage; graphical validation of this
-successor remains pending. The earlier full-flow evidence above retains its
-tested source and helper identities.
+aspect transform. Exact isolated and composed GUI runs cover origin
+replacement, alternate-buffer Return, native Status and reconnect mapping.
+Generation replacement separately has causal CPU coverage. See
+[[file:2026-12-08-native-hermes-viewer-lifecycle.org][the lifecycle evidence]] for exact sources and remaining physical/model
+limits; later compositions require explicit native-file equivalence or
+affected validation.
 
 The PinePhone OpenRC payload declares GTK/GtkVnc, PyGObject, Requests and
 websockets, and includes the helper in the verified install/update manifest and

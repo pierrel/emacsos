@@ -54,9 +54,10 @@ Native viewers match the API origin and current browser generation as well as
 the thread. A changed offer retires the obsolete helper. Confirmed Return
 displays its captured source buffer without rerendering the draft; an obsolete
 helper cannot select that buffer. Reconnect restores Fit at 100 percent so
-pointer mapping matches the replacement display. These successor branches
-have CPU regression coverage; their source/composition GUI checks remain
-pending. The full-flow evidence above applies to the preceding tested builds.
+pointer mapping matches the replacement display. These branches have causal
+CPU and exact isolated/composed GUI coverage, including actual origin
+replacement and Return after navigating away from the source. Generation
+replacement has CPU coverage. See [[file:docs/2026-12-08-native-hermes-viewer-lifecycle.org][the lifecycle evidence and remaining limits]].
 
 ** Phone Calendar
 
