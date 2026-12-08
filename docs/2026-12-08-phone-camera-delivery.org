@@ -1,0 +1,64 @@
+#+title: PinePhone camera default-launch delivery
+#+date: 2026-12-08
+
+* Delivered behavior
+
+The normal Camera command now opens the installed corrected Megapixels without
+transient environment advice or a private executable override. Camera-local
+software GL, read-only processing defaults and the safe postprocessor remain
+the normal launcher path. Photos are saved locally under =~/camera= with
+exclusive publication, full JPEG decoding, sync and Saved/error feedback.
+
+The deployed application composition is
+=e14b16cc9f13ae9b9cf540529e14c005dc812ab8=, tree
+=6ccc012d52038522c235fefb878f35cc85d1eb7a=. It preserves the existing phone
+features. The installed native package is =megapixels-1.8.3-r1=; its packaged
+executable SHA-256 is
+=7db9ce90e2a384f5f0ab6403611d00bb7289ff65b4bef0d88f41377c028c7ebd=.
+The [[file:../deploy/pinephone/megapixels/README.org][recipe, selected APK identities and offline rollback contract]] remain in
+the package directory. Temporary verification keys were scoped to the operation;
+other installed versions, world entries and global trust were preserved.
+
+* Ordinary-launcher acceptance
+
+Two ordinary native Space shutter actions through =emacsos-camera-start=
+produced distinct, fully decoded 1944 by 2592 JPEGs with mode 0600. Both new
+Saved paths were confirmed and Photos opened both images. The first new image
+and the two earlier test photos retained their hashes. Four photos remained
+under =~/camera=; no photo pixels were copied off the phone. The original three
+raw frames from the native assertion failure were retained as evidence.
+
+All 53 runtime hashes matched the exact delivered source. UI readiness, the OS
+boot, existing SMS/private state and keyboard were preserved. A final immediate
+snapshot showed a stale Sway node; a separate read-only OS/window observation
+confirmed the native PID was absent, no camera node remained, and tracked
+process/advice were nil. No extra shutter or cleanup process action was needed.
+
+Save confirmation took 52.34 and 52.78 seconds. Each launch used an approximately
+20.63-second settling interval; this is not a measured time to first usable
+frame. The evidence establishes capture/file correctness for these observations.
+It does not establish acceptable latency, scene or preview quality, both-sensor
+coverage, long-term reliability or personal approval. No performance redesign
+is included. Profiling can be considered separately if the delay is unacceptable.
+
+* Software and review evidence
+
+The renderer's real-child causal test, native source-extracted NULL-thumbnail
+and ownership checks, signed-package verification, byte-identical executable
+rebuild and offline package/world rollback rehearsals remain applicable.
+Fresh isolated and composed virtual GUI flows exercised the unchanged launcher,
+processing, Saved/error feedback, two-image preservation, Photos, editing,
+reboot persistence and reset. Their camera app/shutter/raw converter were
+synthetic boundaries. The physical ordinary-launcher result above is separate
+native capture evidence, not a claim that the complete final composition had a
+new full virtual run. Proportionate composition review checked preserved runtime
+files, manifest entries, staging counts, root pins and the one renderer line.
+
+* Historical supersessions
+
+The "Durable activation boundary" section of
+=2026-12-08-phone-camera-native-capture.org= is superseded where it leaves the
+default installed camera and ordinary-launcher two-photo repeat pending. The
+reviewed native package and renderer are now active, and that repeat passed.
+Its earlier failure, transient test and latency/quality limits remain historical
+facts. The 52-second limitation remains; delivery is not personal approval.

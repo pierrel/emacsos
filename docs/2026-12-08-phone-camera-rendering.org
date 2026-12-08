@@ -1,0 +1,97 @@
+#+title: PinePhone camera rendering correction
+#+date: 2026-12-08
+
+* Problem and observed boundary
+
+The installed camera could not open its native interface on the original
+PinePhone. Megapixels 1.8.3-r0 found both sensor configurations and calibrations,
+then GTK 4.18.6-r0 failed to create a GL context. The process aborted before a
+photo or preview was established. Mesa 25.1.9-r0 EGL and Gallium were installed.
+
+This matches the [[https://blog.brixit.nl/megapixels-2-0-progress/][Megapixels developer's account]] of newer GTK dropping the
+GLES support used by this hardware. A camera-process-only software-rendering
+probe then created GLES 3.2 contexts. Its early screenshot still showed the old
+Emacs page; a timestamped screenshot near 20 seconds showed native Megapixels
+controls and a dark/noisy image region. The native window remained focused on
+DSI-1 and the process stayed alive until the probe's 30-second timeout. Root
+confirmed CPU rendering in the native log. No photo was taken. Scene quality,
+live scene changes, startup time to first usable frame and capture performance
+remain unproved.
+
+* Smallest correction
+
+The candidate adds only =LIBGL_ALWAYS_SOFTWARE=1 to the existing copied
+environment used by =emacsos-camera-start=. The camera and its descendants use
+that setting; Emacs, Sway and other application launches retain their previous
+environment. No diagnostic flags, package change, global renderer setting or
+new service are included. The existing private schema and safe postprocessor
+are unchanged. This correction has not itself established camera acceptance.
+
+The causal CPU test substitutes a harmless real shell child for the native
+camera and supplies synthetic schema/compiler boundaries. It checks the
+camera receives software rendering, while the caller and another real child
+retain their original value, and no graphics diagnostic flags are injected.
+All temporary state and processes belong to that fixture.
+
+* Bounded physical acceptance recipe
+
+Root performs these steps with the existing phone guards and ordinary native
+input. Keep photo pixels on the phone; record metadata and elapsed times only.
+Use one test window of at most eight minutes, with no automatic recapture.
+
+1. Verify the exact live source, UI, external power and idle-call guards. As the
+   graphical user, record the existing =~/camera= JPEG names and hashes. Ensure
+   no earlier camera or diagnostic wrapper remains.
+2. Root may test before permanent deployment by evaluating the existing launcher
+   once inside a temporary copied environment with only
+   =LIBGL_ALWAYS_SOFTWARE=1. Do not use the 30-second diagnostic wrapper for this
+   shutter test. Record the native launch time, then use the existing camera
+   window/input path. Give startup at most 30 seconds and inspect the rendered
+   controls/image region. State the actual scene limitation rather than calling
+   a dark frame a quality or live-preview success.
+3. With the native camera focused, press Space once through the existing
+   graphical-user =wtype -k space= input. Megapixels 1.8.3 binds Space to
+   =app.capture=; this exercises its ordinary shutter, not the postprocessor
+   directly. Record input time. Await the new Saved path and focus return,
+   allowing at most 180 seconds for raw capture/conversion, full JPEG validation
+   and feedback. On error or missing confirmation, stop and inspect the exact
+   result/log; do not press Space again or infer that no file was created.
+4. On the phone, fully decode the new file with
+   =identify +ping -quiet -regard-warnings= and record JPEG format, dimensions,
+   size, owner, mode 0600 and SHA-256. Record shutter-to-confirmed-save elapsed
+   time and available CPU/RSS observations. The diagnostic established no
+   latency or frame-rate promise.
+5. Open Camera again through the existing command, confirm native focus, and
+   press Space exactly once. Repeat the same 180-second confirmation and local
+   metadata checks. Require a distinct second valid JPEG and an unchanged
+   first-file hash, with both paths under =~/camera= and no unexpected change
+   to earlier files. Require the second path in feedback, not stale first-save
+   text.
+6. Use Photos and ordinary Dired/image viewing to open a saved file on the phone.
+   Close the tracked camera through its existing command and recheck both file
+   hashes, UI health and preserved phone state. Record whether the observed
+   startup/capture delay is usable; report that separately from file correctness.
+
+The existing processing subprocess bounds are 120 seconds for conversion and
+15 seconds for validation. The 180-second observation budget adds room for raw
+capture and feedback; expiration is an unconfirmed outcome, not permission to
+send another shutter action. A blocked native pipeline or unacceptable latency
+requires a concrete next decision rather than more rendering flags.
+
+* Deferred observation
+
+The Camera page retains its preceding status when starting a native camera.
+Consequently an old failure message can remain visible before the first native
+frame appears. This is outside this rendering correction and is not changed
+here; observers must use current process/frame and new-file evidence rather
+than treating that old text as a fresh failure.
+
+* Historical supersessions
+
+The physical-access boundary in =phone-camera-acceptance.org=, sections
+"Scope and exact sources" and "Physical acceptance still required", is partly
+superseded: the phone is reachable and deployed, native configurations are
+known, and transient software rendering displayed native controls. Its virtual
+test results remain historical evidence. Native shutter dispatch, two durable
+JPEGs and usable capture performance are still pending; this record does not
+replace those missing acceptance results.

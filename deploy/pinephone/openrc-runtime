@@ -1,12 +1,20 @@
 # Reviewed runtime inputs shared by physical and virtual Alpine targets.
 # Source only after the physical installer's root snapshot passes its digest checks.
-runtime_packages='sway swayidle emacs-pgtk emacs-magit emacs-vterm git openssh-client-default grim wtype wvkbd seatd seatd-openrc firefox coreutils doas flock util-linux-misc py3-dbus py3-requests py3-yaml'
+runtime_packages='sway swayidle emacs-pgtk emacs-magit emacs-vterm git openssh-client-default grim wtype wvkbd seatd seatd-openrc firefox megapixels coreutils doas flock util-linux-misc py3-dbus py3-requests py3-yaml'
 # This software UI policy is provided by postmarketOS, not stock Alpine 3.22.
 browser_policy_packages='mobile-config-firefox'
 browser_policy_repository=https://mirror.postmarketos.org/postmarketos/v25.06
 browser_policy_key_sha256=b70e6ffc64a652d63aee0c28cb9ecb2ca3b49d759ca7a023bcb854d08780964b
 # These packages require PinePhone hardware or Android; the VM omits them.
 hardware_packages='waydroid pipewire-pulse alsa-ucm-conf eg25-manager modemmanager modemmanager-openrc mobile-broadband-provider-info pinephone-callaudiod alsa-utils'
+# The physical camera requires this reviewed native correction before UI publication.
+camera_native_package='megapixels=1.8.3-r1'
+camera_native_sha256=7db9ce90e2a384f5f0ab6403611d00bb7289ff65b4bef0d88f41377c028c7ebd
+camera_native_ready() {
+    apk info -e "$camera_native_package" >/dev/null 2>&1 &&
+        [ -x /usr/bin/megapixels ] &&
+        [ "$(sha256sum /usr/bin/megapixels)" = "$camera_native_sha256  /usr/bin/megapixels" ]
+}
 runtime_payload='
 0644 os.el os.el
 0644 emacsos-typography.el emacsos-typography.el
@@ -30,6 +38,7 @@ runtime_payload='
 0644 phone-fonts.conf phone-fonts.conf
 0755 phone-contacts.py phone-contacts.py
 0755 assist-web-git-helper.py assist-web-git-helper.py
+0755 camera-postprocess.py camera-postprocess.py
 0644 openrc-init.el init.el
 0644 openrc-sway.config sway.config
 0755 openrc-session session

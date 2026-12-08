@@ -30,7 +30,7 @@ addgroup -S user
 adduser -S -D -H -h /home/user -s /bin/sh -G user user
 install -d -o user -g user -m 0700 /home/user /home/user/.cache \
     /home/user/.cache/emacsos-openrc-stage
-for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
+for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el camera-postprocess.py dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
     openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
@@ -73,6 +73,7 @@ printf '%s\n' '#!/bin/sh' \
     'printf "%s\\n" "apk $*" >>/tmp/apk-log' \
     'printf "%s\\n" "apk $*" >>/tmp/transaction-log' \
     'if [ -e /tmp/block-apk ]; then exec sleep 300; fi' \
+    'if [ "${1-} ${2-} ${3-}" = "info -e megapixels=1.8.3-r1" ] && [ -e /tmp/native-camera-package-invalid ]; then exit 1; fi' \
     'if [ "${1-}" = add ] && [ "${2-}" != --simulate ] && [ -e /tmp/python-bootstrap ]; then cp /tmp/python-bootstrap /usr/bin/python3; chmod 0755 /usr/bin/python3; fi' \
     'if [ "${1-}" = add ]; then for package do [ "$package" != py3-dbus ] || touch /tmp/py3-dbus-present; done; fi' \
     'exit 0' \
@@ -324,6 +325,34 @@ printf '%s\n' \
 chown root:root /etc/inittab
 chmod 0644 /etc/inittab
 
+# The shared native gate uses real SHA checking here with a synthetic executable.
+install -m 0755 /bin/true /usr/bin/megapixels
+(
+    camera_native_sha256=$(sha256sum /usr/bin/megapixels | cut -d' ' -f1)
+    camera_native_ready
+    printf '%s\n' tampered >/usr/bin/megapixels
+    if camera_native_ready; then
+        printf '%s\n' 'camera gate accepted modified native bytes' >&2; exit 1
+    fi
+    install -m 0755 /bin/true /usr/bin/megapixels
+    touch /tmp/native-camera-package-invalid
+    if camera_native_ready; then
+        printf '%s\n' 'camera gate accepted stock package version' >&2; exit 1
+    fi
+    rm /tmp/native-camera-package-invalid
+)
+# Full installer fixtures substitute only the native ELF digest; other SHA
+# operations remain real. Separate gate checks above exercise real hash failure.
+rm -f /usr/bin/sha256sum
+printf '%s\n' '#!/bin/sh' \
+    'if [ "$#" -eq 1 ] && [ "$1" = /usr/bin/megapixels ]; then' \
+    '  . /source/openrc-runtime' \
+    '  [ ! -e /tmp/native-camera-hash-invalid ] || camera_native_sha256=0000000000000000000000000000000000000000000000000000000000000000' \
+    '  printf "%s  %s\\n" "$camera_native_sha256" "$1"; exit 0' \
+    'fi' \
+    'exec /bin/busybox sha256sum "$@"' >/usr/bin/sha256sum
+chmod 0755 /usr/bin/sha256sum
+
 # Fresh dependency installation bootstraps Python before native preflight.
 # An invalid provider still rejects before payload publication or UI activation.
 mv /usr/bin/python3 /tmp/python-bootstrap
@@ -341,6 +370,20 @@ grep -F 'native sleep dependency is not ready' /tmp/native-install-reject.out >/
 [ -x /usr/bin/python3 ] || { printf '%s\n' 'native preflight ran before Python bootstrap' >&2; exit 1; }
 rm /tmp/python-bootstrap
 rm /tmp/native-provider-invalid
+
+# Stock package or changed native bytes must reject fresh UI publication.
+for marker in native-camera-package-invalid native-camera-hash-invalid; do
+    touch "/tmp/$marker"
+    : >/tmp/rc-service-log
+    if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+        /bin/sh /source/openrc-install-root >/tmp/camera-install-reject.out 2>&1; then
+        printf '%s\n' 'fresh installer accepted uncorrected camera' >&2; exit 1
+    fi
+    grep -F 'corrected Camera native package is not active' /tmp/camera-install-reject.out >/dev/null
+    [ ! -e /etc/init.d/emacsos-ui ]
+    ! grep -F 'rc-service emacsos-ui stop' /tmp/rc-service-log >/dev/null
+    rm "/tmp/$marker"
+done
 
 # Caller-supplied reviewed digests bind the root snapshot to the build that
 # was verified before transfer, not merely to the user-writable stage.
@@ -1070,6 +1113,21 @@ if sed -n "$((ui_stop_line + 1)),\$p" /tmp/transaction-log | grep -q '^apk '; th
     printf '%s\n' 'updater ran apk after stopping the UI' >&2
     exit 1
 fi
+
+# Native prerequisite failures leave the running UI and its init unchanged.
+for marker in native-camera-package-invalid native-camera-hash-invalid; do
+    before_camera_reject=$(sha256sum /usr/local/share/emacsos-openrc/init.el)
+    touch "/tmp/$marker"
+    : >/tmp/rc-service-log
+    if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+        /bin/sh /tmp/openrc-update-root >/tmp/camera-update-reject.out 2>&1; then
+        printf '%s\n' 'updater accepted uncorrected camera' >&2; exit 1
+    fi
+    grep -F 'corrected Camera native package is not active' /tmp/camera-update-reject.out >/dev/null
+    ! grep -F 'rc-service emacsos-ui stop' /tmp/rc-service-log >/dev/null
+    [ "$(sha256sum /usr/local/share/emacsos-openrc/init.el)" = "$before_camera_reject" ]
+    rm "/tmp/$marker"
+done
 
 # A stalled package manager must time out while the UI still runs.  The updater
 # has its locks, so this protects both the visible session and later updates.

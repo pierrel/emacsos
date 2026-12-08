@@ -31,6 +31,122 @@
 (defvar emacsos-pinephone-waydroid-process nil
   "Waydroid process started from the PinePhone EmacsOS session.")
 
+(defvar emacsos-pinephone-camera-process nil
+  "Megapixels process started by this Emacs session.")
+(defvar emacsos-pinephone-camera-config nil
+  "Temporary configuration private to the tracked camera process.")
+(defvar emacsos-pinephone-camera-token nil
+  "Identity of the camera session allowed to report capture results.")
+(defvar emacsos-pinephone-camera-status "Photos are saved locally in ~/camera.")
+
+(defun emacsos-camera ()
+  "Open the local Camera page."
+  (interactive)
+  (switch-to-buffer (get-buffer-create "*Camera*"))
+  (special-mode)
+  (let ((inhibit-read-only t))
+    (erase-buffer)
+    (insert "Camera\n\n" emacsos-pinephone-camera-status "\n\n")
+    (insert-text-button " Open camera " 'action
+                        (lambda (_) (emacsos-camera-start)) 'follow-link t)
+    (insert "\n\n")
+    (insert-text-button " Photos " 'action
+                        (lambda (_)
+                          (make-directory (expand-file-name "~/camera") t)
+                          (dired (expand-file-name "~/camera"))) 'follow-link t)
+    (insert "\n\n")
+    (insert-text-button " Close camera " 'action
+                        (lambda (_)
+                          (when (and emacsos-pinephone-camera-process
+                                     (process-live-p emacsos-pinephone-camera-process))
+                            (process-put emacsos-pinephone-camera-process 'camera-closed t)
+                            (delete-process emacsos-pinephone-camera-process)
+                            (setq emacsos-pinephone-camera-status "Camera closed.")
+                            (emacsos-camera)))
+                        'follow-link t)
+    (goto-char (point-min))))
+
+(defun emacsos-pinephone-camera-result (token kind text)
+  "Show capture KIND and TEXT only for the camera session identified by TOKEN."
+  (when (equal token emacsos-pinephone-camera-token)
+    (when emacsos-pinephone-camera-process
+      (process-put emacsos-pinephone-camera-process 'camera-result t))
+    (setq emacsos-pinephone-camera-status
+          (if (equal kind "saved")
+              (concat "Saved " (abbreviate-file-name text))
+            text))
+    (emacsos-camera)
+    (start-process "camera-feedback-focus" nil "/usr/bin/swaymsg"
+                   "[app_id=\"emacs\"] focus")))
+
+(defun emacsos-pinephone-camera-finished (process _event)
+  "Clean up tracked PROCESS and report an unexpected exit even after a save."
+  (when (and (eq process emacsos-pinephone-camera-process)
+             (memq (process-status process) '(exit signal)))
+    (setq emacsos-pinephone-camera-process nil)
+    (when emacsos-pinephone-camera-config
+      (delete-directory emacsos-pinephone-camera-config t)
+      (setq emacsos-pinephone-camera-config nil))
+    (unless (process-get process 'camera-closed)
+      (let ((abnormal (or (eq (process-status process) 'signal)
+                          (not (zerop (process-exit-status process))))))
+        (when (or abnormal (not (process-get process 'camera-result)))
+          (emacsos-pinephone-camera-result
+           emacsos-pinephone-camera-token "error"
+           (if abnormal
+               "Camera stopped unexpectedly. Check *Camera log*."
+             "Camera closed before a save was confirmed. Check *Camera log*.")))))))
+
+(defun emacsos-camera-start ()
+  "Open Megapixels with camera-local processing and local saved/error feedback."
+  (interactive)
+  (if (and emacsos-pinephone-camera-process
+           (process-live-p emacsos-pinephone-camera-process))
+      (start-process "camera-focus" nil "/usr/bin/swaymsg"
+                     "[app_id=\"org.postmarketos.Megapixels\"] focus")
+    (condition-case error
+        (let* ((config (make-temp-file "emacsos-camera-" t))
+               (default-directory config)
+               (process-environment (copy-sequence process-environment))
+               (original-config (expand-file-name
+                                 "megapixels/config"
+                                 (or (getenv "XDG_CONFIG_HOME") "~/.config"))))
+          (setq emacsos-pinephone-camera-config config
+                emacsos-pinephone-camera-token (file-name-nondirectory config))
+          (make-directory (expand-file-name "megapixels" config))
+          (copy-file "/usr/share/glib-2.0/schemas/org.postmarketos.Megapixels.gschema.xml"
+                     (expand-file-name "org.postmarketos.Megapixels.gschema.xml" config))
+          ;; The null backend makes these camera-local defaults read-only,
+          ;; including the native Settings postprocessor selector.
+          (with-temp-file (expand-file-name "camera.gschema.override" config)
+            (insert "[org.postmarketos.Megapixels]\n"
+                    "postprocessor='/usr/local/share/emacsos-openrc/camera-postprocess.py'\n"
+                    "save-raw=false\n"))
+          (unless (zerop (call-process "/usr/bin/glib-compile-schemas" nil
+                                      "*Camera log*" nil config))
+            (error "Camera settings could not be prepared"))
+          (when (file-directory-p original-config)
+            (make-symbolic-link original-config
+                                (expand-file-name "megapixels/config" config)))
+          (setenv "XDG_CONFIG_HOME" config)
+          (setenv "GSETTINGS_SCHEMA_DIR" config)
+          (setenv "GSETTINGS_BACKEND" "null")
+          (setenv "LIBGL_ALWAYS_SOFTWARE" "1")
+          (setenv "EMACSOS_CAMERA_TOKEN" emacsos-pinephone-camera-token)
+          (setenv "EMACSOS_CAMERA_AUTH_FILE" emacsos-chat-auth-file)
+          (setq emacsos-pinephone-camera-process
+                (start-process "emacsos-camera" "*Camera log*" "/usr/bin/megapixels"))
+          (set-process-query-on-exit-flag emacsos-pinephone-camera-process nil)
+          (set-process-sentinel emacsos-pinephone-camera-process
+                                #'emacsos-pinephone-camera-finished))
+      (error
+       (when emacsos-pinephone-camera-config
+         (delete-directory emacsos-pinephone-camera-config t)
+         (setq emacsos-pinephone-camera-config nil))
+       (setq emacsos-pinephone-camera-status
+             (concat "Camera could not start: " (error-message-string error)))
+       (emacsos-camera)))))
+
 (defconst emacsos-pinephone-waydroid-config "/var/lib/waydroid/waydroid.cfg"
   "File created when the Android images have been initialized.")
 
@@ -1442,6 +1558,7 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
   (define-key emacsos-command-map (kbd "k") #'emacsos-pinephone-toggle-keyboard)
   (define-key emacsos-command-map (kbd "b") #'emacsos-firefox-start)
   (define-key emacsos-command-map (kbd "a") #'emacsos-android-start)
+  (define-key emacsos-command-map (kbd "p") #'emacsos-camera)
   (load "/usr/local/share/emacsos-openrc/dtach-shell-init.el" nil nil t)
   (emacsos-pinephone-load-agent-config emacsos-agent-file))
 

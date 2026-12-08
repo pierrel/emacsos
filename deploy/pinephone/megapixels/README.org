@@ -1,0 +1,112 @@
+* Megapixels capture correction
+
+This is Alpine 3.22's Megapixels 1.8.3 recipe with release 1 and one two-line
+patch. The final capture frame can have no preview thumbnail when all four
+preview buffers are busy. Upstream writes the raw frame, then asserts before
+starting postprocessing. Allow the optional thumbnail to be NULL and clear its
+reference safely on completion. GTK accepts a NULL image paintable. The native
+last-photo thumbnail can be blank; saving and the filename callback continue.
+No buffer-count increase, retry or graphics-stack replacement is introduced.
+
+Build with ordinary =abuild= in an isolated Alpine 3.22 aarch64 builder. Source
+and patch SHA-512 checksums are in =APKBUILD=. Retain the selected builder image,
+exact dependency packages, build log and public signing key outside Git. Binary
+APKs and private signing keys stay outside source control, as with the adjacent
+elogind recipe. Verify the packaged executable rather than the unstripped Meson
+output. Different signing keys and build metadata change the APK hash.
+
+The inspected build used Alpine 3.22.5, GTK 4.18.6-r0, Mesa 25.1.9-r0 and abuild
+3.15.0-r1. Its pinned multiarch image was
+=alpine@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce=;
+the selected arm64 image configuration was
+=sha256:2c9d26f410d032d5b1525aa8a873e238b05b90c4ae8618743d4311f0cc827e37=.
+Two fresh offline builds produced the same packaged aarch64 executable:
+=7db9ce90e2a384f5f0ab6403611d00bb7289ff65b4bef0d88f41377c028c7ebd=,
+135040 bytes. This proves that selected executable's reproducibility with those
+retained inputs, not reproducibility across future repositories or toolchains.
+
+* Offline activation and rollback
+
+Use the reviewed =megapixels= runtime APK only. The tools subpackage and build
+dependencies are not needed on the phone. Preserve the exact signed stock
+=megapixels-1.8.3-r0= APK before activation. Its executable SHA-256 is
+=d4c8c1e60a4a681994d193b5776c70c7d421423b358bec345be8d347f66fb3c4=.
+The preserved signed stock APK SHA-256 is
+=2eaea276e244fe3bcaa55360b2871bfc832bd6b5b64d7c4865add47137b6839b=.
+The selected corrected runtime APK SHA-256 is
+=065ba14cdd5c3817502eb452fc443e793d6fcafec5baff88b2de2072709ef4bc=.
+Its public signing key SHA-256 is
+=7a774afb78ce2d532112a28a7a397c72d948834e5ed48841f0f7b5eeff6381c6=.
+Retain both APKs, that public key and their reviewed hashes outside Git.
+
+Use a temporary per-invocation =apk --keys-dir= containing copies of existing
+distro keys and only the reviewed build's public key. Never use
+=--allow-untrusted= or install a permanent publisher key. Verify signatures and
+hashes before the transaction. Confirm aarch64, no active camera/call, adequate
+power, exact application source, UI readiness and a complete installed-package
+version snapshot. The corrected executable has the same required shared
+libraries and imported symbols as the exact stock binary; no added runtime
+packages are required. All other packaged files match stock byte for byte.
+
+Both physical installers now enforce this reviewed version and executable
+digest before UI publication or update stop. Activate this native prerequisite
+first; ordinary package installation alone cannot satisfy it. Virtual
+provisioning is unchanged.
+
+Simulate a no-network transaction with the one selected local APK, then require
+that only =megapixels= changes from =1.8.3-r0= to =1.8.3-r1=. Install that same
+local APK offline using the same private keys directory. Recheck every installed
+package version, the native executable hash, resolved shared libraries and UI.
+A local APK temporarily adds a checksum constraint to the selected package's
+world entry. After installation, simulate and run the supported offline
+=apk add megapixels= operation to restore the original bare =megapixels= entry.
+It must retain installed release 1 and change no package version. Require the
+complete world file to equal its preflight snapshot. Retain the stock APK and
+keys for offline rollback. Never edit world or unrelated constraints to make a
+failing solver succeed.
+
+With =keys=, =new_apk= and =old_apk= bound to the verified private inputs, use
+these supported APK 2.14 operations in order, under the existing phone guard:
+
+#+begin_src sh
+apk --no-network --repositories-file /dev/null --keys-dir "$keys" add --simulate "$new_apk"
+apk --no-network --repositories-file /dev/null --keys-dir "$keys" add "$new_apk"
+apk --no-network --repositories-file /dev/null --keys-dir "$keys" add --simulate megapixels
+apk --no-network --repositories-file /dev/null --keys-dir "$keys" add megapixels
+#+end_src
+
+The first dry run must contain exactly one upgrade. The normalization dry run
+must contain no package change. Compare all installed versions, payload hashes
+and world entries after the actual operations. A disposable aarch64 APK 2.14.10
+rehearsal verified this sequence, retention by the ordinary installer's bare
+package add, and exact stock rollback; it is not phone activation evidence.
+
+The ordinary Camera command must now launch =/usr/bin/megapixels= without any
+transient process advice or program override. Its existing copied environment
+sets =LIBGL_ALWAYS_SOFTWARE=1 only for the camera child. Take two photos through
+native Space input, require new Saved paths, fully decode both local JPEGs,
+check mode 0600 and first-photo hash preservation, and open them through Photos.
+Use the bounded [[file:../../../docs/2026-12-08-phone-camera-rendering.org][hardware recipe]]; an unconfirmed result is not permission to
+press the shutter again. Preserve earlier photos, raw failure evidence and all
+unrelated application/private state. No photo pixels need leave the phone.
+
+Rollback closes the tracked camera first, simulates and installs the preserved
+exact stock APK offline using the same =add --simulate "$old_apk"= and
+=add "$old_apk"= forms. An explicit older local APK performs the downgrade;
+APK 2.14 has no =--allow-downgrade= option. Repeat the supported bare-entry
+normalization above, then verify
+its executable hash and complete package-version snapshot. Keep the current
+application payload unless its separately reviewed rollback is intended. Stock
+Megapixels remains known to fail capture on this graphics stack; rollback
+restores the prior package, not working photography.
+
+* Observed boundary
+
+Transient corrected-native testing captured two valid 1944 by 2592 JPEGs with
+mode 0600 and unchanged first-photo hash, and opened both through Photos. Saves
+took 53.81 and 52.33 seconds. This establishes capture/file correctness for that
+observed run, not acceptable latency, scene quality or both-sensor coverage.
+Permanent package activation and the ordinary-launcher repeat have since
+passed. See the [[file:../../../docs/2026-12-08-phone-camera-delivery.org][delivery record]] for the exact deployed source, two further
+captures and the remaining latency/quality limits.
+Performance profiling is a possible follow-up, outside this correction.

@@ -66,6 +66,7 @@ scp -q "$@" \
     "$deploy_dir/jetbrains-mono-OFL.txt" \
     "$deploy_dir/phone-fonts.conf" \
     "$deploy_dir/openrc-init.el" \
+    "$deploy_dir/camera-postprocess.py" \
     "$deploy_dir/dtach-shell.el" \
     "$deploy_dir/dtach-shell-init.el" \
     "$deploy_dir/openrc-sway.config" \

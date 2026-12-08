@@ -1765,6 +1765,127 @@
                      '(:system nil nil "org.freedesktop.DBus.Properties" "PropertiesChanged"
                                emacsos-pinephone-sms-properties-changed))))))
 
+
+(ert-deftest emacsos-camera-stale-result-cannot-replace-current-status ()
+  (let ((emacsos-pinephone-camera-token "new-session")
+        (emacsos-pinephone-camera-status "Current status"))
+    (cl-letf (((symbol-function 'emacsos-camera) (lambda () (ert-fail "stale result opened camera")))
+              ((symbol-function 'start-process) (lambda (&rest _) (ert-fail "stale result focused camera"))))
+      (emacsos-pinephone-camera-result "old-session" "saved" "/tmp/old.jpg")
+      (should (equal emacsos-pinephone-camera-status "Current status")))))
+
+(ert-deftest emacsos-camera-save-and-error-results-are-visible ()
+  (let ((emacsos-pinephone-camera-token "session")
+        (emacsos-pinephone-camera-status "Initial")
+        shown)
+    (cl-letf (((symbol-function 'emacsos-camera)
+               (lambda () (push emacsos-pinephone-camera-status shown)))
+              ((symbol-function 'start-process) (lambda (&rest _) nil)))
+      (emacsos-pinephone-camera-result "session" "saved" "/tmp/synthetic.jpg")
+      (emacsos-pinephone-camera-result "session" "error" "Photo save was not confirmed.")
+      (should (equal (nreverse shown)
+                     '("Saved /tmp/synthetic.jpg" "Photo save was not confirmed."))))))
+
+
+(ert-deftest emacsos-camera-zero-exit-without-capture-reports-unconfirmed ()
+  (let ((emacsos-pinephone-camera-process 'tracked)
+        (emacsos-pinephone-camera-token "session")
+        (emacsos-pinephone-camera-config nil)
+        result)
+    (cl-letf (((symbol-function 'process-status) (lambda (_) 'exit))
+              ((symbol-function 'process-exit-status) (lambda (_) 0))
+              ((symbol-function 'process-get) (lambda (&rest _) nil))
+              ((symbol-function 'emacsos-pinephone-camera-result)
+               (lambda (token kind text) (setq result (list token kind text)))))
+      (emacsos-pinephone-camera-finished 'tracked "finished")
+      (should-not emacsos-pinephone-camera-process)
+      (should (equal result '("session" "error"
+                              "Camera closed before a save was confirmed. Check *Camera log*."))))))
+
+
+(ert-deftest emacsos-camera-later-abnormal-exit-replaces-saved-feedback ()
+  "A real later exit cannot leave an earlier Saved result as current feedback."
+  (dolist (case '(("exit 7" nil t) ("kill -TERM $$" nil t)
+                  ("exit 0" nil nil) ("exit 7" t nil)))
+    (let* ((native-comp-enable-subr-trampolines nil)
+           (emacsos-pinephone-camera-token "session")
+           (emacsos-pinephone-camera-config nil)
+           (emacsos-pinephone-camera-status "Initial")
+           (child (start-process "camera-exit-fixture" nil "/bin/sh" "-c"
+                                 (concat "read -r trigger; " (car case))))
+           (emacsos-pinephone-camera-process child))
+      (unwind-protect
+          (cl-letf (((symbol-function 'emacsos-camera) #'ignore)
+                    ((symbol-function 'start-process) (lambda (&rest _) nil)))
+            (set-process-query-on-exit-flag child nil)
+            (set-process-sentinel child #'emacsos-pinephone-camera-finished)
+            (emacsos-pinephone-camera-result "session" "saved" "/tmp/first.jpg")
+            (when (cadr case) (process-put child 'camera-closed t))
+            (process-send-string child "finish\n")
+            (let ((deadline (+ (float-time) 3)))
+              (while (and (process-live-p child) (< (float-time) deadline))
+                (accept-process-output child 0.1)))
+            (should-not (process-live-p child))
+            (should-not emacsos-pinephone-camera-process)
+            (if (nth 2 case)
+                (should (string-match-p "Camera stopped unexpectedly" emacsos-pinephone-camera-status))
+              (should (equal emacsos-pinephone-camera-status "Saved /tmp/first.jpg"))))
+        (when (process-live-p child) (delete-process child))))))
+
+
+(ert-deftest emacsos-camera-software-rendering-is-child-local ()
+  "The real child receives software GL; the caller and another child keep theirs."
+  (let* ((native-comp-enable-subr-trampolines nil)
+         (directory (make-temp-file "camera-environment-" t))
+         (temporary-file-directory directory)
+         (default-directory directory)
+         (process-environment (copy-sequence process-environment))
+         (emacsos-pinephone-camera-process nil)
+         (emacsos-pinephone-camera-config nil)
+         (emacsos-pinephone-camera-token nil)
+         (emacsos-chat-auth-file "/synthetic/camera-auth")
+         (camera-buffer (generate-new-buffer " *camera-environment*"))
+         (control-buffer (generate-new-buffer " *camera-control-environment*"))
+         (native-start-process (symbol-function 'start-process))
+         (report "printf '%s|%s|%s|%s' \"$LIBGL_ALWAYS_SOFTWARE\" \"${GDK_DEBUG-unset}\" \"${LIBGL_DEBUG-unset}\" \"${EGL_LOG_LEVEL-unset}\"")
+         camera control before)
+    (unwind-protect
+        (progn
+          (setenv "HOME" directory)
+          (setenv "LIBGL_ALWAYS_SOFTWARE" "0")
+          (dolist (name '("GDK_DEBUG" "LIBGL_DEBUG" "EGL_LOG_LEVEL")) (setenv name nil))
+          (setq before (copy-sequence process-environment))
+          (cl-letf (((symbol-function 'copy-file) #'ignore)
+                    ((symbol-function 'call-process)
+                     (lambda (program &rest _)
+                       (should (equal program "/usr/bin/glib-compile-schemas")) 0))
+                    ((symbol-function 'start-process)
+                     (lambda (name _buffer program &rest _arguments)
+                       (should (equal name "emacsos-camera"))
+                       (should (equal program "/usr/bin/megapixels"))
+                       (setq camera (funcall native-start-process name camera-buffer
+                                             "/bin/sh" "-c" report))))
+                    ((symbol-function 'set-process-sentinel) #'ignore))
+            (emacsos-camera-start))
+          (setq control (funcall native-start-process "camera-control" control-buffer
+                                 "/bin/sh" "-c" report))
+          (dolist (process (list camera control))
+            (should (processp process))
+            (let ((deadline (+ (float-time) 2)))
+              (while (and (process-live-p process) (< (float-time) deadline))
+                (accept-process-output process 0.02)))
+            (should-not (process-live-p process)))
+          (should (equal before process-environment))
+          (with-current-buffer camera-buffer
+            (should (string-prefix-p "1|unset|unset|unset" (buffer-string))))
+          (with-current-buffer control-buffer
+            (should (string-prefix-p "0|unset|unset|unset" (buffer-string)))))
+      (dolist (process (list camera control))
+        (when (process-live-p process) (delete-process process)))
+      (kill-buffer camera-buffer)
+      (kill-buffer control-buffer)
+      (delete-directory directory t))))
+
 (ert-run-tests-batch-and-exit)
 
 ;;; test-pinephone-openrc-init.el ends here

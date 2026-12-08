@@ -18,7 +18,7 @@ lock=/run/emacsos-openrc-install.lock
 boot_lock=/run/emacsos-openrc-boot-mode.lock
 wvkbd_legacy_lock=/run/wvkbd-emacos-install.lock
 wvkbd_lock=/run/wvkbd-emacsos-install.lock
-manifest_hash=e82442d98002867197fa51788d54084578072bf1a0869d02aae6010c9088c03b
+manifest_hash=b186d99deac18301d79b34ade21eb200328bdfe520b38ec0e384aebde0cae833
 mutating=0
 committed=0
 restart_only=0
@@ -36,6 +36,7 @@ inter-OFL.txt:/usr/local/share/emacsos-openrc/inter-OFL.txt
 jetbrains-mono.ttf:/usr/local/share/emacsos-openrc/jetbrains-mono.ttf
 jetbrains-mono-OFL.txt:/usr/local/share/emacsos-openrc/jetbrains-mono-OFL.txt
 phone-fonts.conf:/usr/local/share/emacsos-openrc/phone-fonts.conf
+camera-postprocess.py:/usr/local/share/emacsos-openrc/camera-postprocess.py
 openrc-init.el:/usr/local/share/emacsos-openrc/init.el
 dtach-shell.el:/usr/local/share/emacsos-openrc/dtach-shell.el
 dtach-shell-init.el:/usr/local/share/emacsos-openrc/dtach-shell-init.el
@@ -586,6 +587,7 @@ cleanup() {
             restore_file openrc-wireplumber.conf \
                 /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf 0644
             restore_file phone-fonts.conf /usr/local/share/emacsos-openrc/phone-fonts.conf 0644
+            restore_file camera-postprocess.py /usr/local/share/emacsos-openrc/camera-postprocess.py 0755
             restore_file openrc-init.el /usr/local/share/emacsos-openrc/init.el 0644
             restore_file dtach-shell.el /usr/local/share/emacsos-openrc/dtach-shell.el 0644
             restore_file dtach-shell-init.el /usr/local/share/emacsos-openrc/dtach-shell-init.el 0644
@@ -747,7 +749,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
     [ -e "$path" ] || [ -L "$path" ] || continue
     name=${path##*/}
     case $name in
-        openrc-runtime|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
+        openrc-runtime|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|camera-postprocess.py|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
         *) fail "unexpected staged file: $name" ;;
     esac
     [ -f "$path" ] && [ ! -L "$path" ] || fail "unsafe staged file: $name"
@@ -761,7 +763,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
         fail "oversized staged file: $name"
     count=$((count + 1))
 done
-[ "$count" -eq 55 ] || fail 'staging directory is incomplete'
+[ "$count" -eq 56 ] || fail 'staging directory is incomplete'
 
 for directory in /etc/wireplumber /etc/wireplumber/wireplumber.conf.d; do
     if [ -e "$directory" ] || [ -L "$directory" ]; then
@@ -779,7 +781,7 @@ legacy_assist_module || true
 snapshot=$(mktemp -d /var/tmp/emacsos-openrc-update.XXXXXX)
 chown root:root "$snapshot"
 chmod 0700 "$snapshot"
-for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
+for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el camera-postprocess.py dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
     openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
@@ -855,6 +857,8 @@ timeout -s TERM -k 5 30 apk add "$@" >/dev/null
 for package do
     apk info -e "$package" >/dev/null || fail "package did not install: $package"
 done
+camera_native_ready ||
+    fail 'corrected Camera native package is not active; activate the reviewed Megapixels 1.8.3-r1 APK first (deploy/pinephone/megapixels/README.org)'
 [ -x /usr/bin/python3 ] && [ -x /usr/bin/git ] && [ -x /usr/bin/ssh ] && \
     apk info -e py3-dbus >/dev/null && apk info -e emacs-magit >/dev/null && \
     /usr/bin/python3 -I -c 'import dbus, sqlite3, requests, yaml' || fail 'SMS dependencies are absent'
@@ -1024,6 +1028,7 @@ install -o root -g root -m 0644 "$snapshot/openrc-emacs-server.nft" \
 rm -f -- /etc/nftables.d/95-emacsos-callback.nft
 /usr/sbin/nft -f /etc/nftables.nft
 
+cmp -s "$snapshot/camera-postprocess.py" /usr/local/share/emacsos-openrc/camera-postprocess.py
 cmp -s "$snapshot/openrc-init.el" /usr/local/share/emacsos-openrc/init.el
 cmp -s "$snapshot/openrc-sway.config" \
     /usr/local/share/emacsos-openrc/sway.config
