@@ -550,7 +550,13 @@ untracked and locally committed-but-unpushed changes are excluded. A failed
 status request labels any prior observation stale; an unconfirmed POST outcome
 is never retried automatically. Complete server conflict, busy, and stale
 responses are shown distinctly; a transport failure remains unconfirmed.
-After a verified merge, the client refreshes the originating canonical thread
+Git refresh and ordinary thread refresh recheck the exact confirmed commit in
+source main. If incorporation is proven, the Git view, thread header and refresh
+message report the confirmed result, even if the original response timed out.
+Unavailable or changed-identity observations preserve uncertainty. This read-only
+verification neither retries Merge & Push nor updates the local checkout; the
+existing explicit checkout refresh remains separate.
+After a successful Merge & Push response, the client refreshes the originating canonical thread
 without submitting any draft. The client then fetches
 the normal checkout (including published main), and observes fresh server Git
 facts so the next =C-c a d= uses the updated main comparison. The minibuffer

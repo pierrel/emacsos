@@ -9,10 +9,125 @@
   '(:tid "thread-1" :repo-key "aaaaaaaaaaaaaaaaaaaa"
     :branch "assist/thread" :status "ready"))
 
+(ert-deftest test-assist-web-git-refresh-resolves-timed-out-merge ()
+  "Either refresh proves the confirmed commit without submitting another POST."
+  (dolist (refresh '(git thread))
+    (let ((emacsos-assist-web-cache-directory (make-temp-file "merge-refresh-cache-" t))
+          (emacsos-assist-web--thread-safety (make-hash-table :test #'equal))
+          (source (generate-new-buffer " *merge-timeout-source*"))
+          (view (get-buffer-create "*Assist Git thread-1*"))
+          (oid (make-string 40 ?a)) (posts 0) post-callback read-callback)
+      (unwind-protect
+          (progn
+            (with-current-buffer source
+              (emacsos-assist-web-mode)
+              (emacsos-assist-web--stop-thread-observation)
+              (setq-local emacsos-assist-web--thread-id "thread-1"
+                          emacsos-assist-web-git--metadata test-assist-web-git--metadata))
+            (with-current-buffer view
+              (special-mode)
+              (setq-local emacsos-assist-web-git--status-source source
+                          emacsos-assist-web-git--status-identity
+                          '("thread-1" . "aaaaaaaaaaaaaaaaaaaa")
+                          emacsos-assist-web-git--status-fresh t
+                          emacsos-assist-web-git--status-observation-source source
+                          emacsos-assist-web-git--status-auth-epoch 0
+                          emacsos-assist-web-git--status-server
+                          `((thread_id . "thread-1") (repo_key . "aaaaaaaaaaaaaaaaaaaa")
+                            (branch . "assist/thread") (state . "available")
+                            (published_revision . ,oid)))
+              (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t))
+                        ((symbol-function 'emacsos-assist-web--request)
+                         (lambda (_method _path _body callback &rest _)
+                           (cl-incf posts) (setq post-callback callback))))
+                (emacsos-assist-web-git--status-confirm))
+              (funcall post-callback nil '(:kind timeout))
+              (should (string-match-p "unknown" (buffer-string))))
+            (when (eq refresh 'thread)
+              (kill-buffer view)
+              (setq view (get-buffer-create "*Assist Git thread-1*")))
+            (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                       (lambda (method path _body callback &optional headers &rest _)
+                         (should (equal method "GET"))
+                         (if (equal path "threads/thread-1")
+                             (funcall callback
+                                      `((thread . ((id . "thread-1") (description . "Synthetic")
+                                                   (status . "ready")
+                                                   (workspace . ((repo_key . "aaaaaaaaaaaaaaaaaaaa")
+                                                                 (repo_label . "Synthetic")
+                                                                 (branch . "assist/thread")
+                                                                 (revision . ,oid)))))
+                                        (messages . nil)) nil)
+                           (should (equal path "threads/thread-1/git"))
+                           (should (equal (cdr (assoc "X-Assist-Expected-Commit" headers)) oid))
+                           (setq read-callback callback))))
+                      ((symbol-function 'emacsos-assist-web-git--status-inspect-local) #'ignore)
+                      ((symbol-function 'emacsos-assist-web-git--enqueue) #'ignore)
+                      ((symbol-function 'emacsos-assist-web-git--note) (lambda (&rest _) nil)))
+              (with-current-buffer source
+                (if (eq refresh 'git)
+                    (emacsos-assist-web-git-refresh)
+                  (emacsos-assist-web-refresh-thread)))
+              (should read-callback)
+              ;; An unavailable observation cannot erase the uncertain receipt.
+              (funcall read-callback nil '(:kind timeout))
+              (with-current-buffer view
+                (should (string-match-p "outcome unknown" (buffer-string))))
+              (with-current-buffer source
+                (emacsos-assist-web-git--refresh-merge-result))
+              (funcall read-callback
+                       `((thread_id . "thread-1") (repo_key . "aaaaaaaaaaaaaaaaaaaa")
+                         (branch . "assist/thread") (state . "available")
+                         (published_revision . ,(make-string 40 ?b))
+                         (observed_at . "2026-12-07T20:00:00Z")
+                         (merge_check . ((commit . ,oid) (main_revision . ,(make-string 40 ?c))
+                                         (incorporated . t)))) nil))
+            (with-current-buffer view
+              (should (string-match-p "Merged in source main (verified)" (buffer-string)))
+              (should-not (string-match-p "outcome unknown" (buffer-string)))
+              ;; A late transport receipt cannot undo newer incorporation proof.
+              (funcall post-callback nil '(:kind timeout))
+              (should (string-match-p "Merged in source main (verified)" (buffer-string))))
+            (with-current-buffer source
+              (should (string-match-p "Merged in main" (emacsos-assist-web--thread-header))))
+            (should (= posts 1)))
+        (with-current-buffer view (setq emacsos-assist-web-git--status-pending nil))
+        (kill-buffer view) (kill-buffer source)
+        (delete-directory emacsos-assist-web-cache-directory t)))))
+
 (defconst test-assist-web-git--browser-snapshot
   '((thread . ((id . "thread-1") (description . "Synthetic") (status . "ready")
                (workspace . ((repo_label . "Synthetic")))))
     (messages . nil) (has_older_messages . nil) (next_before . nil)))
+
+(ert-deftest test-assist-web-git-terminal-merge-releases-owner-after-auth-change ()
+  "A stale terminal receipt releases its pending slot without applying success."
+  (let ((source (generate-new-buffer " *merge-auth-source*")) callback)
+    (unwind-protect
+        (with-temp-buffer
+          (special-mode)
+          (with-current-buffer source
+            (setq-local emacsos-assist-web--thread-id "thread-1"
+                        emacsos-assist-web-git--metadata test-assist-web-git--metadata))
+          (setq emacsos-assist-web-git--status-source source
+                emacsos-assist-web-git--status-identity '("thread-1" . "aaaaaaaaaaaaaaaaaaaa")
+                emacsos-assist-web-git--status-fresh t
+                emacsos-assist-web-git--status-server
+                `((branch . "assist/thread") (state . "available")
+                  (published_revision . ,(make-string 40 ?a))))
+          (cl-letf (((symbol-function 'emacsos-assist-web-git--status-observation-current-p)
+                     (lambda () t))
+                    ((symbol-function 'y-or-n-p) (lambda (&rest _) t))
+                    ((symbol-function 'emacsos-assist-web--request)
+                     (lambda (_method _path _body fn &rest _) (setq callback fn))))
+            (emacsos-assist-web-git--status-confirm))
+          (should emacsos-assist-web-git--status-pending)
+          (with-current-buffer source (cl-incf emacsos-assist-web--auth-epoch))
+          (funcall callback '((http_status . 200) (outcome . "merged")) nil)
+          (should-not emacsos-assist-web-git--status-pending)
+          (should (string-match-p "unconfirmed" (buffer-string)))
+          (should-not (string-match-p "Merged and pushed" (buffer-string))))
+      (kill-buffer source))))
 
 (ert-deftest test-assist-web-status-browser-action-without-git-and-after-return ()
   "The existing Status entry opens only the current source's live offer."

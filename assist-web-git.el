@@ -70,12 +70,55 @@
 (defvar-local emacsos-assist-web-git--status-local-state 'unavailable)
 (defvar-local emacsos-assist-web-git--status-error nil)
 (defvar-local emacsos-assist-web-git--status-pending nil)
+(defvar-local emacsos-assist-web-git--status-merge-intent nil)
 (defvar-local emacsos-assist-web-git--status-outcome nil)
 (defvar-local emacsos-assist-web-git--status-generation 0)
 (defvar-local emacsos-assist-web-git--status-browser-request nil)
 (defvar-local emacsos-assist-web-git--status-prompt-after-refresh nil)
 (defvar-local emacsos-assist-web-git--status-process nil)
 (defvar-local emacsos-assist-web-git--post-merge-view nil)
+(defvar-local emacsos-assist-web-git--merge-intent nil)
+
+(defun emacsos-assist-web-git--current-merge-intent ()
+  "Return this thread's confirmed intent within its authorization epoch."
+  (when (and emacsos-assist-web-git--merge-intent
+             (not emacsos-assist-web--denied)
+             (equal (plist-get emacsos-assist-web-git--merge-intent :identity)
+                    (cons emacsos-assist-web--thread-id
+                          (plist-get emacsos-assist-web-git--metadata :repo-key)))
+             (eql (plist-get emacsos-assist-web-git--merge-intent :auth)
+                  emacsos-assist-web--auth-epoch))
+    emacsos-assist-web-git--merge-intent))
+
+(defun emacsos-assist-web-git--refresh-merge-result ()
+  "Read the confirmed merge result without a POST or checkout operation."
+  (when-let ((intent (emacsos-assist-web-git--current-merge-intent)))
+    (let ((source (current-buffer))
+          (view (get-buffer-create (format "*Assist Git %s*" emacsos-assist-web--thread-id))))
+      (with-current-buffer view
+        (unless emacsos-assist-web-git--status-pending
+          (unless (derived-mode-p 'special-mode) (special-mode))
+          (setq emacsos-assist-web-git--status-source source
+                emacsos-assist-web-git--status-identity (plist-get intent :identity))
+          (emacsos-assist-web-git--status-refresh))))))
+
+(defun emacsos-assist-web-git--reconcile-merge-result (intent value)
+  "Apply VALUE's positive source-main proof only to the current INTENT."
+  (when (and intent (buffer-live-p emacsos-assist-web-git--status-source)
+             (with-current-buffer emacsos-assist-web-git--status-source
+               (eq intent (emacsos-assist-web-git--current-merge-intent))))
+    (let ((check (alist-get 'merge_check value)))
+      (when (and (equal (alist-get 'branch value) (plist-get intent :branch))
+                 (equal (alist-get 'commit check) (plist-get intent :commit))
+                 (stringp (alist-get 'main_revision check))
+                 (string-match-p emacsos-assist-web--git-oid-regexp
+                                 (alist-get 'main_revision check))
+                 (eq (alist-get 'incorporated check) t))
+        (setf (plist-get intent :verified) t
+              (plist-get intent :message) "Merged in source main (verified)")))
+    (setq emacsos-assist-web-git--status-outcome (plist-get intent :message))
+    (emacsos-assist-web-git--update-headers)
+    (message "%s" emacsos-assist-web-git--status-outcome)))
 
 (defvar emacsos-assist-web-git-thread-mode-map
   (let ((map (make-sparse-keymap)))
@@ -312,7 +355,9 @@ PROCESS, when provided, must be the request this receipt completes."
                           (setq emacsos-assist-web-git--last-reminded-oid remote)
                           (message "%s" pending)))
                       (when (and manual (not (alist-get 'pending response)))
-                        (message "Refresh complete"))))
+                        (message "%s" (or (plist-get (emacsos-assist-web-git--current-merge-intent)
+                                                     :message)
+                                          "Refresh complete")))))
                   (emacsos-assist-web-git--update-headers))
               (error
                (setq emacsos-assist-web-git--unavailable
@@ -368,6 +413,7 @@ MANUAL permits a repeated status reminder."
     (user-error "Assist authorization is denied; refresh the canonical thread first"))
   (unless (plist-get emacsos-assist-web-git--metadata :branch)
     (user-error "No published thread branch is available"))
+  (emacsos-assist-web-git--refresh-merge-result)
   (emacsos-assist-web-git--enqueue emacsos-assist-web-git--metadata t))
 
 (defun emacsos-assist-web-git-find-file ()
@@ -561,6 +607,11 @@ Status can hide the source buffer, which suspends its automatic observation."
       (insert "\n\n"))
     (emacsos-assist-web-git--status-browser-action)
     (insert "Assist Git status\n\n")
+    (when (and (null emacsos-assist-web-git--status-outcome)
+               (emacsos-assist-web-git--status-valid-source-p))
+      (setq emacsos-assist-web-git--status-outcome
+            (with-current-buffer emacsos-assist-web-git--status-source
+              (plist-get (emacsos-assist-web-git--current-merge-intent) :message))))
     (when emacsos-assist-web-git--status-outcome
       (insert emacsos-assist-web-git--status-outcome "\n\n"))
     (insert (format "Server branch: %s\n"
@@ -633,7 +684,8 @@ Status can hide the source buffer, which suspends its automatic observation."
         (auth-epoch (when (buffer-live-p emacsos-assist-web-git--status-source)
                       (buffer-local-value 'emacsos-assist-web--auth-epoch
                                           emacsos-assist-web-git--status-source)))
-        (view (current-buffer)))
+        (view (current-buffer))
+        intent)
     (when (and emacsos-assist-web-git--status-fresh
                (not (emacsos-assist-web-git--status-observation-current-p)))
       (setq emacsos-assist-web-git--status-fresh nil
@@ -667,6 +719,12 @@ Status can hide the source buffer, which suspends its automatic observation."
         (user-error "Server Git facts changed during confirmation; refresh first"))
       (setq emacsos-assist-web-git--status-pending t
             emacsos-assist-web-git--status-outcome "Merging…")
+      (setq intent (list :identity identity :branch (alist-get 'branch server)
+                         :commit (alist-get 'published_revision server)
+                         :auth auth-epoch :verified nil :message "Merging…"))
+      (setq emacsos-assist-web-git--status-merge-intent intent)
+      (with-current-buffer source
+        (setq emacsos-assist-web-git--merge-intent intent))
       (emacsos-assist-web-git--status-render)
       (message "Merging…")
       (with-current-buffer source
@@ -675,7 +733,16 @@ Status can hide the source buffer, which suspends its automatic observation."
          (lambda (value error)
            (when (buffer-live-p view)
              (with-current-buffer view
-               (when (equal identity emacsos-assist-web-git--status-identity)
+               (when (eq intent emacsos-assist-web-git--status-merge-intent)
+                 (setq emacsos-assist-web-git--status-pending nil
+                       emacsos-assist-web-git--status-outcome
+                       "Merge outcome unconfirmed; refresh to verify")
+                 (emacsos-assist-web-git--status-render))
+               (when (and (equal identity emacsos-assist-web-git--status-identity)
+                          (eq intent emacsos-assist-web-git--status-merge-intent)
+                          (buffer-live-p source)
+                          (with-current-buffer source
+                            (eq intent (emacsos-assist-web-git--current-merge-intent))))
                  (let ((merged (and (not error)
                                     (consp value) (proper-list-p value)
                                     (cl-every #'consp value)
@@ -692,7 +759,7 @@ Status can hide the source buffer, which suspends its automatic observation."
                            "Merge not submitted; check credentials or request budget")
                           ((and (listp error) (eq (plist-get error :kind) 'http))
                            "Server rejected Merge & Push; no success confirmed")
-                          (error "Merge outcome unknown; inspect server before retry")
+                          (error "Merge outcome unknown; refresh to verify")
                           ((not (and (consp value) (proper-list-p value)
                                      (cl-every #'consp value)
                                      (= (cl-count 'http_status value :key #'car) 1)
@@ -713,6 +780,13 @@ Status can hide the source buffer, which suspends its automatic observation."
                            (format "Server Merge & Push failed (HTTP %d); no success confirmed"
                                    (alist-get 'http_status value)))
                           (t "Merge outcome unconfirmed; inspect server before retry")))
+                   (if (plist-get intent :verified)
+                       (setq emacsos-assist-web-git--status-outcome
+                             (plist-get intent :message))
+                     (setf (plist-get intent :message)
+                           emacsos-assist-web-git--status-outcome
+                           (plist-get intent :verified) merged))
+                   (emacsos-assist-web-git--update-headers)
                    (emacsos-assist-web-git--status-render)
                    (message "%s" emacsos-assist-web-git--status-outcome)
                    (when merged
@@ -800,6 +874,8 @@ or report failure immediately if authorization changes."
         (source emacsos-assist-web-git--status-source)
         (auth-epoch (with-current-buffer emacsos-assist-web-git--status-source
                       emacsos-assist-web--auth-epoch))
+        (intent (with-current-buffer source
+                  (emacsos-assist-web-git--current-merge-intent)))
         (view (current-buffer))
         (metadata (with-current-buffer emacsos-assist-web-git--status-source
                     emacsos-assist-web-git--metadata))
@@ -879,7 +955,8 @@ or report failure immediately if authorization changes."
                  (when valid
                    (setq emacsos-assist-web-git--status-server value
                          emacsos-assist-web-git--status-observation-source source
-                         emacsos-assist-web-git--status-auth-epoch auth-epoch))
+                         emacsos-assist-web-git--status-auth-epoch auth-epoch)
+                   (emacsos-assist-web-git--reconcile-merge-result intent value))
                  (setq server-finished t server-valid (and valid t))
                  (let ((prompt (and valid
                                     emacsos-assist-web-git--status-prompt-after-refresh
@@ -888,7 +965,8 @@ or report failure immediately if authorization changes."
                    (emacsos-assist-web-git--status-render)
                    (funcall report)
                    (when prompt (emacsos-assist-web-git--status-confirm)))))))))
-       nil nil nil nil t))))
+       (when intent `(("X-Assist-Expected-Commit" . ,(plist-get intent :commit))))
+       nil nil nil t))))
 
 (defun emacsos-assist-web-git--finish-merge-refresh (checkout-complete)
   "Refresh Git facts after the merge's checkout fetch.

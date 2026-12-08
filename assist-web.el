@@ -183,7 +183,12 @@ An observed thread denial survives closing every view until reauthorization."
 
 (defun emacsos-assist-web--thread-header ()
   "Keep Run details and Git Status/Merge actions reachable on the phone."
-  (let* ((run (emacsos-assist-web--lifecycle-header))
+  (let* ((run (or (emacsos-assist-web--lifecycle-header)
+                  (when-let ((intent (emacsos-assist-web-git--current-merge-intent)))
+                    (emacsos-assist-web--padded-action
+                     (if (plist-get intent :verified) "Merged in main"
+                       (plist-get intent :message))
+                     #'emacsos-assist-web-git-status))))
          (status-link (emacsos-assist-web--padded-action
                        "Status" #'emacsos-assist-web-git-status))
          (merge-link (emacsos-assist-web--padded-action
@@ -1191,6 +1196,7 @@ snapshot remains independent of optional Git availability."
         (emacsos-assist-web--canonical-authorized auth-start-epoch)
         (unless (eq emacsos-assist-web--denied t)
           (let ((new-checkout (emacsos-assist-web-git--note metadata)))
+            (emacsos-assist-web-git--refresh-merge-result)
             (when (and (plist-get metadata :branch)
                        (or new-checkout successful-run-id))
               (emacsos-assist-web-git-refresh)))))
@@ -4042,10 +4048,13 @@ Refresh action and replaces only this view’s transient observer."
                                        (let ((draft-saved (emacsos-assist-web--render value)))
                                          (setq emacsos-assist-web--display-recovery nil)
                                          (force-mode-line-update t)
-                                         (message (cond
+                                         (message "%s%s"
+                                                  (cond
                                                    ((not draft-saved) "Thread refreshed; local draft save failed")
                                                    (cached "Thread refreshed")
-                                                   (t "Thread refreshed; local cache write failed"))))
+                                                   (t "Thread refreshed; local cache write failed"))
+                                                  (if-let ((intent (emacsos-assist-web-git--current-merge-intent)))
+                                                      (concat "; " (plist-get intent :message)) "")))
                                        (emacsos-assist-web--ack-rendered-thread value)
                                        (when (and cached completed-run-id
                                                   (member verified-outcome '("pending" "running" "transitioning"))
