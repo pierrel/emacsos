@@ -66,10 +66,13 @@ def viewer(monkeypatch):
         def get_allocated_width(self): return 360
         def get_allocated_height(self): return 270
         def get_read_only(self): return self.readonly
+        def set_read_only(self, value): self.readonly = value
         def get_connection(self): return self.connection
         def grab_focus(self): pass
         def send_pointer(self, x, y, mask): self.pointers.append((x, y, mask))
     instance.screen = Screen()
+    instance.notices = []
+    instance.notice = SimpleNamespace(set_text=instance.notices.append)
     return instance, gdk
 
 
@@ -173,3 +176,31 @@ def test_wheel_uses_current_mapped_point_and_preserves_held_button(viewer):
     app.wheel(app.screen, event('SCROLL', x=215, y=126.5, direction=gdk.ScrollDirection.DOWN))
     assert app.screen.pointers == [(476, 421, 17), (476, 421, 1)]
     assert app.last == (476, 421)
+
+
+def test_startup_waits_for_capability_receipt_in_real_frame_then_withdraws_once(viewer):
+    app, _gdk = viewer
+    screen = app.screen
+    screen.readonly = True
+    screen.connection.extended = False
+    app.initialized(screen)
+    assert screen.readonly and screen.connection.log == []
+    app.received_screen(screen, screen.connection)
+    assert screen.readonly and not app.negotiation_started
+    screen.connection.extended = True
+    app.received_screen(object(), screen.connection)
+    assert screen.readonly and not app.negotiation_started
+    app.received_screen(screen, screen.connection)
+    assert not screen.readonly and app.negotiation_started
+    assert len(screen.connection.log) == 1
+    app.received_screen(screen, screen.connection)
+    assert len(screen.connection.log) == 1
+
+
+def test_failed_classic_negotiation_keeps_input_readonly(viewer):
+    app, _gdk = viewer
+    app.screen.readonly = True
+    app.screen.connection.set_encodings = lambda _values: False
+    app.received_screen(app.screen, app.screen.connection)
+    assert app.screen.readonly and app.negotiation_started
+    assert 'control may still be held' in app.notices[-1]

@@ -29,9 +29,10 @@ mode maps a vertical touch gesture to wheel input. Fit and zoom adjust the
 local view, while the existing phone keyboard supplies ordinary keys.
 An isolated virtual-phone run has shown native input, slider movement and
 Return with both original Chromium tabs and the exact edited form state
-preserved. Full input fidelity and the final candidate/composition GUI still
-need validation. Physical PinePhone touch/keyboard and aarch64 behavior are
-also unverified. See [[file:docs/2026-12-07-native-hermes-input.org][the observed input boundary]].
+preserved. A startup successor has also demonstrated exact Unicode, Ctrl/Shift,
+wvkbd keys, focus-loss release and scrolling. Final packaged/composition GUI,
+source-thread draft return, physical touch/keyboard and aarch64 behavior remain
+unverified. See [[file:docs/2026-12-08-native-hermes-startup.org][the startup and input evidence]].
 
 The native helper uses the configured API origin, bearer and CA, with private
 startup data on stdin. Install its GTK/GtkVnc, PyGObject, Requests and websockets

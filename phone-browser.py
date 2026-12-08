@@ -152,6 +152,7 @@ def main():
             self.zoom = 100
             self.fitting = True
             self.returning = False
+            self.negotiation_started = False
 
         def do_activate(self):
             if hasattr(self, "window"):
@@ -188,6 +189,7 @@ def main():
             self.window.show_all()
 
         def start_connection(self, previous=None):
+            self.negotiation_started = False
             connection = self.connection
             self.screen = GtkVnc.Display.new()
             self.screen.set_read_only(True)
@@ -209,6 +211,8 @@ def main():
             self.screen.connect("vnc-initialized", self.initialized)
             self.screen_holder.pack_start(self.screen, True, True, 0)
             screen = self.screen
+            screen.get_connection().connect("vnc-framebuffer-update",
+                lambda connection, *_: self.received_screen(screen, connection))
             screen.show()
             def connect():
                 if previous is not None:
@@ -259,10 +263,22 @@ def main():
             if screen is not self.screen or self.returning:
                 screen.close()
                 return
-            screen.get_connection().set_encodings(encodings)
-            self.screen.set_read_only(False)
+            self.notice.set_text("Waiting for the browser screen…")
+
+        def received_screen(self, screen, connection):
+            if screen is not self.screen or self.returning or self.negotiation_started:
+                return
+            # Xvnc sends the capability acknowledgment before real pixels.
+            # Withdrawing earlier can invalidate its pending acknowledgment.
+            if not connection.get_ext_key_event():
+                return
+            self.negotiation_started = True
+            if not connection.set_encodings(encodings):
+                self.notice.set_text("Browser input negotiation failed; control may still be held.")
+                return
+            screen.set_read_only(False)
             self.notice.set_text("You control this browser.")
-            self.screen.grab_focus()
+            screen.grab_focus()
 
         def release(self):
             if self.gesture is not None or self.mouse_buttons:

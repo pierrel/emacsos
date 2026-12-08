@@ -1,0 +1,40 @@
+#+title: Native Hermes capability receipt and input proof
+
+The reviewed keyboard successor withdrew the XT-key extension immediately
+inside =vnc-initialized=. The real native server rejected this interleaving:
+its pending capability acknowledgment no longer matched the client's advertised
+encodings, so it closed before sending any pixels. Sleeping or reconnecting
+does not correct that ordering.
+
+The startup successor keeps the widget read-only until a real framebuffer
+update observes the extended-key flag. GtkVnc's capability handler sets that
+flag without emitting the pixel-update signal; TigerVNC writes the capability
+rectangle before real pixels and clears its pending acknowledgment. Receipt
+therefore precedes withdrawal. The helper withdraws once, checks success, then
+enables input. Stale widget callbacks cannot enable a replacement. The
+key-send flag reset/recheck still applies after startup.
+
+On December 8 at 06:58 UTC, the same isolated native browser demonstrated both
+wtype and actual wvkbd Ctrl+A, exact Unicode text =Final café 42!hiQa=,
+Backspace, Shift followed by lowercase, Enter, ordinary wheel scrolling and a
+held slider drag from 10 to 76. Focus loss released Control while the guest
+shortcut generator was still holding it. Clock-forced inactivity preserved
+the same native browser session while its human lease was held.
+
+Explicit Return reported success and restored agent ownership. The original
+native process then observed both original page targets in one browser
+context: the edited tab retained the exact field and slider 76, while the
+other retained its original field and slider 10. The random fixture marker
+and Chromium process identity were unchanged. This used the startup successor
+helper, SHA256 =c765d15bc735477b129fdba3aef2549881c2ce6b90cf52a80e93ad01bfa0a5a3=,
+in the isolated guest. Final packaged/composition GUI, the Emacs offer/draft
+flow and physical PinePhone behavior remain unproved.
+
+* Historical supersessions
+
+This corrects startup withdrawal ordering in *Keyboard mechanism* of
+[[file:2026-12-07-native-hermes-input.org][the December 7 input record]]. It also advances that record's *Validation
+boundaries*: the listed keyboard and input cases now have actual GUI evidence
+for the tested startup helper. It does not establish the remaining final
+package/composition, draft-flow or physical acceptance. Earlier dated records
+remain historical.

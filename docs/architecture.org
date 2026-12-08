@@ -213,11 +213,13 @@ its connected peer carries only the server's filtered native RFB stream.
 This path enters E8 directly and does not create another Firefox browser.
 
 An isolated virtual-phone run established same-browser form/slider continuity
-through Return. Final input fidelity and candidate/composition GUI validation
-remain pending. See [[file:../README.org][current validation]].
+through Return. A startup successor also demonstrated keyboard fidelity. Final packaged and
+composition GUI validation remains pending. See [[file:../README.org][current validation]].
 
-The GTK window starts read-only, enables input after RFB initialization, and
-supports Pointer/Scroll touch modes, Fit and zoom. Pointer and touch use one
+The GTK window starts read-only. It waits for an initial pixel update that
+proves the native server's extended-key acknowledgment arrived, then withdraws
+that extension and enables input. Withdrawing before receipt can make Xvnc
+reject its pending acknowledgment. The window supports Pointer/Scroll touch modes, Fit and zoom. Pointer and touch use one
 aspect/zoom transform. Keys use resolved GDK keysyms with classic RFB keyboard
 messages through public GVnc APIs; state-only virtual-keyboard modifiers are
 reconciled before input. Focus loss releases tracked buttons, keys and
