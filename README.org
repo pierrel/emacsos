@@ -561,7 +561,7 @@ without submitting any draft. The client then fetches
 the normal checkout (including published main), and observes fresh server Git
 facts so the next =C-c a d= uses the updated main comparison. The minibuffer
 reports merge and refresh progress; closing and reopening Status retains the
-completion message while the same authorized thread intent remains open. A blocked local checkout stays visibly
+completion or refresh-interruption message while the same authorized thread intent remains open. A blocked local checkout stays visibly
 incomplete rather than claiming a successful fast-forward.
 Reauthorization invalidates previously observed server Git facts; refresh them
 before another Merge & Push confirmation. A later thread-access denial also

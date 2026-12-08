@@ -273,6 +273,62 @@
                 (should emacsos-assist-web-git--status-fresh)
                 (should (string-match-p "checkout update incomplete" (buffer-string)))))))
       (kill-buffer view) (kill-buffer source))))
+(ert-deftest test-assist-web-git-reopened-status-preserves-interruption-warning ()
+  "A canonical sync error interrupting checkout refresh remains visible after reopening."
+  (let ((source (generate-new-buffer " *r2-source*"))
+        (view (get-buffer-create "*Assist Git thread-1*"))
+        (emacsos-assist-web--thread-safety (make-hash-table :test #'equal))
+        (oid (make-string 40 ?a)) (reads 0))
+    (unwind-protect
+        (progn
+          (with-current-buffer source
+            (setq-local emacsos-assist-web--thread-id "thread-1"
+                        emacsos-assist-web-git--metadata
+                        '(:tid "thread-1" :repo-key "aaaaaaaaaaaaaaaaaaaa"
+                          :branch "assist/thread" :status "ready")
+                        emacsos-assist-web-git--merge-intent
+                        (list :identity '("thread-1" . "aaaaaaaaaaaaaaaaaaaa")
+                              :branch "assist/thread" :commit oid :auth 0
+                              :verified t :message "Merged and pushed")))
+          (with-current-buffer view
+            (special-mode)
+            (setq-local emacsos-assist-web-git--status-source source
+                        emacsos-assist-web-git--status-identity
+                        '("thread-1" . "aaaaaaaaaaaaaaaaaaaa"))
+            (cl-letf (((symbol-function 'pop-to-buffer) #'ignore)
+                      ((symbol-function 'emacsos-assist-web-git--status-inspect-local)
+                       (lambda (_view _generation _metadata completed)
+                         (funcall completed nil)))
+                      ((symbol-function 'emacsos-assist-web--request)
+                       (lambda (method path _body completed &rest _)
+                         (should (equal method "GET"))
+                         (should (equal path "threads/thread-1/git"))
+                         (cl-incf reads)
+                         (funcall completed
+                                  `((thread_id . "thread-1")
+                                    (repo_key . "aaaaaaaaaaaaaaaaaaaa")
+                                    (branch . "assist/thread")
+                                    (published_revision . ,oid) (state . "available")
+                                    (observed_at . "2026-12-08T09:00:00Z")
+                                    (merge_check . ((commit . ,oid)
+                                                    (main_revision . ,(make-string 40 ?c))
+                                                    (incorporated . t)))) nil))))
+              (with-current-buffer source
+                (setq-local emacsos-assist-web-git--post-merge-view view)
+                (emacsos-assist-web-git--note
+                 '(:tid "thread-1" :repo-key "aaaaaaaaaaaaaaaaaaaa"
+                   :branch "assist/thread" :status "ready"
+                   :sync-error "Synthetic temporary Git unavailability")))
+              (should (string-match-p "refresh interrupted" (buffer-string)))
+              (kill-buffer view)
+              (with-current-buffer source (emacsos-assist-web-git-status))
+              (setq view (get-buffer "*Assist Git thread-1*"))
+              (with-current-buffer view
+                (should (= reads 1))
+                (should emacsos-assist-web-git--status-fresh)
+                (should (string-match-p "refresh interrupted" (buffer-string)))))))
+      (kill-buffer view) (kill-buffer source))))
+
 (ert-deftest test-assist-web-git-completion-message-keeps-exact-owner ()
   "A late completion cannot rewrite another source, intent or authorization."
   (dolist (changed '(auth intent source unverified dead-source))
@@ -308,6 +364,38 @@
             (should (equal (plist-get next :message) "Newer receipt")))
         (kill-buffer view) (when (buffer-live-p source) (kill-buffer source))
         (kill-buffer other)))))
+
+(ert-deftest test-assist-web-git-interruption-message-keeps-current-owner ()
+  "Interruption cannot retain a receipt outside its authorized source intent."
+  (dolist (changed '(auth denied source unverified dead-view))
+    (let* ((source (generate-new-buffer " *interruption-owner-source*"))
+           (other (generate-new-buffer " *interruption-other-source*"))
+           (view (generate-new-buffer " *interruption-owner-view*"))
+           (intent (list :identity '("thread-1" . "aaaaaaaaaaaaaaaaaaaa")
+                         :auth 0 :verified t :message "Original receipt")))
+      (unwind-protect
+          (progn
+            (with-current-buffer source
+              (setq-local emacsos-assist-web--thread-id "thread-1"
+                          emacsos-assist-web-git--metadata test-assist-web-git--metadata
+                          emacsos-assist-web-git--merge-intent intent
+                          emacsos-assist-web-git--post-merge-view view))
+            (with-current-buffer view
+              (special-mode)
+              (setq-local emacsos-assist-web-git--status-source source))
+            (pcase changed
+              ('auth (with-current-buffer source (cl-incf emacsos-assist-web--auth-epoch)))
+              ('denied (with-current-buffer source (setq emacsos-assist-web--denied t)))
+              ('source (with-current-buffer view
+                         (setq emacsos-assist-web-git--status-source other)))
+              ('unverified (setf (plist-get intent :verified) nil))
+              ('dead-view (kill-buffer view)))
+            (with-current-buffer source
+              (emacsos-assist-web-git--stop-merge-refresh)
+              (should-not emacsos-assist-web-git--post-merge-view))
+            (should (equal (plist-get intent :message) "Original receipt")))
+        (when (buffer-live-p view) (kill-buffer view))
+        (kill-buffer source) (kill-buffer other)))))
 
 (ert-deftest test-assist-web-git-completion-error-retains-current-message ()
   "An owned refresh error remains in the existing intent used by reopened Status."
