@@ -101,5 +101,7 @@ Transient corrected-native testing captured two valid 1944 by 2592 JPEGs with
 mode 0600 and unchanged first-photo hash, and opened both through Photos. Saves
 took 53.81 and 52.33 seconds. This establishes capture/file correctness for that
 observed run, not acceptable latency, scene quality or both-sensor coverage.
-Permanent package activation and an ordinary-launcher repeat remain required.
+Permanent package activation and the ordinary-launcher repeat have since
+passed. See the [[file:../../../docs/2026-12-08-phone-camera-delivery.org][delivery record]] for the exact deployed source, two further
+captures and the remaining latency/quality limits.
 Performance profiling is a possible follow-up, outside this correction.

@@ -14,7 +14,9 @@ Megapixels binary plus camera-only software GL captured two fully decoded
 1944 by 2592 JPEGs on the phone, with mode 0600, first-file hash preservation,
 Saved feedback and Photos viewing. Saves took 53.81 and 52.33 seconds. Usable
 latency, scene quality and both-sensor coverage are not established. The
-permanent package and ordinary-launcher repeat remain pending.
+permanent package and ordinary-launcher repeat passed: two further JPEGs
+confirmed in 52.34 and 52.78 seconds, with both earlier images preserved. See
+the [[file:2026-12-08-phone-camera-delivery.org][default-launch delivery record]] for exact live identity and active limits.
 
 The virtual phone has no camera simulator. Its synthetic app/shutter/converter
 fixture establishes the UI-to-file and feedback path, not native optics or
@@ -82,8 +84,9 @@ need separate guest state. Record exact source, screenshots and limitations
 with the acceptance result; test fixtures stay outside the product payload.
 
 Physical transient acceptance passed native shutter, two valid JPEGs,
-first-photo preservation, Saved feedback and Photos browsing. Repeat through the
-ordinary launcher after permanent native package and renderer activation.
+first-photo preservation, Saved feedback and Photos browsing. The repeat through the
+ordinary launcher after permanent native package and renderer activation
+passed as recorded in the delivery note.
 Check both available sensors if supported by the installed device configuration.
 Record actual package/version and sensor metadata rather than inferring physical
 support from a successful virtual flow.
@@ -101,8 +104,8 @@ Affected rereview found no blockers. The full client suite passed 886 tests;
 the focused bootstrap/notification suite passed 127 tests and the five camera
 checks passed. Payload and disposable installer/rollback checks passed. The
 initial isolated/composed graphical flows and persistence are recorded in the
-[[file:phone-camera-acceptance.org][historical software acceptance record]]. The current physical and permanent-
-activation boundaries are in the [[file:2026-12-08-phone-camera-native-capture.org][native capture record]].
+[[file:phone-camera-acceptance.org][historical software acceptance record]]. The [[file:2026-12-08-phone-camera-native-capture.org][native capture record]] explains the correction;
+the [[file:2026-12-08-phone-camera-delivery.org][delivery record]] states current physical evidence and limitations.
 
 The rendering successor passed a real-child causal environment test and fresh
 isolated/composed standard graphical flows. Native package review verified the
