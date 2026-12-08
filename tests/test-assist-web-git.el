@@ -68,6 +68,11 @@
                 (if (eq refresh 'git)
                     (emacsos-assist-web-git-refresh)
                   (emacsos-assist-web-refresh-thread)))
+              (when (eq refresh 'thread)
+                (should-not read-callback)
+                (let ((deadline (+ (float-time) 1)))
+                  (while (and (not read-callback) (< (float-time) deadline))
+                    (accept-process-output nil 0.01))))
               (should read-callback)
               ;; An unavailable observation cannot erase the uncertain receipt.
               (funcall read-callback nil '(:kind timeout))
@@ -128,6 +133,58 @@
           (should (string-match-p "unconfirmed" (buffer-string)))
           (should-not (string-match-p "Merged and pushed" (buffer-string))))
       (kill-buffer source))))
+
+(ert-deftest test-assist-web-git-deferred-proof-fences-newer-refresh ()
+  "A canonical response schedules no inline read and cannot outlive its owner."
+  (with-temp-buffer
+    (let (callback requested)
+      (setq-local emacsos-assist-web--thread-id "thread-1"
+                  emacsos-assist-web-git--metadata test-assist-web-git--metadata
+                  emacsos-assist-web-git--merge-intent
+                  '(:identity ("thread-1" . "aaaaaaaaaaaaaaaaaaaa") :auth 0))
+      (cl-letf (((symbol-function 'run-at-time)
+                 (lambda (_delay _repeat fn &rest _) (setq callback fn)))
+                ((symbol-function 'emacsos-assist-web-git--refresh-merge-result)
+                 (lambda () (setq requested t))))
+        (emacsos-assist-web-git--defer-merge-result)
+        (should callback)
+        (should-not requested)
+        (cl-incf emacsos-assist-web--refresh-generation)
+        (funcall callback)
+        (should-not requested)
+        (emacsos-assist-web-git--defer-merge-result)
+        (cl-incf emacsos-assist-web--auth-epoch)
+        (funcall callback)
+        (should-not requested)))))
+
+(ert-deftest test-assist-web-git-snapshot-checkout-keeps-proof-after-callback ()
+  "First checkout and successful Run paths enqueue once without inline proof."
+  (dolist (trigger '(first-open successful-run))
+    (with-temp-buffer
+      (let (callback requested fetched)
+        (setq-local emacsos-assist-web--thread-id "thread-1"
+                    emacsos-assist-web-git--metadata test-assist-web-git--metadata
+                    emacsos-assist-web-git--merge-intent
+                    '(:identity ("thread-1" . "aaaaaaaaaaaaaaaaaaaa") :auth 0))
+        (cl-letf (((symbol-function 'run-at-time)
+                   (lambda (_delay _repeat fn &rest _) (setq callback fn)))
+                  ((symbol-function 'emacsos-assist-web--canonical-authorized) #'ignore)
+                  ((symbol-function 'emacsos-assist-web-git--note)
+                   (lambda (_) (eq trigger 'first-open)))
+                  ((symbol-function 'emacsos-assist-web-git--refresh-merge-result)
+                   (lambda () (setq requested t)))
+                  ((symbol-function 'emacsos-assist-web-git--enqueue)
+                   (lambda (_metadata manual) (should manual) (setq fetched t))))
+          (emacsos-assist-web-git--note-snapshot
+           '((thread . ((id . "thread-1") (status . "ready")
+                        (workspace . ((repo_key . "aaaaaaaaaaaaaaaaaaaa")
+                                      (branch . "assist/thread"))))))
+           (when (eq trigger 'successful-run) "run-1"))
+          (should fetched)
+          (should callback)
+          (should-not requested)
+          (funcall callback)
+          (should requested))))))
 
 (ert-deftest test-assist-web-status-browser-action-without-git-and-after-return ()
   "The existing Status entry opens only the current source's live offer."
@@ -1449,8 +1506,8 @@
           (emacsos-assist-web--denied nil)
           (fetches 0))
       (cl-letf (((symbol-function 'emacsos-assist-web--canonical-authorized) #'ignore)
-                ((symbol-function 'emacsos-assist-web-git-refresh)
-                 (lambda () (cl-incf fetches))))
+                ((symbol-function 'emacsos-assist-web-git--enqueue)
+                 (lambda (_metadata manual) (should manual) (cl-incf fetches))))
         (emacsos-assist-web-git--note-snapshot snapshot)
         (emacsos-assist-web-git--note-snapshot snapshot)
         (emacsos-assist-web-git--note-snapshot snapshot "run-1")
@@ -1464,8 +1521,8 @@
           (emacsos-assist-web--denied nil)
           (fetches 0))
       (cl-letf (((symbol-function 'emacsos-assist-web--canonical-authorized) #'ignore)
-                ((symbol-function 'emacsos-assist-web-git-refresh)
-                 (lambda () (cl-incf fetches))))
+                ((symbol-function 'emacsos-assist-web-git--enqueue)
+                 (lambda (_metadata manual) (should manual) (cl-incf fetches))))
         (emacsos-assist-web-git--note-snapshot snapshot)
         (setq emacsos-assist-web--denied t)
         (emacsos-assist-web-git--invalidate "authentication denied")

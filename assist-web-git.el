@@ -102,6 +102,21 @@
                 emacsos-assist-web-git--status-identity (plist-get intent :identity))
           (emacsos-assist-web-git--status-refresh))))))
 
+(defun emacsos-assist-web-git--defer-merge-result ()
+  "Check merge incorporation after the current canonical HTTP callback returns.
+The URL transport must finish the outer response before starting this read."
+  (when-let ((intent (emacsos-assist-web-git--current-merge-intent)))
+    (let ((source (current-buffer))
+          (generation emacsos-assist-web--refresh-generation))
+      (run-at-time
+       0 nil
+       (lambda ()
+         (when (buffer-live-p source)
+           (with-current-buffer source
+             (when (and (= generation emacsos-assist-web--refresh-generation)
+                        (eq intent (emacsos-assist-web-git--current-merge-intent)))
+               (emacsos-assist-web-git--refresh-merge-result)))))))))
+
 (defun emacsos-assist-web-git--reconcile-merge-result (intent value)
   "Apply VALUE's positive source-main proof only to the current INTENT."
   (when (and intent (buffer-live-p emacsos-assist-web-git--status-source)

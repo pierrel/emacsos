@@ -1196,10 +1196,10 @@ snapshot remains independent of optional Git availability."
         (emacsos-assist-web--canonical-authorized auth-start-epoch)
         (unless (eq emacsos-assist-web--denied t)
           (let ((new-checkout (emacsos-assist-web-git--note metadata)))
-            (emacsos-assist-web-git--refresh-merge-result)
+            (emacsos-assist-web-git--defer-merge-result)
             (when (and (plist-get metadata :branch)
                        (or new-checkout successful-run-id))
-              (emacsos-assist-web-git-refresh)))))
+              (emacsos-assist-web-git--enqueue metadata t)))))
     (error
      (unless (eq emacsos-assist-web--denied t)
        (condition-case nil
