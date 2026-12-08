@@ -50,6 +50,14 @@ successful canonical thread read restores the action even when the snapshot
 itself has not changed. A reply overtaken by a source-thread refresh cannot
 reopen an old offer.
 
+Native viewers match the API origin and current browser generation as well as
+the thread. A changed offer retires the obsolete helper. Confirmed Return
+displays its captured source buffer without rerendering the draft; an obsolete
+helper cannot select that buffer. Reconnect restores Fit at 100 percent so
+pointer mapping matches the replacement display. These successor branches
+have CPU regression coverage; their source/composition GUI checks remain
+pending. The full-flow evidence above applies to the preceding tested builds.
+
 ** Phone Calendar
 
 On the PinePhone, =M-x calendar= opens one fixed-width native Calendar month with compact

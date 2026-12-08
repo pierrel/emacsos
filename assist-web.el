@@ -3232,7 +3232,15 @@ Hidden, cached and failed views do not acknowledge unread notifications."
   "Launch THREAD's native viewer with private startup data."
   (let* ((tid (alist-get 'id thread))
          (source (current-buffer))
+         (parsed (url-generic-parse-url (emacsos-assist-web--endpoint "")))
+         (identity (list (url-type parsed) (downcase (url-host parsed)) (url-port parsed)
+                         (alist-get 'generation (alist-get 'native_browser thread))))
          (existing (gethash tid emacsos-assist-web--native-viewers)))
+    (when (and existing (process-live-p existing)
+               (not (equal identity (process-get existing 'emacsos-native-identity))))
+      (remhash tid emacsos-assist-web--native-viewers)
+      (delete-process existing)
+      (setq existing nil))
     (if (and existing (process-live-p existing))
         (progn
           (when (and (getenv "SWAYSOCK") (executable-find "swaymsg"))
@@ -3252,11 +3260,13 @@ Hidden, cached and failed views do not acknowledge unread notifications."
 				   :command (list "python3" emacsos-assist-web-native-browser)
 				   :connection-type 'pipe :noquery t))
 		    (puthash tid process emacsos-assist-web--native-viewers)
+		    (process-put process 'emacsos-native-identity identity)
 		    (set-process-sentinel
 		     process
 		     (lambda (finished _event)
 		       (when (memq (process-status finished) '(exit signal))
-			 (when (eq finished (gethash tid emacsos-assist-web--native-viewers))
+			 (let ((current (eq finished (gethash tid emacsos-assist-web--native-viewers))))
+			 (when current
 			   (remhash tid emacsos-assist-web--native-viewers))
 			 (let ((returned nil))
 			   (when (buffer-live-p output)
@@ -3270,8 +3280,10 @@ Hidden, cached and failed views do not acknowledge unread notifications."
 			     (kill-buffer output))
 			   (when (buffer-live-p source)
 			     (with-current-buffer source
+			       (when (and returned current (equal emacsos-assist-web--thread-id tid))
+			         (pop-to-buffer source))
 			       (message (if returned "Browser control returned."
-					  "Browser window closed; control may still be held. Reopen to return."))))))))
+					  "Browser window closed; control may still be held. Reopen to return.")))))))))
 		    (process-send-string process
 					 (concat (json-serialize
 						  `((api . ,emacsos-assist-web-api-url)

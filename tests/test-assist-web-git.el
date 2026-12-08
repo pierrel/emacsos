@@ -1471,3 +1471,31 @@
                 (should-not (string-match-p "Pending approvals" (buffer-string))))))
         (kill-buffer view)
         (when (buffer-live-p source) (kill-buffer source))))))
+
+(ert-deftest test-assist-web-status-native-browser-launches-fresh-offer-from-source ()
+  (let ((source (generate-new-buffer " *native-status-source*")) view callback launched)
+    (unwind-protect
+        (progn
+          (with-current-buffer source
+            (emacsos-assist-web-mode)
+            (setq-local emacsos-assist-web--thread-id "thread-1"
+                        emacsos-assist-web--snapshot (copy-tree test-assist-web-git--browser-snapshot))
+            (setf (alist-get 'native_browser (alist-get 'thread emacsos-assist-web--snapshot))
+                  '((kind . "hermes-rfb") (generation . "old")))
+            (emacsos-assist-web-git-status))
+          (setq view (get-buffer "*Assist Git thread-1*"))
+          (with-current-buffer view
+            (should (string-match-p "Control the live browser" (buffer-string)))
+            (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                       (lambda (_method _path _body success &rest _) (setq callback success)))
+                      ((symbol-function 'emacsos-assist-web--launch-native-browser)
+                       (lambda (thread) (setq launched (list (current-buffer) thread)))))
+              (emacsos-assist-web-git--status-browser-control nil)
+              (let ((fresh (copy-tree test-assist-web-git--browser-snapshot)))
+                (setf (alist-get 'native_browser (alist-get 'thread fresh))
+                      '((kind . "hermes-rfb") (generation . "current")))
+                (funcall callback fresh nil))
+              (should (eq (car launched) source))
+              (should (equal (alist-get 'generation (alist-get 'native_browser (cadr launched)))
+                             "current")))))
+      (when (buffer-live-p view) (kill-buffer view)) (kill-buffer source))))

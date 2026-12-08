@@ -140,7 +140,10 @@ def main():
 
     class Viewer(Gtk.Application):
         def __init__(self):
-            suffix = hashlib.sha256(config["thread"].encode()).hexdigest()[:16]
+            origin = urlsplit(config["api"])
+            identity = (origin.scheme, origin.hostname, origin.port or 443,
+                        config["thread"], config["generation"])
+            suffix = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:16]
             super().__init__(application_id="org.emacsos.Browser.Thread" + suffix)
             self.connection = Connection(config)
             self.mode = "Pointer"
@@ -190,6 +193,7 @@ def main():
 
         def start_connection(self, previous=None):
             self.negotiation_started = False
+            self.fitting, self.zoom = True, 100
             connection = self.connection
             self.screen = GtkVnc.Display.new()
             self.screen.set_read_only(True)

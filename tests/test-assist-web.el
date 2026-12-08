@@ -5484,3 +5484,69 @@ server clears only flags for a view that is still current."
         (setq emacsos-assist-web--denied t)
         (funcall callback snapshot nil)
         (should-not launched)))))
+
+(defmacro test-assist-web--with-native-processes (&rest body)
+  "Run BODY with short-lived local stand-ins for the native GTK process."
+  (declare (indent 0))
+  `(let ((emacsos-assist-web--native-viewers (make-hash-table :test 'equal))
+         (emacsos-assist-web-api-url "https://fixture.invalid/api/v1/phone")
+         (native-make-process (symbol-function 'make-process)) native-created)
+     (unwind-protect
+         (cl-letf (((symbol-function 'emacsos-assist-web--read-token)
+                    (lambda () "synthetic-private-token"))
+                   ((symbol-function 'make-process)
+                    (lambda (&rest args)
+                      (let ((p (funcall native-make-process :name "native-test"
+                                       :buffer (plist-get args :buffer)
+                                       :command '("sh" "-c" "cat >/dev/null; exec sleep 30")
+                                       :connection-type 'pipe :noquery t)))
+                        (push p native-created) p))))
+           ,@body)
+       (dolist (p native-created)
+         (let ((b (process-buffer p)))
+           (when (process-live-p p) (delete-process p))
+           (when (buffer-live-p b) (kill-buffer b)))))))
+
+(ert-deftest test-assist-web-native-viewer-matches-origin-and-generation ()
+  (with-temp-buffer
+    (emacsos-assist-web-mode)
+    (setq emacsos-assist-web--thread-id "thread-1")
+    (test-assist-web--with-native-processes
+      (let ((thread '((id . "thread-1") (native_browser . ((generation . "first"))))))
+        (emacsos-assist-web--launch-native-browser thread)
+        (let ((first (gethash "thread-1" emacsos-assist-web--native-viewers)))
+          (emacsos-assist-web--launch-native-browser thread)
+          (should (= (length native-created) 1))
+          (setf (alist-get 'generation (alist-get 'native_browser thread)) "second")
+          (emacsos-assist-web--launch-native-browser thread)
+          (should (= (length native-created) 2))
+          (should-not (process-live-p first))
+          (setq emacsos-assist-web-api-url "https://another.invalid/api/v1/phone")
+          (emacsos-assist-web--launch-native-browser thread)
+          (should (= (length native-created) 3)))))))
+
+(ert-deftest test-assist-web-native-return-restores-source-without-rerender ()
+  (save-window-excursion
+    (let ((source (generate-new-buffer " *native-return-source*"))
+          (other (generate-new-buffer " *native-return-other*")))
+      (unwind-protect
+          (test-assist-web--with-native-processes
+            (switch-to-buffer source)
+            (emacsos-assist-web-mode)
+            (setq emacsos-assist-web--thread-id "thread-1")
+            (let ((inhibit-read-only t)) (insert "unsent draft café"))
+            (emacsos-assist-web--launch-native-browser
+             '((id . "thread-1") (native_browser . ((generation . "first")))))
+            (let ((p (gethash "thread-1" emacsos-assist-web--native-viewers)))
+              (with-current-buffer (process-buffer p) (insert "{\"returned\":true}\n"))
+              (switch-to-buffer other)
+              (with-current-buffer source
+                (emacsos-assist-web--launch-native-browser
+                 '((id . "thread-1") (native_browser . ((generation . "second"))))))
+              (should (eq (window-buffer) other))
+              (setq p (gethash "thread-1" emacsos-assist-web--native-viewers))
+              (with-current-buffer (process-buffer p) (insert "{\"returned\":true}\n"))
+              (delete-process p)
+              (should (eq (window-buffer) source))
+              (with-current-buffer source (should (equal (buffer-string) "unsent draft café")))))
+        (kill-buffer source) (kill-buffer other)))))

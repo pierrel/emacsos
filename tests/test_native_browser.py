@@ -25,7 +25,7 @@ def viewer(monkeypatch):
         AUDIO=-259, ALPHA_CURSOR=-314, RICH_CURSOR=-239, XCURSOR=-240, POINTER_CHANGE=-257,
         ZRLE=16, HEXTILE=5, RRE=2, COPY_RECT=1, RAW=0)
     class Application:
-        def __init__(self, **kwargs): pass
+        def __init__(self, **kwargs): self.application_id = kwargs["application_id"]
         def run(self, _args): return self
     repository = SimpleNamespace(Gdk=gdk, Gtk=SimpleNamespace(Application=Application),
         GLib=SimpleNamespace(), GtkVnc=SimpleNamespace(),
@@ -41,6 +41,7 @@ def viewer(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     instance = module.main()
+    instance.fixture_main = module.main
     class Connection:
         extended = True
         late_ack_on_reset = False
@@ -204,3 +205,33 @@ def test_failed_classic_negotiation_keeps_input_readonly(viewer):
     app.received_screen(app.screen, app.screen.connection)
     assert app.screen.readonly and app.negotiation_started
     assert 'control may still be held' in app.notices[-1]
+
+
+def test_replacement_screen_resets_zoom_to_its_visible_aspect_fit(viewer, monkeypatch):
+    app, gdk = viewer
+    from gi.repository import GtkVnc
+    app.fitting, app.zoom = False, 150
+    screen = app.screen
+    for name in ['set_scaling', 'set_keep_aspect_ratio', 'set_keyboard_grab',
+                 'set_pointer_grab', 'add_events', 'connect', 'show']:
+        monkeypatch.setattr(screen, name, lambda *_: None, raising=False)
+    monkeypatch.setattr(screen.connection, 'connect', lambda *_: None, raising=False)
+    monkeypatch.setattr(GtkVnc, 'Display', SimpleNamespace(new=lambda: screen), raising=False)
+    monkeypatch.setattr(gdk, 'EventMask', SimpleNamespace(TOUCH_MASK=1), raising=False)
+    app.screen_holder = SimpleNamespace(pack_start=lambda *_: None)
+    monkeypatch.setattr('threading.Thread', lambda **_: SimpleNamespace(start=lambda: None))
+    app.start_connection()
+    assert app.fitting is True and app.zoom == 100
+    assert app.point(95.5, 126.5) == (78, 421)
+
+
+def test_application_identity_separates_api_origins_and_generations(viewer, monkeypatch):
+    app, _gdk = viewer
+    ids = [app.application_id]
+    for api, generation in [('https://fixture.invalid/api/v1/phone', 'new-generation'),
+                            ('https://other.invalid/api/v1/phone', 'new-generation')]:
+        config = {'api': api, 'thread': 'thread', 'generation': generation, 'token': 'synthetic'}
+        monkeypatch.setattr(sys, 'stdin', SimpleNamespace(buffer=io.BytesIO(
+            (json.dumps(config) + '\n').encode())))
+        ids.append(app.fixture_main().application_id)
+    assert len(set(ids)) == 3, 'GApplication must not activate an obsolete native viewer'

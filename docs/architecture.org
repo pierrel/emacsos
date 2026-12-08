@@ -211,6 +211,11 @@ HTTPS origin and CA for both control and WSS; bearer and attachment values do
 not appear in URLs or process arguments. GtkVnc consumes a local socketpair;
 its connected peer carries only the server's filtered native RFB stream.
 This path enters E8 directly and does not create another Firefox browser.
+The process registry and GTK application identity include the API origin and
+generation. A changed offer retires the obsolete helper before launching the
+replacement. The Status view uses the same fresh native offer and source
+authorization fence. Confirmed handback selects the captured source buffer
+only for its current helper and thread identity, without rerendering its draft.
 
 Standard virtual-phone builds of the isolated and composed candidates have
 established the actual Emacs offer, native input, same-browser form/slider
@@ -233,6 +238,11 @@ Disconnect retains human ownership. Explicit Reconnect retires the previous
 connection before replacing it; callbacks from that connection cannot enable
 input in the new widget. Repeated application activation focuses its current
 window. The existing Deep Agents browser action still opens its canonical URL.
+Reconnect resets the replacement to Fit at 100 percent, matching its visible
+aspect transform. The replacement, alternate-buffer Return, native Status and
+reconnect branches have causal CPU coverage; graphical validation of this
+successor remains pending. The earlier full-flow evidence above retains its
+tested source and helper identities.
 
 The PinePhone OpenRC payload declares GTK/GtkVnc, PyGObject, Requests and
 websockets, and includes the helper in the verified install/update manifest and

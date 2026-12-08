@@ -11,7 +11,7 @@ snapshot=
 reference_tmp=
 doas_tmp=
 lock=/run/emacsos-openrc-install.lock
-manifest_hash=406f39e6c8dc34ca3d9d791dd5c1345b9778c9191c2d25beac43e30d998ebc1b
+manifest_hash=494e71e81136a875f4c7b1285812b03364817771fd59150b066beaa0eaf7fc75
 committed=0
 mutating=0
 lab_group_created=0
@@ -235,7 +235,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
         fail "oversized staged file: $name"
     count=$((count + 1))
 done
-[ "$count" -eq 55 ] || fail 'staging directory is incomplete'
+[ "$count" -eq 56 ] || fail 'staging directory is incomplete'
 
 snapshot=$(mktemp -d /var/tmp/emacsos-openrc-install.XXXXXX)
 chown root:root "$snapshot"
