@@ -20,8 +20,23 @@ The chat panel POSTs to =emacsos-chat-server-url= (default =http://localhost:876
 * Features
 
 Assist Web threads show *Control the live browser* while the server offers a live
-page. The link survives refreshing or reopening the thread and opens the exact
-server-provided viewer URL in the browser. The same action is available from the
+page. A native Hermes offer opens =phone-browser.py= in its own Sway window,
+using GTK 3 and GtkVnc to control that same browser session. *Return* restores
+agent ownership only after the server confirms input cleanup. *Reconnect*
+replaces a dropped viewer explicitly; closing or losing a connection does not
+silently return ownership. Pointer mode supports taps and held drags; Scroll
+mode maps a vertical touch gesture to wheel input. Fit and zoom adjust the
+local view, while the existing phone keyboard supplies ordinary keys.
+Current candidate validation has shown native GTK rendering of the same
+Chromium session and two tabs. Ordinary input and Return remain unproved;
+further GUI validation is held by the stock desktop memory guard. Physical
+PinePhone touch/keyboard and aarch64 behavior are also unverified.
+
+The native helper uses the configured API origin, bearer and CA, with private
+startup data on stdin. Install its GTK/GtkVnc, PyGObject, Requests and websockets
+packages through the runtime payload. Desktop users need the same packages.
+The existing Deep Agents offer opens the exact server-provided viewer URL in
+the browser. The link survives refreshing or reopening the thread. The same action is available from the
 existing Status view, including threads without a Git repository. That action
 fetches the original thread's current offer before opening it, so returning
 control also retires a link left in a hidden thread. Cached snapshots do not

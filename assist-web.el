@@ -592,6 +592,14 @@ The caller owns both the exact Run GET and subsequent canonical commit."
   :type '(choice (const :tag "System trust only" nil) file)
   :group 'emacsos-assist-web)
 
+(defcustom emacsos-assist-web-native-browser
+  (expand-file-name "phone-browser.py"
+                    (file-name-directory (or load-file-name buffer-file-name)))
+  "Native GTK browser-control application.  Startup credentials use stdin."
+  :type 'file :group 'emacsos-assist-web)
+
+(defvar emacsos-assist-web--native-viewers (make-hash-table :test 'equal))
+
 (defcustom emacsos-assist-web-cache-directory
   (expand-file-name "~/.cache/emacsos/assist-web")
   "Private local cache for Assist Web catalogs, snapshots, and drafts."
@@ -1082,6 +1090,11 @@ MAX-MESSAGES and MAX-BYTES override the ordinary wire-snapshot limits."
                           (equal (url-filename parsed)
                                  (format "/thread/%s/browser" (alist-get 'id thread))))))
         (error "Assist Web returned an invalid browser control link")))
+    (when-let ((native (alist-get 'native_browser thread)))
+      (unless (and (emacsos-assist-web--object-p native)
+                   (equal (alist-get 'kind native) "hermes-rfb")
+                   (emacsos-assist-web--valid-id-p (alist-get 'generation native)))
+        (error "Assist Web returned an invalid native browser offer")))
     (let ((limit-messages (or max-messages emacsos-assist-web--max-snapshot-messages))
           (limit-bytes (or max-bytes emacsos-assist-web--max-snapshot-transcript-bytes)))
       (emacsos-assist-web--require-transcript-limits messages limit-messages limit-bytes)
@@ -3215,16 +3228,93 @@ Hidden, cached and failed views do not acknowledge unread notifications."
      emacsos-assist-web--thread-id
      (alist-get 'revision (alist-get 'thread snapshot)))))
 
+(defun emacsos-assist-web--launch-native-browser (thread)
+  "Launch THREAD's native viewer with private startup data."
+  (let* ((tid (alist-get 'id thread))
+         (source (current-buffer))
+         (existing (gethash tid emacsos-assist-web--native-viewers)))
+    (if (and existing (process-live-p existing))
+        (progn
+          (when (and (getenv "SWAYSOCK") (executable-find "swaymsg"))
+            (call-process "swaymsg" nil nil nil
+                          (format "[pid=%d] focus" (process-id existing))))
+          (message "The native browser window is open."))
+      (let ((token (emacsos-assist-web--read-token)))
+        (unless (emacsos-assist-web--safe-token-p token)
+          (user-error "Assist Web token is missing or invalid"))
+        (emacsos-assist-web--endpoint "")
+        (let ((output (generate-new-buffer " *native-browser*")) process started)
+          (unwind-protect
+              (condition-case nil
+                  (progn
+                    (setq process (make-process
+				   :name "emacsos-native-browser" :buffer output
+				   :command (list "python3" emacsos-assist-web-native-browser)
+				   :connection-type 'pipe :noquery t))
+		    (puthash tid process emacsos-assist-web--native-viewers)
+		    (set-process-sentinel
+		     process
+		     (lambda (finished _event)
+		       (when (memq (process-status finished) '(exit signal))
+			 (when (eq finished (gethash tid emacsos-assist-web--native-viewers))
+			   (remhash tid emacsos-assist-web--native-viewers))
+			 (let ((returned nil))
+			   (when (buffer-live-p output)
+			     (with-current-buffer output
+			       (dolist (line (split-string (buffer-string) "\n" t))
+				 (condition-case nil
+				     (when (eq (alist-get 'returned
+							  (json-parse-string line :object-type 'alist)) t)
+				       (setq returned t))
+				   (error nil))))
+			     (kill-buffer output))
+			   (when (buffer-live-p source)
+			     (with-current-buffer source
+			       (message (if returned "Browser control returned."
+					  "Browser window closed; control may still be held. Reopen to return."))))))))
+		    (process-send-string process
+					 (concat (json-serialize
+						  `((api . ,emacsos-assist-web-api-url)
+						    (thread . ,tid)
+						    (generation . ,(alist-get 'generation (alist-get 'native_browser thread)))
+						    (ca . ,emacsos-assist-web-ca-file) (token . ,token))) "\n"))
+		    (process-send-eof process)
+		    (setq started t))
+                (error (user-error "Native browser could not start; control may still be held")))
+            (unless started
+              (when (and process (process-live-p process)) (delete-process process))
+              (when (buffer-live-p output) (kill-buffer output)))))))))
+
 (defun emacsos-assist-web-browser-control (&optional _button)
-  "Open this authorized thread's current host-issued browser control link."
+  "Open this authorized thread's current browser control surface."
   (interactive)
   (let* ((thread (alist-get 'thread emacsos-assist-web--snapshot))
-         (url (alist-get 'browser_control_url thread)))
+         (url (alist-get 'browser_control_url thread))
+         (native (alist-get 'native_browser thread)))
     (unless (and (not emacsos-assist-web--denied)
                  (not emacsos-assist-web--snapshot-stale-p)
-                 (equal emacsos-assist-web--thread-id (alist-get 'id thread)) url)
+                 (equal emacsos-assist-web--thread-id (alist-get 'id thread)) (or url native))
       (user-error "No live browser control offer; refresh the thread"))
-    (browse-url url)))
+    (if (not native)
+        (browse-url url)
+      (let ((source (current-buffer))
+            (tid emacsos-assist-web--thread-id)
+            (epoch emacsos-assist-web--auth-epoch))
+        (emacsos-assist-web--request
+         "GET" (format "threads/%s" tid) nil
+         (lambda (snapshot problem)
+           (when (buffer-live-p source)
+             (with-current-buffer source
+               (when (and (not emacsos-assist-web--denied)
+                          (equal tid emacsos-assist-web--thread-id)
+                          (= epoch emacsos-assist-web--auth-epoch))
+                 (if problem
+                     (message "Current browser control could not be read.")
+                   (emacsos-assist-web--require-snapshot snapshot tid)
+                   (let ((current (alist-get 'thread snapshot)))
+                     (if (alist-get 'native_browser current)
+                         (emacsos-assist-web--launch-native-browser current)
+                       (message "There is no live native browser in this thread.")))))))))))))
 
 (defun emacsos-assist-web--render (snapshot &optional stale)
   "Render SNAPSHOT in the current remote-thread buffer, marked STALE if needed.
@@ -3294,8 +3384,8 @@ Return whether its independent editable draft was saved locally."
                             (concat ": " error) "")))
         (setq emacsos-assist-web--status-end (copy-marker (point) nil))
         (insert "\n\n")
-        (when-let ((control-url (and (not stale)
-                                    (alist-get 'browser_control_url thread))))
+        (when (and (not stale) (or (alist-get 'browser_control_url thread)
+                                  (alist-get 'native_browser thread)))
           (insert-text-button "Control the live browser" 'follow-link t
                               'action #'emacsos-assist-web-browser-control)
           (insert "\n\n"))
