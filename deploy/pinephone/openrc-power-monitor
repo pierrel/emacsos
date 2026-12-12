@@ -275,14 +275,17 @@ class ChargingFeedback:
         if (fields.get(b'SUBSYSTEM') != b'power_supply'
                 or fields.get(b'POWER_SUPPLY_NAME') not in (b'axp20x-usb', b'axp20x-battery')):
             return
+        # Preserve a trusted unplug even when battery reads fail or sysfs has
+        # already advanced to the next plug.
+        disconnected = (fields.get(b'POWER_SUPPLY_NAME') == b'axp20x-usb'
+                        and fields.get(b'POWER_SUPPLY_PRESENT') == b'0')
+        if disconnected:
+            self.cued = False
         try:
             present, charging = power_state()
         except (OSError, ValueError):
             return
-        # Preserve a queued unplug edge even if sysfs already shows the next plug.
-        disconnected = (fields.get(b'POWER_SUPPLY_NAME') == b'axp20x-usb'
-                        and fields.get(b'POWER_SUPPLY_PRESENT') == b'0')
-        if disconnected or not present:
+        if not present:
             self.cued = False
         cue = not disconnected and present and charging and not self.cued
         if cue:

@@ -65,6 +65,17 @@ class ChargingTests(unittest.TestCase):
         feedback.handle(event('axp20x-usb', 1), (0, 1))
         self.assertEqual(self.cue_count(), 2)
 
+    def test_disconnect_rearms_even_when_battery_read_is_unavailable(self):
+        feedback = Feedback()
+        self.state = (True, True)
+        feedback.handle(event('axp20x-usb', 1), (0, 1))
+        with patch.dict(Feedback.__init__.__globals__,
+                        power_state=lambda: (_ for _ in ()).throw(OSError('unavailable'))):
+            feedback.handle(event('axp20x-usb', 0), (0, 1))
+        feedback.handle(event('axp20x-usb', 1), (0, 1))
+        feedback.handle(event('axp20x-usb', 1), (0, 1))
+        self.assertEqual(self.cue_count(), 2)
+
     def test_startup_queued_edges_are_older_than_baseline(self):
         self.state = (True, True)
         feedback = Feedback()
