@@ -2,6 +2,7 @@
 from pathlib import Path
 import runpy
 import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -100,6 +101,54 @@ class ChargingTests(unittest.TestCase):
         feedback.handle(event('axp20x-usb', 0), (0, 1))
         feedback.handle(event('axp20x-usb', 1), (0, 1))
         self.assertEqual(self.cue_count(), 2)
+
+    def test_known_offline_startup_ignores_unavailable_battery_status(self):
+        with TemporaryDirectory(prefix='charging-startup-') as directory:
+            root = Path(directory)
+            supply, battery, sequence = root / 'usb', root / 'battery', root / 'sequence'
+            supply.mkdir()
+            battery.mkdir()
+            (supply / 'present').write_bytes(b'0')
+            sequence.write_bytes(b'10')
+            def private_path(value):
+                return sequence if str(value) == '/sys/kernel/uevent_seqnum' else Path(value)
+            with patch.dict(Feedback.__init__.__globals__, SUPPLY=supply, BATTERY=battery,
+                            Path=private_path, power_state=MODULE['power_state'],
+                            read_limited=MODULE['read_limited']):
+                # Actual bounded file reads: presence is known, status is absent.
+                feedback = Feedback()
+                (supply / 'present').write_bytes(b'1')
+                (battery / 'status').write_bytes(b'Charging')
+                feedback.handle(event('axp20x-usb', 1), (0, 1))
+                feedback.handle(event('axp20x-usb', 1), (0, 1))
+            self.assertEqual(self.cue_count(), 1)
+
+    def test_unknown_startup_presence_or_plugged_status_stays_quiet(self):
+        for missing in ('presence', 'status'):
+            with self.subTest(missing=missing), TemporaryDirectory(prefix='charging-unknown-') as directory:
+                self.calls.clear()
+                root = Path(directory)
+                supply, battery, sequence = root / 'usb', root / 'battery', root / 'sequence'
+                supply.mkdir()
+                battery.mkdir()
+                sequence.write_bytes(b'10')
+                if missing != 'presence':
+                    (supply / 'present').write_bytes(b'1')
+                if missing != 'status':
+                    (battery / 'status').write_bytes(b'Charging')
+                def private_path(value):
+                    return sequence if str(value) == '/sys/kernel/uevent_seqnum' else Path(value)
+                with patch.dict(Feedback.__init__.__globals__, SUPPLY=supply, BATTERY=battery,
+                                Path=private_path, power_state=MODULE['power_state'],
+                                read_limited=MODULE['read_limited']):
+                    feedback = Feedback()
+                    (supply / 'present').write_bytes(b'1')
+                    (battery / 'status').write_bytes(b'Charging')
+                    feedback.handle(event('axp20x-usb', 1, sequence=11), (0, 1))
+                    self.assertEqual(self.cue_count(), 0)
+                    feedback.handle(event('axp20x-usb', 0, sequence=12), (0, 1))
+                    feedback.handle(event('axp20x-usb', 1, sequence=13), (0, 1))
+                    self.assertEqual(self.cue_count(), 1)
 
     def test_startup_queued_edges_are_older_than_baseline(self):
         self.state = (True, True)

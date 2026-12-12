@@ -227,11 +227,13 @@ def entry():
 
 
 def power_state():
-    """Read fixed kernel state; unknown input must not invent a plug edge."""
+    """Read USB presence and, only while present, battery charging status."""
     present = read_limited(SUPPLY / 'present', 16).strip()
     if present not in (b'0', b'1'):
         raise ValueError('external power state is unknown')
-    return present == b'1', read_limited(BATTERY / 'status', 32).strip() == b'Charging'
+    if present == b'0':
+        return False, False
+    return True, read_limited(BATTERY / 'status', 32).strip() == b'Charging'
 
 
 class ChargingFeedback:
