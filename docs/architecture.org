@@ -34,7 +34,8 @@ actions.
   buffer completion to recent-use ordering and case-insensitive name matching.
   The native power monitor reuses its blocking input loop for kernel power-supply
   events. It calls the bootstrap to refresh the Sway title and requests one quiet
-  =power-plug= cue through E16's bounded feedback client per new USB connection
+  =bell-terminal= cue (one native 100 ms rumble) through E16's bounded feedback
+  client per new USB connection
   that starts charging. USB PRESENT owns that latch; battery Charging owns the
   title's =+= prefix. Startup connections and full/inhibited oscillation stay quiet.
   No timer, daemon or suspend-policy change is added. This branch adds that

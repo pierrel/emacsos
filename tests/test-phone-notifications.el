@@ -298,7 +298,7 @@
      (cl-letf (((symbol-function 'make-process)
                 (lambda (&rest args) (setq command (plist-get args :command)) nil)))
        (emacsos-notifications-feedback 'power "Charger started charging" "power-fixture")
-       (should (equal command '("/usr/bin/fbcli" "--event=power-plug" "--profile=quiet"
-                               "--timeout=1" "--watch=3")))
+       (should (equal command '("/usr/bin/fbcli" "--event=bell-terminal" "--profile=quiet"
+                               "--timeout=-1" "--watch=3")))
        (should-not emacsos-notifications--unread)
        (should-not (emacsos-notifications--alerts (emacsos-notifications--rows)))))))
