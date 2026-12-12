@@ -2,6 +2,7 @@
 """Handle phone wake input and the fixed native suspend policy."""
 
 import hashlib
+import errno
 import shlex
 import fcntl
 import os
@@ -9,6 +10,7 @@ from pathlib import Path
 import pwd
 import re
 import select
+import socket
 import stat
 import struct
 import subprocess
@@ -20,6 +22,7 @@ RUNTIME = Path('/run/emacsos-ui')
 INPUTS = {'axp20x-pek': 116, 'gpio-keys': 143}
 POWER_SYSFS = Path('/sys/power')
 SUPPLY = Path('/sys/class/power_supply/axp20x-usb')
+BATTERY = Path('/sys/class/power_supply/axp20x-battery')
 MODEM = Path('/sys/devices/platform/soc/1c1b000.usb')
 CALL = '/usr/local/sbin/emacsos-openrc-call'
 WAKEUP = 1 << 29
@@ -223,6 +226,77 @@ def entry():
             os.close(fd)
 
 
+def power_state():
+    """Read fixed kernel state; unknown input must not invent a plug edge."""
+    present = read_limited(SUPPLY / 'present', 16).strip()
+    if present not in (b'0', b'1'):
+        raise ValueError('external power state is unknown')
+    return present == b'1', read_limited(BATTERY / 'status', 32).strip() == b'Charging'
+
+
+class ChargingFeedback:
+    """Latch once per USB connection; an already connected startup stays quiet."""
+    def __init__(self):
+        self.cued = True
+        # A stable kernel sequence brackets the snapshot. If events keep racing,
+        # stay quiet until a later observed unplug rather than guess an edge.
+        for _ in range(3):
+            before = int(read_limited(Path('/sys/kernel/uevent_seqnum'), 32))
+            try:
+                connected = power_state()[0]
+            except (OSError, ValueError):
+                connected = True
+            self.sequence = int(read_limited(Path('/sys/kernel/uevent_seqnum'), 32))
+            if before == self.sequence:
+                self.cued = connected
+                break
+
+    def receive(self, source):
+        try:
+            packet, _, flags, sender = source.recvmsg(8192)
+        except BlockingIOError:
+            return
+        except OSError as error:
+            if error.errno != errno.ENOBUFS:
+                raise
+            self.__init__()  # Lost history is a quiet current baseline, never replay.
+            syslog.syslog(syslog.LOG_WARNING, 'emacsos-power-monitor: power event history lost')
+            return
+        if not flags & socket.MSG_TRUNC:
+            self.handle(packet, sender)
+
+    def handle(self, packet, sender):
+        if sender[0] != 0:  # Only the kernel may supply power events.
+            return
+        fields = dict(part.split(b'=', 1) for part in packet.split(b'\0') if b'=' in part)
+        if (not fields.get(b'SEQNUM', b'').isdigit()
+                or int(fields[b'SEQNUM']) <= self.sequence):
+            return
+        if (fields.get(b'SUBSYSTEM') != b'power_supply'
+                or fields.get(b'POWER_SUPPLY_NAME') not in (b'axp20x-usb', b'axp20x-battery')):
+            return
+        try:
+            present, charging = power_state()
+        except (OSError, ValueError):
+            return
+        # Preserve a queued unplug edge even if sysfs already shows the next plug.
+        disconnected = (fields.get(b'POWER_SUPPLY_NAME') == b'axp20x-usb'
+                        and fields.get(b'POWER_SUPPLY_PRESENT') == b'0')
+        if disconnected or not present:
+            self.cued = False
+        cue = not disconnected and present and charging and not self.cued
+        if cue:
+            self.cued = True  # Never replay an uncertain client attempt.
+        try:
+            subprocess.run([
+                '/usr/bin/emacsclient',
+                '--server-file=/var/lib/emacsos-lab/.emacs.d/server/emacsos-openrc',
+                '--eval', '(emacsos-pinephone-power-changed ' + ('t)' if cue else 'nil)')],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2, check=True)
+        except (OSError, subprocess.SubprocessError):
+            syslog.syslog(syslog.LOG_WARNING, 'emacsos-power-monitor: charging title/cue unavailable')
+
+
 def main():
     if os.geteuid() != 0 or len(sys.argv) != 2:
         fail('fixed root entry is required')
@@ -253,6 +327,11 @@ def main():
             inputs[fd] = (expected, key)
     if found != set(INPUTS):
         fail('required wake input is absent')
+    # Reuse the input loop and kernel wake protection, with no periodic polling.
+    power_events = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM | socket.SOCK_NONBLOCK, 15)
+    power_events.bind((0, 1))
+    guard.register(power_events.fileno(), select.EPOLLIN | WAKEUP)
+    charging_feedback = ChargingFeedback()
     user = pwd.getpwnam('emacsos-lab')
     os.initgroups(user.pw_name, user.pw_gid)
     os.setresgid(user.pw_gid, user.pw_gid, user.pw_gid)
@@ -267,6 +346,9 @@ def main():
         presses = 0
         wake = False
         for fd, flags in ready:
+            if fd == power_events.fileno():
+                charging_feedback.receive(power_events)
+                continue
             if flags & (select.EPOLLHUP | select.EPOLLERR):
                 fail('power source disappeared')
             if fd not in inputs:

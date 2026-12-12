@@ -176,6 +176,7 @@ recorded separately. Storage failure suppresses the feedback request."
              (command (pcase source
                         ((or 'sms 'assist) '("message-new-sms" "1" "4" 5))
                         ('call '("phone-incoming-call" "2" "3" 4))
+                        ('power '("power-plug" "1" "3" 4))
                         (_ (error "Unsupported feedback source"))))
              process output timer)
         (emacsos-notifications--record source reason "vibration-requested" id)

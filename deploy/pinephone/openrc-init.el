@@ -214,14 +214,29 @@ every agent-config load."
   "Platform function run after each persistent agent-config load attempt.")
 
 (defun emacsos-pinephone-battery-status ()
-  "Return the PinePhone kernel's capacity for native battery display."
+  "Return kernel capacity and a charging prefix for native battery display."
   ;; AXP20X exposes capacity, not the full/now pair used by battery-linux-sysfs.
-  (list (cons ?p (condition-case nil
+  (list (cons ?b (condition-case nil
+                     (with-temp-buffer
+                       (insert-file-contents
+                        "/sys/class/power_supply/axp20x-battery/status")
+                       (if (equal (string-trim (buffer-string)) "Charging") "+" ""))
+                   (file-error "")))
+        (cons ?p (condition-case nil
                      (with-temp-buffer
                        (insert-file-contents
                         "/sys/class/power_supply/axp20x-battery/capacity")
                        (string-trim (buffer-string)))
                    (file-error "N/A")))))
+
+(defun emacsos-pinephone-power-changed (charging-started)
+  "Refresh the title; request a quiet cue only for CHARGING-STARTED."
+  (battery-update)
+  (when charging-started
+    (require 'phone-notifications)
+    ;; Power feedback is diagnostic, not a new unread message in Notifications.
+    (emacsos-notifications-feedback
+     'power "Charger started charging" (format "power-%s" (format-time-string "%s%N")))))
 
 (defun emacsos-pinephone-status-title ()
   "Refresh local time and battery together in the EmacsOS Sway tab."
@@ -231,7 +246,7 @@ every agent-config load."
         display-time-default-load-average nil
         display-time-mail-function #'ignore
         battery-status-function #'emacsos-pinephone-battery-status
-        battery-mode-line-format "%p%%"
+        battery-mode-line-format "%b%p%%"
         frame-title-format '("EmacsOS " display-time-string battery-mode-line-string))
   ;; The separate battery timer can remain triggered after an interrupted
   ;; handler.  Use the clock's native update hook for both title values.

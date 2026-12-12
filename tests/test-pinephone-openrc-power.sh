@@ -139,7 +139,7 @@ s = Path('/source/power-monitor').read_text()
 a = s.index('def verify_input('); b = s.index('def require_capability()', a)
 s = s[:a] + "def verify_input(fd, name, key):\n    assert stat.S_ISFIFO(os.fstat(fd).st_mode)\n\n" + s[b:]
 a = s.index('    found = set()'); b = s.index("    user = pwd.getpwnam", a)
-s = s[:a] + "    inputs = {}\n    for label, (name, key) in zip((3, 5), INPUTS.items()):\n        fd = os.open('/tmp/wake-input-' + str(label), os.O_RDWR | os.O_NONBLOCK)\n        guard.register(fd, select.EPOLLIN | WAKEUP)\n        inputs[fd] = (name, key)\n" + s[b:]
+s = s[:a] + "    power_events = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)\n    inputs = {}\n    for label, (name, key) in zip((3, 5), INPUTS.items()):\n        fd = os.open('/tmp/wake-input-' + str(label), os.O_RDWR | os.O_NONBLOCK)\n        guard.register(fd, select.EPOLLIN | WAKEUP)\n        inputs[fd] = (name, key)\n" + s[b:]
 p.write_text(s); p.chmod(0o755)
 MONITOR_FIXTURE
 mkfifo /tmp/wake-input-3 /tmp/wake-input-5
