@@ -43,6 +43,7 @@ class ChargingTests(unittest.TestCase):
         feedback.handle(event('axp20x-usb', 1), (0, 1))
         for state in [(True, True), (True, False), (True, True)] * 3:
             self.state = state
+            feedback.handle(event('axp20x-usb', 1), (0, 1))
             feedback.handle(event(), (0, 1))
         self.assertEqual(self.cue_count(), 1)
         # Restart while plugged, including a full/inhibited baseline, is quiet.
@@ -76,6 +77,30 @@ class ChargingTests(unittest.TestCase):
         feedback.handle(event('axp20x-usb', 1), (0, 1))
         self.assertEqual(self.cue_count(), 2)
 
+    def test_queued_offline_snapshots_do_not_duplicate_reconnect_cue(self):
+        feedback = Feedback()
+        self.state = (True, True)
+        feedback.handle(event('axp20x-usb', 1, sequence=11), (0, 1))
+        # These offline snapshots were queued before a fast physical replug.
+        feedback.handle(event('axp20x-usb', 0, sequence=12), (0, 1))
+        feedback.handle(event(sequence=13), (0, 1))
+        feedback.handle(event('axp20x-usb', 0, sequence=14), (0, 1))
+        feedback.handle(event('axp20x-usb', 1, sequence=15), (0, 1))
+        self.assertEqual(self.cue_count(), 2)
+
+    def test_battery_snapshot_cannot_rearm_a_connection_ahead_of_usb_events(self):
+        feedback = Feedback()
+        self.state = (True, True)
+        feedback.handle(event('axp20x-usb', 1), (0, 1))
+        self.state = (False, False)
+        feedback.handle(event(), (0, 1))
+        self.state = (True, True)
+        feedback.handle(event(), (0, 1))
+        self.assertEqual(self.cue_count(), 1)
+        feedback.handle(event('axp20x-usb', 0), (0, 1))
+        feedback.handle(event('axp20x-usb', 1), (0, 1))
+        self.assertEqual(self.cue_count(), 2)
+
     def test_startup_queued_edges_are_older_than_baseline(self):
         self.state = (True, True)
         feedback = Feedback()
@@ -92,7 +117,7 @@ class ChargingTests(unittest.TestCase):
                         read_limited=lambda *args: next(sequences)):
             feedback = Feedback()
         self.state = (True, True)
-        feedback.handle(event(sequence=11), (0, 1))
+        feedback.handle(event('axp20x-usb', 1, sequence=11), (0, 1))
         self.assertEqual(self.cue_count(), 1)
 
     def test_overflow_rebaselines_quietly_and_truncation_cannot_cue(self):
@@ -125,8 +150,8 @@ class ChargingTests(unittest.TestCase):
         feedback = Feedback()
         self.state = (True, True)
         with patch.object(subprocess, 'run', side_effect=subprocess.TimeoutExpired('fixture', 2)) as run:
-            feedback.handle(event(), (0, 1))
-            feedback.handle(event(), (0, 1))
+            feedback.handle(event('axp20x-usb', 1), (0, 1))
+            feedback.handle(event('axp20x-usb', 1), (0, 1))
         self.assertTrue(run.call_args_list[0].args[0][-1].endswith(' t)'))
         self.assertTrue(run.call_args_list[1].args[0][-1].endswith(' nil)'))
         self.assertEqual(run.call_args.kwargs['timeout'], 2)

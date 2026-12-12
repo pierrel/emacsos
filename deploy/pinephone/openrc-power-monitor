@@ -237,6 +237,7 @@ def power_state():
 class ChargingFeedback:
     """Latch once per USB connection; an already connected startup stays quiet."""
     def __init__(self):
+        self.connected = True
         self.cued = True
         # A stable kernel sequence brackets the snapshot. If events keep racing,
         # stay quiet until a later observed unplug rather than guess an edge.
@@ -248,6 +249,7 @@ class ChargingFeedback:
                 connected = True
             self.sequence = int(read_limited(Path('/sys/kernel/uevent_seqnum'), 32))
             if before == self.sequence:
+                self.connected = connected
                 self.cued = connected
                 break
 
@@ -275,19 +277,19 @@ class ChargingFeedback:
         if (fields.get(b'SUBSYSTEM') != b'power_supply'
                 or fields.get(b'POWER_SUPPLY_NAME') not in (b'axp20x-usb', b'axp20x-battery')):
             return
-        # Preserve a trusted unplug even when battery reads fail or sysfs has
-        # already advanced to the next plug.
-        disconnected = (fields.get(b'POWER_SUPPLY_NAME') == b'axp20x-usb'
-                        and fields.get(b'POWER_SUPPLY_PRESENT') == b'0')
-        if disconnected:
-            self.cued = False
+        # Queued battery snapshots can see a later plug. Only the trusted USB
+        # presence stream may rearm a connection, even when battery reads fail.
+        if fields.get(b'POWER_SUPPLY_NAME') == b'axp20x-usb':
+            if fields.get(b'POWER_SUPPLY_PRESENT') == b'0':
+                self.connected = False
+                self.cued = False
+            elif fields.get(b'POWER_SUPPLY_PRESENT') == b'1':
+                self.connected = True
         try:
             present, charging = power_state()
         except (OSError, ValueError):
             return
-        if not present:
-            self.cued = False
-        cue = not disconnected and present and charging and not self.cued
+        cue = self.connected and present and charging and not self.cued
         if cue:
             self.cued = True  # Never replay an uncertain client attempt.
         try:
