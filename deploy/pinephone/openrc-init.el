@@ -224,7 +224,7 @@ every agent-config load."
                    (file-error "N/A")))))
 
 (defun emacsos-pinephone-status-title ()
-  "Show local time and battery beside EmacsOS in its Sway tab."
+  "Refresh local time and battery together in the EmacsOS Sway tab."
   (require 'time)
   (require 'battery)
   (setq display-time-format "%H:%M"
@@ -233,8 +233,11 @@ every agent-config load."
         battery-status-function #'emacsos-pinephone-battery-status
         battery-mode-line-format "%p%%"
         frame-title-format '("EmacsOS " display-time-string battery-mode-line-string))
+  ;; The separate battery timer can remain triggered after an interrupted
+  ;; handler.  Use the clock's native update hook for both title values.
+  (display-battery-mode -1)
+  (add-hook 'display-time-hook #'battery-update)
   (display-time-mode 1)
-  (display-battery-mode 1)
   ;; EmacsOS sets an explicit frame name during window setup.  Clear it after
   ;; that setup so native time/battery updates can refresh the Sway title.
   (set-frame-parameter nil 'name nil))
