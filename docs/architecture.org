@@ -38,6 +38,9 @@ actions.
   client per new USB connection
   that starts charging. USB PRESENT owns that latch; battery Charging owns the
   title's =+= prefix. Startup connections and full/inhibited oscillation stay quiet.
+  One bounded native client runs asynchronously; the existing epoll loop reaps
+  it through its pidfd, so a busy Emacs cannot delay power/ring input. Pending
+  refreshes coalesce; distinct connection cues are counted and attempted once.
   No timer, daemon or suspend-policy change is added. This branch adds that
   internal E1→E16 path; the component diagram's external boundaries are unchanged.
 - *E2 Local chat client.* [[file:../chat.el][chat.el]] sends =POST /chat= and
