@@ -291,3 +291,14 @@
         (emacsos-notifications-record 'system "Synthetic later alert")))
      (should (string-match-p "Notifications unavailable"
                              (emacsos-notifications-mode-line-string))))))
+
+(ert-deftest notifications-power-cue-is-quiet-and-does-not-create-unread-alert ()
+  (notifications-test-journal
+   (let (command)
+     (cl-letf (((symbol-function 'make-process)
+                (lambda (&rest args) (setq command (plist-get args :command)) nil)))
+       (emacsos-notifications-feedback 'power "Charger started charging" "power-fixture")
+       (should (equal command '("/usr/bin/fbcli" "--event=bell-terminal" "--profile=quiet"
+                               "--timeout=-1" "--watch=3")))
+       (should-not emacsos-notifications--unread)
+       (should-not (emacsos-notifications--alerts (emacsos-notifications--rows)))))))

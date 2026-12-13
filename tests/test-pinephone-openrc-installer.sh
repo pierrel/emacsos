@@ -48,6 +48,10 @@ for name in os.el emacsos-typography.el chat.el assist-web.el assist-web-git.el 
     install -o user -g user -m 0600 "/repo/$name" \
         "/home/user/.cache/emacsos-openrc-stage/$name"
 done
+if grep -q '  phone-contacts\.el$' /source/openrc-manifest.sha256; then
+    install -o user -g user -m 0600 /repo/phone-contacts.el \
+        /home/user/.cache/emacsos-openrc-stage/phone-contacts.el
+fi
 install -o user -g user -m 0600 /repo/server/emacsos_server/sms_forward.py \
     /home/user/.cache/emacsos-openrc-stage/sms_forward.py
 printf '%s\n' test-assist-web-token \
