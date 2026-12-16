@@ -64,7 +64,7 @@
 (defvar-local emacsos-tables--revealed nil
   "(WINDOW START END) markers of the table shown raw for editing, or nil.")
 (defvar-local emacsos-tables--hidden nil
-  "Start markers of wide tables skipped because they were folded.")
+  "Source markers of folded tables or rows awaiting visible presentation.")
 (defvar-local emacsos-tables--edited nil
   "Start markers of wrapped tables an edit touched, to open after the command.")
 (defvar-local emacsos-tables--pre-point nil
@@ -712,6 +712,7 @@ Opening is left to `post-command-hook' to keep redraws out of edits."
     ;; Folding changes visibility without editing text.
     (dolist (ov (emacsos-tables--overlays))
       (when (invisible-p (overlay-start ov))
+        (push (copy-marker (overlay-start ov)) emacsos-tables--hidden)
         (delete-overlay ov)))
     (when (cl-some (lambda (marker) (not (invisible-p marker)))
                    emacsos-tables--hidden)
