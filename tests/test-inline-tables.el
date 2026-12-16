@@ -200,3 +200,18 @@
       (dolist (text (list body sticky))
         (should (equal (plist-get (get-text-property 0 'face text) :inherit)
                        '(fixed-pitch org-table)))))))
+
+(ert-deftest inline-markdown-tab-crosses-rows-and-skips-header-divider ()
+  (inline-test-buffer
+    (insert "| A | B |\n|---|---|\n| one | two |\n| three | four |\nafter\n")
+    (let ((literal (buffer-string)))
+      (emacsos--chat-present-markdown-1 1 (- (point-max) 6))
+      (emacsos-tables--refresh)
+      (goto-char 1)
+      (emacsos-tables-edit)
+      (search-forward "B")
+      (backward-char)
+      (dolist (cell '("one" "two" "three" "four" "after"))
+        (emacsos-tables-next-cell)
+        (should (looking-at-p cell)))
+      (should (equal literal (buffer-substring-no-properties 1 (point-max)))))))

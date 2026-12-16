@@ -40,8 +40,10 @@
 (defun emacsos-tables-next-cell ()
   "Move to the next Markdown source cell without realigning or rewriting it."
   (interactive)
-  (unless (search-forward "|" (line-end-position) t)
+  (when (or (not (search-forward "|" (line-end-position) t))
+            (looking-at-p "[ \t]*$"))
     (forward-line 1)
+    (while (and (emacsos-tables--rule-p) (zerop (forward-line 1))))
     (search-forward "|" (line-end-position) t))
   (skip-chars-forward " "))
 (defvar emacsos-tables-copy-map)
