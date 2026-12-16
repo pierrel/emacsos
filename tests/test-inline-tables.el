@@ -175,3 +175,28 @@
             (org-modern--update-label-face)
             (should-not (face-attribute 'org-modern-label :box nil t)))
         (set-face-attribute 'org-modern-label nil :box box)))))
+
+(ert-deftest inline-sticky-newline-before-row-and-after-table-boundary ()
+  (inline-test-buffer
+    (insert inline-test-source "after\n")
+    (emacsos--chat-present-markdown-1 1 (- (point-max) 6))
+    (emacsos-tables--refresh)
+    (goto-char 1)
+    (forward-line 2)
+    (let ((before-row (1- (point))))
+      (should (eq (char-after before-row) ?\n))
+      (emacsos-tables--update-sticky (selected-window) before-row)
+      (should (window-parameter nil 'header-line-format)))
+    (emacsos-tables--update-sticky (selected-window) (cdr (car emacsos-tables--ranges)))
+    (should-not (window-parameter nil 'header-line-format))))
+
+(ert-deftest inline-body-and-sticky-padding-use-the-same-fixed-pitch-base ()
+  (inline-test-buffer
+    (insert inline-test-source)
+    (emacsos--chat-present-markdown-1 1 (point-max))
+    (let* ((layout (emacsos-tables--layout (emacsos-tables--parse 1 (1- (point-max))) 40))
+           (body (car (nth 2 layout)))
+           (sticky (nth 2 (nth 2 layout))))
+      (dolist (text (list body sticky))
+        (should (equal (plist-get (get-text-property 0 'face text) :inherit)
+                       '(fixed-pitch org-table)))))))

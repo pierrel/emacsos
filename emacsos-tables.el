@@ -262,11 +262,12 @@ Words longer than WIDTH are broken across lines."
     (or (nreverse lines) (list ""))))
 
 (defconst emacsos-tables--face
-  '(:inherit org-table :inverse-video nil :overline nil :underline nil
+  '(:inherit (fixed-pitch org-table) :inverse-video nil :overline nil :underline nil
     :box nil :strike-through nil)
   "Base face for wrapped tables.
 A display string inherits the source face; explicit decoration values
-keep table borders independent of inherited source styling.")
+keep table borders independent of inherited source styling. The fixed-pitch
+base also gives header padding the same metrics as source-row padding.")
 
 (defun emacsos-tables--border (margin left middle right fitted)
   "Return a border line: MARGIN, then LEFT, MIDDLE, and RIGHT around FITTED."
@@ -399,7 +400,7 @@ bars cannot be reused."
 
 (defun emacsos-tables--available (window)
   "Return how many table characters fit across WINDOW."
-  (window-max-chars-per-line window 'org-table))
+  (window-max-chars-per-line window 'fixed-pitch))
 
 (defun emacsos-tables--overlays (&optional window beg end)
   "Return this mode's overlays, limited to WINDOW and BEG..END when given."
@@ -511,6 +512,9 @@ temporarily replaces a buffer header while its table is scrolled at the top."
              (emacsos-tables--sticky-p (window-parameter window 'header-line-format)))
     (let* ((start (or start (window-start window)))
            (header (with-current-buffer (window-buffer window)
+                     ;; Redisplay may start at the newline before a wrapped row.
+                     (when (eq (char-after start) ?\n)
+                       (setq start (min (point-max) (1+ start))))
                      (and emacsos-tables-mode
                           (cl-some (lambda (ov)
                                      (and (eq (overlay-get ov 'window) window)

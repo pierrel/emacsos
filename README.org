@@ -398,6 +398,7 @@ cd emacsos
 make install-desktop
 #+end_src
 
+<<inline-tables>>
 Org buffers use bundled, unmodified [[https://github.com/minad/org-modern/tree/0.8][org-modern 0.8]] (GPL-3.0-or-later;
 see =org-modern-LICENSE=). This standalone release needs no compatibility package.
 The shared =emacsos-tables.el= adapts [[https://gist.github.com/pierrel/0565252859a3f5585176b48398d5187d][Pierre's Org table wrapping example]],
@@ -631,15 +632,9 @@ Use the existing thread refresh (=C-c a g=) to fetch missing referenced assets o
 revalidate cached bytes. Editable workspace files take precedence and are never
 overwritten by asset downloads. Maps remain readable render-fence source.
 
-Complete pipe tables with a Markdown separator row become explicit table
-objects. Open one to see aligned fixed-pitch columns in an isolated view.
+Complete pipe tables with a Markdown separator row use the shared
+[[inline-tables][inline table presentation]], including per-window wrapping and sticky headers.
 Separator rows may omit the trailing pipe; short data rows get empty cells.
-The fixed header provides 40-pixel touch controls for Back, Left and Right; arrow keys scroll
-horizontally and =C-c b= returns. Conversation prose stays wrapped and copied,
-stored and unsent text stays unchanged. The table view is a snapshot, so reopen
-it after a conversation refresh. Back releases the temporary table buffer even if the source conversation was closed.
-Ordinary Org tables retain their existing
-Org behavior.
 
 Downloaded files are disposable local cache copies, separate from Git. Only
 refresh requests them; rendering and idle time make no asset requests or retries.
@@ -666,8 +661,7 @@ caches on redraw/removal/buffer close. Image snapshots flush their displayed
 raster before explicit Fit/1:1 and on close. Native zoom can retain intermediate
 cache variants. This is an admission limit, not an exact process
 memory ceiling. Byte/count/pixel limits still
-produce file links when exceeded. Larger or unsupported images remain file links. Oversized
-aligned table output falls back to its literal source in the table view.
+produce file links when exceeded. Larger or unsupported images remain file links.
 
 An offline native specimen is in
 =previews/conversation-rendering/preview.el=. Run it in a fresh isolated Emacs
