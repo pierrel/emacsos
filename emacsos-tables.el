@@ -106,7 +106,7 @@ BEG is the start of the first row's line and END the end of the last row."
            (and (looking-at-p "[ \t]*|.*|[ \t]*$")
                 (zerop (forward-line 1))
                 (< (point) (cdr range))
-                (emacsos-tables--rule-p)
+                (emacsos-tables--markdown-divider-p)
                 (progn
                   (forward-line 1)
                   (let ((valid t))
@@ -139,10 +139,12 @@ BEG is the start of the first row's line and END the end of the last row."
       (nreverse tables))))
 
 (defun emacsos-tables-register (beg end)
-  "Register complete conversation table BEG..END for inline presentation."
+  "Register complete table BEG..END for inline presentation.
+A supplied marker retains its insertion type, so message endpoints exclude
+later transcript insertions. Scalar endpoints track editable source insertions."
   (unless emacsos-tables-mode (emacsos-tables-mode 1))
   (unless (emacsos-tables--bounds-at beg)
-    (push (cons (copy-marker beg) (copy-marker (if (eq (char-before end) ?\n) (1- end) end) t))
+    (push (cons (copy-marker beg) (copy-marker (if (eq (char-before end) ?\n) (1- end) end) (if (markerp end) (marker-insertion-type end) t)))
           emacsos-tables--ranges))
   (emacsos-tables--schedule))
 
@@ -186,22 +188,42 @@ Hidden text, such as a link's target, is left out, matching the display."
         (setq pos next)))
     (apply #'concat (nreverse parts))))
 
-(defun emacsos-tables--rule-p ()
-  "Return non-nil for a complete Org or Markdown divider on this source line."
-  (let ((line (buffer-substring-no-properties (line-beginning-position) (line-end-position))))
-    (and (string-match-p "\\`[ \t]*|[-+|: \t]*\\'" line)
-         (string-match-p "-" line))))
+(defun emacsos-tables--markdown-divider-p ()
+  "Return non-nil for Markdown divider syntax on the current line."
+  (looking-at-p
+   "[ \t]*|[ \t]*:?-+[ \t]*:?\\(?:[ \t]*|[ \t]*:?-+[ \t]*:?\\)*[ \t]*|?[ \t]*$"))
+
+(defun emacsos-tables--rule-p (&optional separator)
+  "Return non-nil for a semantic divider on this source line.
+Org uses its native hline predicate. Markdown dividers occur only on the
+header boundary, supplied as SEPARATOR or found in registered tables."
+  (if (derived-mode-p 'org-mode)
+      (org-at-table-hline-p)
+    (and (emacsos-tables--markdown-divider-p)
+         (let ((line (line-beginning-position)))
+           (if separator
+               (= line separator)
+             (save-restriction
+               (widen)
+               (cl-some (lambda (range)
+                          (save-excursion
+                            (goto-char (car range))
+                            (forward-line 1)
+                            (= (point) line)))
+                        emacsos-tables--ranges)))))))
 
 (defun emacsos-tables--parse (beg end)
   "Return (INDENT . ROWS) for the table from BEG to END.
 Each row is the symbol `rule' or a list of cell strings."
   (save-excursion
     (goto-char beg)
-    (let ((indent (current-indentation)) rows done)
+    (let ((indent (current-indentation))
+          (separator (save-excursion (forward-line 1) (point)))
+          rows done)
       (while (not done)
         (let ((line-end (line-end-position)))
           (skip-chars-forward " \t")
-          (if (emacsos-tables--rule-p)
+          (if (emacsos-tables--rule-p separator)
               (push 'rule rows)
             (forward-char 1)
             (let ((start (point)) cells)
@@ -334,11 +356,13 @@ bars cannot be reused."
   (pcase-let* ((`(,indent . ,rows) parsed)
                (data (cl-remove 'rule rows))
                (columns (apply #'max 1 (mapcar #'length data)))
-               (widths (cl-loop for c below columns
-                                collect (apply #'max 0
-                                               (mapcar (lambda (row)
-                                                         (string-width (or (nth c row) "")))
-                                                       data))))
+               (widths (let ((maxima (make-vector columns 0)))
+                         (dolist (row data)
+                           (cl-loop for cell in row for column from 0 do
+                                    (aset maxima column
+                                          (max (aref maxima column)
+                                               (string-width cell)))))
+                         (append maxima nil)))
                ;; Each column has a bar and a space either side of its text.
                (budget (- available indent 1 (* 3 columns)))
                (fitted (emacsos-tables--allocate widths budget)))
@@ -354,9 +378,10 @@ bars cannot be reused."
                           (emacsos-tables--header-line
                            (nth first-data rows) fitted margin))))
         (cl-loop
-         for row in rows
+         for tail on rows
+         for row = (car tail)
          for i from 0
-         for next = (nth (1+ i) rows)
+         for next = (cadr tail)
          for below-header = (and sticky (>= i header-end) sticky)
          collect
          (if (eq row 'rule)
@@ -725,6 +750,10 @@ Opening is left to `post-command-hook' to keep redraws out of edits."
     (cancel-timer emacsos-tables--timer)
     (setq emacsos-tables--timer nil)))
 
+(defun emacsos-tables--disable ()
+  "Release presentation before a major mode discards buffer-local state."
+  (emacsos-tables-mode -1))
+
 ;;;; Mode
 
 ;;;###autoload
@@ -743,6 +772,7 @@ source until point leaves; read-only tables remain styled."
     (cancel-timer emacsos-tables--timer)
     (setq emacsos-tables--timer nil))
   (let ((hooks '((kill-buffer-hook . emacsos-tables--cancel-timer)
+                 (change-major-mode-hook . emacsos-tables--disable)
                  (after-change-functions . emacsos-tables--after-change)
                  (window-size-change-functions . emacsos-tables--schedule-window)
                  (window-buffer-change-functions . emacsos-tables--schedule-window)

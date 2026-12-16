@@ -627,7 +627,7 @@ Each image has at most 4,194,304 source pixels; scaling does not reduce that cap
             (while (and (< (point) end) (looking-at "[ \t]*|[^\n]+|[ \t]*$"))
               (forward-line 1))
             (put-text-property start (point) 'emacsos--chat-verbatim t)
-            (emacsos-tables-register start (min end (point)))))))))
+            (emacsos-tables-register start (if (>= (point) end) end (point)))))))))
 
 (defun emacsos-conversation--file-display (path remaining)
   "Return bounded local image or accurate file-link display for PATH."
@@ -798,7 +798,7 @@ characters remain unchanged."
                                       ?\s)))))
               (forward-line 1)))
 
-          (emacsos-conversation--tables (point-min) (point-max))
+          (emacsos-conversation--tables (point-min) end)
           (emacsos-conversation--render-files (point-min) (point-max))
 
           ;; Inline code wins: later passes skip ranges marked verbatim.
@@ -896,7 +896,10 @@ Presentation is best-effort and never interrupts chat lifecycle code."
              'emacsos-chat-assistant-role-face)))
         (with-silent-modifications
           (remove-text-properties prefix-start end '(line-prefix nil wrap-prefix nil)))
-        (emacsos--chat-present-markdown-1 body-start end)
+        (let ((boundary (copy-marker end nil)))
+          (unwind-protect
+              (emacsos--chat-present-markdown-1 body-start boundary)
+            (set-marker boundary nil)))
         (when (derived-mode-p 'emacsos-assist-web-mode)
           (with-silent-modifications
             (put-text-property prefix-start body-start 'display "")
