@@ -1,0 +1,204 @@
+;;; test-gestures.el --- Native gesture integration -*- lexical-binding: t; -*-
+(require 'ert)
+(require 'os)
+(require 'org)
+
+(defun emacsos-test-gesture-position (point &optional window)
+  "Construct a text position for POINT in WINDOW, without a display server."
+  (list (or window (selected-window)) point '(10 . 10) 0 nil point '(0 . 0)))
+
+(defun emacsos-test-gesture-translate (start end &optional canceled)
+  "Translate raw native touch from START to END, optionally CANCELED."
+  (let* ((current-key-remap-sequence
+          (vector (list 'touchscreen-begin (cons 1 start))))
+         (events (list (list 'touchscreen-end (cons 1 end) canceled)))
+         (touch-screen-current-tool nil)
+         (touch-screen-aux-tool nil)
+         (touch-screen-current-timer nil))
+    (cl-letf (((symbol-function 'read-event) (lambda (&rest _) (pop events))))
+      (touch-screen-translate-touch nil))))
+
+(defmacro emacsos-test-with-gestures (&rest body)
+  "Run BODY with a fresh visible Org buffer and native gesture mode."
+  `(save-window-excursion
+     (with-temp-buffer
+       (switch-to-buffer (current-buffer))
+       (org-mode)
+       (emacsos-gesture-mode 1)
+       (unwind-protect (progn ,@body)
+         (emacsos-gesture-mode -1)))))
+
+(defun emacsos-test-gesture-run (start end)
+  "Deliver native touch START through END and its resulting command."
+  (let* ((keys (emacsos-test-gesture-translate
+                (emacsos-test-gesture-position start)
+                (emacsos-test-gesture-position end)))
+         (last-input-event (aref keys 0)))
+    (call-interactively (key-binding keys) nil keys)
+    keys))
+
+(ert-deftest emacsos-gesture-native-tap-folds-same-heading ()
+  (emacsos-test-with-gestures
+   (insert "* Heading\nBody\n** Child\nChild body\n* Next\nOther\n")
+   (goto-char 1)
+   (should-not (org-fold-folded-p 11))
+   (should (eq (caar (append (emacsos-test-gesture-run 3 6) nil)) 'emacsos-gesture))
+   (should (org-fold-folded-p 11))
+   (emacsos-test-gesture-run 3 6)
+   (should-not (org-fold-folded-p 11))
+   (should-not (org-fold-folded-p 26))
+   (should (eq (caar (append (emacsos-test-gesture-translate
+                             (emacsos-test-gesture-position 3)
+                             (emacsos-test-gesture-position 37)) nil)) 'mouse-1))))
+
+(ert-deftest emacsos-gesture-native-tap-checkbox-and-different-targets ()
+  (emacsos-test-with-gestures
+   (insert "* Heading\n- [ ] One\n- [ ] Two\n")
+   (emacsos-test-gesture-run 13 14)
+   (should (string-match-p "\\[X\\] One" (buffer-string)))
+   (dolist (positions '((3 13) (13 23) (3 21)))
+     (let ((keys (emacsos-test-gesture-translate
+                  (emacsos-test-gesture-position (car positions))
+                  (emacsos-test-gesture-position (cadr positions)))))
+       (should (eq (caar (append keys nil)) 'mouse-1))))))
+
+(ert-deftest emacsos-gesture-rejected-canceled-and-unhandled-native-fallback ()
+  (emacsos-test-with-gestures
+   (insert "Plain prose\n")
+   (should (equal (emacsos-gesture-recognize '(touchscreen-begin)) '(incomplete)))
+   (should (equal (emacsos-gesture-recognize '(key)) '(rejected)))
+   (let* ((position (emacsos-test-gesture-position 3))
+          (disabled (progn (emacsos-gesture-mode -1)
+                           (emacsos-test-gesture-translate position position)))
+          (enabled (progn (emacsos-gesture-mode 1)
+                          (emacsos-test-gesture-translate position position))))
+     (should (equal disabled enabled))
+     (should (equal (emacsos-test-gesture-translate position position t) "")))))
+
+(ert-deftest emacsos-gesture-dispatch-origin-and-independent-mode-extension ()
+  (emacsos-test-with-gestures
+   (insert "Target")
+   (let* ((origin (current-buffer))
+          (window (selected-window))
+          (emacsos-gesture-dispatches nil)
+          (recognizers (copy-tree emacsos-gesture-definitions))
+          hit)
+     (fundamental-mode)
+     (emacsos-define-gesture-dispatch 'test
+       :gesture 'tap :mode 'fundamental-mode
+       :when (lambda (context) (and (eq (current-buffer) origin)
+                                   (plist-get context :start)))
+       :action (lambda (target) (setq hit (cons (current-buffer) target))))
+     (with-temp-buffer
+       (let* ((keys (emacsos-test-gesture-translate
+                     (emacsos-test-gesture-position 1 window)
+                     (emacsos-test-gesture-position 2 window)))
+              (last-input-event (aref keys 0)))
+         (call-interactively (key-binding keys) nil keys)))
+     (should (equal hit (cons origin 1)))
+     (should (equal recognizers emacsos-gesture-definitions)))))
+
+(ert-deftest emacsos-gesture-native-links-and-interactive-bindings-preserved ()
+  (emacsos-test-with-gestures
+   (insert "* [[https://example.invalid][Link]] Title\nBody\n")
+   (font-lock-ensure)
+   (let ((keys (emacsos-test-gesture-translate
+                (emacsos-test-gesture-position 10)
+                (emacsos-test-gesture-position 10))))
+     (should (eq (caar (append keys nil)) 'mouse-2)))
+   (erase-buffer)
+   (insert "* Heading\nBody\n")
+   (let ((map (make-sparse-keymap)))
+     (define-key map [mouse-1] #'ignore)
+     (put-text-property 3 7 'keymap map))
+   (let ((keys (emacsos-test-gesture-translate
+                (emacsos-test-gesture-position 4)
+                (emacsos-test-gesture-position 4))))
+     (should (eq (caar (append keys nil)) 'mouse-1)))))
+
+(ert-deftest emacsos-gesture-origin-buffer-survives-window-replacement ()
+  (emacsos-test-with-gestures
+   (insert "* Heading\nBody\n")
+   (let* ((origin (current-buffer))
+          (keys (emacsos-test-gesture-translate
+                 (emacsos-test-gesture-position 3)
+                 (emacsos-test-gesture-position 4)))
+          (last-input-event (aref keys 0)))
+     (with-temp-buffer
+       (switch-to-buffer (current-buffer))
+       (insert "Replacement")
+       (call-interactively #'emacsos-gesture-execute nil keys)
+       (should (equal (buffer-string) "Replacement")))
+     (with-current-buffer origin
+       (should (org-fold-folded-p 11))))))
+
+(ert-deftest emacsos-gesture-native-incomplete-and-ordinary-input-retained ()
+  (emacsos-test-with-gestures
+   (insert "* Heading\nBody\n")
+   (let ((current-key-remap-sequence
+          (vector (list 'touchscreen-begin
+                        (cons 1 (emacsos-test-gesture-position 3)))))
+         (touch-screen-current-tool nil)
+         (touch-screen-current-timer nil))
+     (cl-letf (((symbol-function 'read-event) (lambda (&rest _) ?x)))
+       (should (equal (touch-screen-translate-touch nil) [?x])))
+     (should touch-screen-current-tool)
+     (should-not (org-fold-folded-p 11))
+     ;; An unrelated command is returned directly by Emacs; no replay occurs.
+     (setq touch-screen-current-tool nil))))
+
+(ert-deftest emacsos-gesture-native-scroll-hold-and-selection-unchanged ()
+  (emacsos-test-with-gestures
+   (insert "* Heading\nBody\n")
+   (dolist (kind '(scroll hold selection))
+     (let (results)
+       (dolist (enabled '(nil t))
+         (emacsos-gesture-mode (if enabled 1 -1))
+         (let* ((start (emacsos-test-gesture-position 3))
+                (end (emacsos-test-gesture-position 6))
+                (current-key-remap-sequence
+                 (vector (list 'touchscreen-begin (cons 1 start))))
+                (touch-screen-current-tool nil)
+                (touch-screen-aux-tool nil)
+                (touch-screen-current-timer nil))
+           (setcar (nthcdr 2 end) '(10 . 100))
+           (cl-letf (((symbol-function 'read-event)
+                      (lambda (&rest _)
+                        (if (eq kind 'scroll)
+                            (list 'touchscreen-update (list (cons 1 end)))
+                          (when touch-screen-current-timer
+                            (cancel-timer touch-screen-current-timer))
+                          (touch-screen-handle-timeout t)))))
+             (push (touch-screen-translate-touch nil) results))
+           (when (eq kind 'selection)
+             (push (catch 'input-event
+                     (touch-screen-handle-touch
+                      (list 'touchscreen-update (list (cons 1 end))) nil))
+                   results))))
+       (if (eq kind 'selection)
+           (should (equal (seq-take results 2) (seq-drop results 2)))
+         (should (equal (car results) (cadr results))))))))
+
+(ert-deftest emacsos-gesture-multiple-contacts-do-not-become-tap ()
+  (emacsos-test-with-gestures
+   (insert "* Heading\nBody\n")
+   (let* ((start (emacsos-test-gesture-position 3))
+          (other (emacsos-test-gesture-position 4))
+          (current-key-remap-sequence
+           (vector (list 'touchscreen-begin (cons 1 start))))
+          (touch-screen-current-tool nil)
+          (touch-screen-aux-tool nil)
+          (touch-screen-current-timer nil)
+          events)
+     (setcar (nthcdr 2 other) '(20 . 10))
+     (setq events (list (list 'touchscreen-begin (cons 2 other))
+                        (list 'touchscreen-end (cons 1 start))))
+     (cl-letf (((symbol-function 'read-event) (lambda (&rest _) (pop events))))
+       (should (equal (touch-screen-translate-touch nil) "")))
+     (should touch-screen-current-tool)
+     (setq current-key-remap-sequence
+           (vector (list 'touchscreen-end (cons 2 other))))
+     (let ((result (touch-screen-translate-touch nil)))
+       (should-not (eq (caar (append result nil)) 'emacsos-gesture)))
+     (should-not touch-screen-current-tool)
+     (should-not (org-fold-folded-p 11)))))

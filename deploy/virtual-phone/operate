@@ -44,8 +44,11 @@ def qmp(commands):
                     break
 
 
-def event(events):
-    return {'execute': 'input-send-event', 'arguments': {'events': events}}
+def event(events, device=None):
+    arguments = {'events': events}
+    if device:
+        arguments['device'] = device
+    return {'execute': 'input-send-event', 'arguments': arguments}
 
 
 def button(name, down):
@@ -58,6 +61,9 @@ sub.add_parser('ready', help='wait up to 60 seconds for the shared physical read
 p = sub.add_parser('screenshot', help='capture real scanout to a PPM or PNG outside Git')
 p.add_argument('output', type=Path)
 p = sub.add_parser('tap', help='tap a pixel in the 720x1440 scanout')
+p.add_argument('x', type=int, choices=range(720), metavar='X')
+p.add_argument('y', type=int, choices=range(1440), metavar='Y')
+p = sub.add_parser('touch', help='native touchscreen tap through QMP multitouch input')
 p.add_argument('x', type=int, choices=range(720), metavar='X')
 p.add_argument('y', type=int, choices=range(1440), metavar='Y')
 p = sub.add_parser('scroll', help='scroll at the current pointer position')
@@ -102,6 +108,16 @@ try:
             if output != ppm:
                 shutil.copyfile(ppm, output)
         print(output)
+    elif args.action == 'touch':
+        def contact(kind, axis='x', value=0, tracking=1):
+            return {'type': 'mtt', 'data': {'type': kind, 'slot': 0,
+                    'tracking-id': tracking, 'axis': axis, 'value': value}}
+        qmp([event([contact('begin'),
+                    contact('data', 'x', round(args.x * 32767 / 719)),
+                    contact('data', 'y', round(args.y * 32767 / 1439)),
+                    button('touch', True)], 'emacsos-display'),
+             event([contact('end', tracking=-1), button('touch', False)],
+                   'emacsos-display')])
     elif args.action == 'tap':
         qmp([event([{'type': 'abs', 'data': {'axis': 'x', 'value': round(args.x * 32767 / 719)}},
                     {'type': 'abs', 'data': {'axis': 'y', 'value': round(args.y * 32767 / 1439)}},

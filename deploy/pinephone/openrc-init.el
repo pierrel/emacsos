@@ -1434,6 +1434,7 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
   (require 'phone-assist-notifications)
   (emacsos-phone-notifications-start)
   (require 'os)
+  (emacsos-gesture-mode 1)
   (add-hook 'emacsos-call-sms-added-functions #'emacsos-pinephone-sms-added)
   (emacsos-pinephone-register-sms-completion)
   (emacsos-pinephone-sms-alert-sync)
