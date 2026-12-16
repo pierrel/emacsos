@@ -77,7 +77,8 @@ saved face specs so a color-only active setting cannot mask saved font choices."
           emacsos-typography--cookies)
     (visual-line-mode 1)
     (when (derived-mode-p 'org-mode)
-      (setq-local org-modern-table nil)
+      (setq-local org-modern-table nil
+                  org-modern-label-border nil)
       (when (display-graphic-p) (org-modern-mode 1))
       (unless emacsos-tables-mode (emacsos-tables-mode 1))
       (dolist (face '(org-block org-code org-verbatim org-table

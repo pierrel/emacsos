@@ -163,3 +163,15 @@
     (emacsos-tables--refresh)
     (should-not emacsos-tables--ranges)
     (should-not (emacsos-tables--overlays))))
+
+(ert-deftest inline-org-modern-labels-avoid-invalid-asymmetric-face-box ()
+  (with-temp-buffer
+    (org-mode)
+    (should-not org-modern-label-border)
+    ;; This public setup path previously requested the rejected (0 . -3) box.
+    (let ((box (face-attribute 'org-modern-label :box nil t)))
+      (unwind-protect
+          (progn
+            (org-modern--update-label-face)
+            (should-not (face-attribute 'org-modern-label :box nil t)))
+        (set-face-attribute 'org-modern-label nil :box box)))))
