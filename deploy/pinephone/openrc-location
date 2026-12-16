@@ -64,7 +64,7 @@ class Admission:
             raise ValueError('invalid location state')
         if self.value.get('phase') != 'off':
             self.fault()
-        if self.value.get('boot') != boot:
+        if self.value.get('boot') != boot and not (self.directory / 'disabled').exists():
             self.value.update(boot=boot, last_attempt=0, last_record=0)
             replace_record(self.path, self.value)
 

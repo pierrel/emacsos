@@ -86,6 +86,27 @@ class Location(unittest.TestCase):
         self.assertFalse(restarted.begin())
         self.assertTrue((self.m.DIRECTORY / 'disabled').exists())
 
+    def test_power_loss_preserves_old_boot_for_explicit_reconciliation(self):
+        self.now[0] = 300
+        self.assertTrue(self.state.begin())
+        self.assertFalse(self.m.disabled())
+        # Power loss leaves the durable unfinished record before fault publication.
+        self.m.Admission(self.m.DIRECTORY, 'boot2', lambda: 900)
+        self.assertTrue(self.m.disabled())
+        fault_boot = self.m.read_record(self.state.path)['boot']
+        provider = Provider()
+        self.m.reconcile('boot2', lambda: 900, lambda: provider)
+        self.assertEqual(fault_boot, 'boot1')
+        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertFalse(self.m.disabled())
+        self.assertEqual(self.m.read_record(self.state.path)['boot'], 'boot2')
+
+    def test_prior_boot_latch_preserves_clean_phase_provenance(self):
+        self.state.fault()
+        self.m.Admission(self.m.DIRECTORY, 'boot2', lambda: 900)
+        self.assertEqual(self.m.read_record(self.state.path)['boot'], 'boot1')
+        self.assertTrue(self.m.disabled())
+
     def old_fault(self):
         self.now[0] = 300
         self.assertTrue(self.state.begin())

@@ -257,8 +257,11 @@ marker removal runs afterward as the phone user, preserving latest/history and
 the historical notification journal. After successful marker cleanup, a new fault
 marker has a fresh identity; polls and restarts reuse its one alert, while a later
 episode renews unread attention. The command reports marker-cleanup failure separately.
+Startup retains the originating boot of a faulted record; only clean state
+migrates to the current boot without a modem operation.
 This is operational reconciliation, not an absolute hardware-off guarantee.
-See [[file:2026-12-16-location-fault-reconciliation.org][the operator procedure and physical-evidence boundary]].
+See [[file:2026-12-16-location-fault-reconciliation.org][the operator procedure and physical-evidence boundary]] and
+[[file:2026-12-16-preserve-location-fault-boot.org][startup fault provenance]].
 
 Private state is preserved by install/update. Mock lifecycle checks and virtual
 UI checks do not establish physical GNSS, energy use or kernel sleep/resume.
