@@ -2146,16 +2146,20 @@ before serialization and turn headers/body into bytes at this boundary."
                  emacsos-assist-web--assistant-start emacsos-assist-web--assistant-end
                  (format "[%s]\n" status)))))
 
-(defun emacsos-assist-web--replace-empty-assistant-status (status)
-  "Replace only an empty or queued provisional body with STATUS.
+(defun emacsos-assist-web--replace-empty-assistant-status (status &optional keep-empty)
+  "Replace an empty or known placeholder provisional body with STATUS.
 
-Streamed text is evidence the reader may need while refresh/replay recovers, so
-interruption and truncation leave a nonempty body intact."
+When KEEP-EMPTY is non-nil, leave an empty body ready for streamed text.
+
+Received deltas are never placeholders, even when their text matches a notice.
+Interruption and truncation preserve that text while refresh/replay recovers."
   (when (and (markerp emacsos-assist-web--assistant-start)
              (markerp emacsos-assist-web--assistant-end))
     (let ((body (buffer-substring-no-properties
                  emacsos-assist-web--assistant-start emacsos-assist-web--assistant-end)))
-      (when (member body '("" "[queued]\n" "[working; live text unavailable]\n"))
+      (when (and (zerop emacsos-assist-web--stream-index)
+                 (or (not keep-empty) (not (string-empty-p body)))
+                 (member body '("" "[queued]\n" "[working; live text unavailable]\n")))
         (emacsos-assist-web--set-assistant-status status)))))
 
 (defun emacsos-assist-web--kill-buffer-later (buffer)
@@ -2363,7 +2367,11 @@ terminal event."
               (if (and (listp status)
                        (= (cl-count 'status status :key #'car) 1)
                        (emacsos-conversation-valid-status-p text))
-                  (emacsos-assist-web--set-status text)
+                  (progn
+                    (emacsos-assist-web--set-status text)
+                    (when (equal text "running")
+                      (emacsos-assist-web--replace-empty-assistant-status
+                       "working; live text unavailable" t)))
                 (emacsos-assist-web--stream-interrupted
                  target "invalid Assist status")))
           (error (emacsos-assist-web--stream-interrupted
@@ -3342,6 +3350,7 @@ Return whether its independent editable draft was saved locally."
                                  (emacsos-conversation-begin-assistant
                                   body-start (point))))
                       (setq emacsos-assist-web--assistant-start start
+                            emacsos-assist-web--stream-index 0
                             emacsos-assist-web--assistant-end end))
                     (emacsos--chat-present-message assistant-start body-start
                                                    (point) 'assistant))))
@@ -4324,6 +4333,7 @@ The Send callback owns separation of the accepted prefix from unsent input."
         (pcase-let ((`(,assistant-start . ,assistant-end)
                      (emacsos-conversation-begin-assistant body-start (point))))
           (setq emacsos-assist-web--assistant-start assistant-start
+                emacsos-assist-web--stream-index 0
                 ;; This marks the body boundary, not the following prompt.
                 emacsos-assist-web--assistant-end assistant-end))
         (emacsos--chat-present-message start body-start (point) 'assistant)

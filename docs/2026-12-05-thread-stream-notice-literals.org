@@ -1,0 +1,39 @@
+#+TITLE: Streamed notice literals, 2026-12-05
+
+* Verified boundary and correction
+
+PR #117's first external review raised an unverified case in its overview:
+streamed text could equal a status notice. A local causal check on =c3d2af7=
+delivered reset, an indexed delta containing exactly =[queued]\n=, then running
+status. The actual assistant text changed into the working notice. This was a
+real presentation defect despite the review having no inline issue threads.
+
+The existing stream index now distinguishes received deltas from placeholders.
+The status helper replaces a recognized notice only before any indexed delta
+has arrived. Both pending-region constructors reset that same index, including
+canonical refresh of an incomplete turn, so earlier text cannot suppress the
+next queued-to-running transition. No new
+state, transport, worker, submission or cancellation behavior is introduced.
+
+The regression streams each recognized notice literal, then delivers running,
+truncation and interruption events. Each must preserve the exact received text
+and unsent draft. It then creates another pending region and verifies that its
+queued notice still changes to working. The causal check fails before the fix
+and passes afterward. A second causal regression covers canonical incomplete-turn
+reconstruction after an earlier delta, followed by status-only replay without a
+reset. Independent review found that second constructor; its regression also
+fails before the reset and passes afterward. The original
+reset/running/first-delta regression remains.
+
+The earlier graphical matrix applies to the unchanged observer, transport and
+buffer lifecycle paths. It does not directly exercise this literal-text case;
+the native Emacs regression covers that changed boundary. The synthetic native
+TLS delay and Hermes's absence of intermediate publication remain unresolved.
+This successor retains the narrow manual-testing qualification.
+
+* Historical supersessions
+
+This report corrects the blanket text-preservation claim in the “Change and
+scope” section of [[file:2026-12-05-thread-stream-lifecycle-fix.org][the earlier fix report]]: received text matching a notice was
+still vulnerable to later status replacement. The stream-index ownership check
+now preserves those literals. Earlier matrix observations remain unchanged.
