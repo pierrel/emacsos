@@ -51,6 +51,7 @@ class Location(unittest.TestCase):
         self.m.DIRECTORY = self.root / 'trusted'
         self.m.LOCK = self.root / 'location.lock'
         self.m.PAUSE = self.root / 'pause'
+        self.m.CALL_LOCK = self.root / 'call.lock'
         self.user = pwd.getpwnam('emacsos-lab')
         self.home = self.root / 'home'
         self.home.mkdir(mode=0o700)
@@ -84,6 +85,121 @@ class Location(unittest.TestCase):
         restarted = self.m.Admission(self.m.DIRECTORY, 'boot1', lambda: 900)
         self.assertFalse(restarted.begin())
         self.assertTrue((self.m.DIRECTORY / 'disabled').exists())
+
+    def old_fault(self):
+        self.now[0] = 300
+        self.assertTrue(self.state.begin())
+        self.state.fault()
+
+    def test_reconciliation_keeps_fault_until_ordered_ack_and_resets_spacing(self):
+        self.old_fault()
+        provider = Provider()
+        provider.on_location = lambda: self.fail('reconciliation must not acquire a fix')
+        def setup(*_args):
+            self.assertTrue(self.m.disabled())
+            self.assertEqual(self.m.read_record(self.state.path)['boot'], 'boot2')
+        provider.on_setup = setup
+        self.now[0] = 900
+        self.m.reconcile('boot2', lambda: self.now[0], lambda: provider)
+        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertFalse(self.m.disabled())
+        value = self.m.read_record(self.state.path)
+        self.assertEqual((value['boot'], value['phase'], value['reconciled_from_boot']),
+                         ('boot2', 'off', 'boot1'))
+        restarted = self.m.Admission(self.m.DIRECTORY, 'boot2', lambda: self.now[0])
+        self.now[0] = 1199
+        self.assertFalse(restarted.begin())
+        self.now[0] = 1200
+        self.assertTrue(restarted.begin())
+
+    def test_uncertain_reconciliation_cannot_be_retried_on_same_boot(self):
+        self.old_fault()
+        provider = Provider()
+        def setup(sources, _timeout):
+            if sources == 5: raise TimeoutError('synthetic still-pending enable')
+        provider.on_setup = setup
+        with self.assertRaises(TimeoutError):
+            self.m.reconcile('boot2', lambda: 900, lambda: provider)
+        self.assertTrue(self.m.disabled())
+        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        with self.assertRaises(ValueError):
+            self.m.reconcile('boot2', lambda: 1200,
+                             lambda: self.fail('same-boot retry reached provider'))
+
+    def test_killed_reconciliation_keeps_fault_and_consumed_boot_proof(self):
+        import select
+        self.old_fault()
+        reader, writer = os.pipe()
+        child = os.fork()
+        if child == 0:
+            os.close(reader)
+            provider = Provider()
+            def setup(sources, _timeout):
+                if sources == 5:
+                    os.write(writer, b'R')
+                    self.m.signal.pause()
+            provider.on_setup = setup
+            self.m.reconcile('boot2', lambda: 900, lambda: provider)
+            os._exit(1)
+        os.close(writer)
+        try:
+            self.assertTrue(select.select([reader], [], [], 3)[0])
+            self.assertEqual(os.read(reader, 1), b'R')
+        finally:
+            os.close(reader)
+            os.kill(child, self.m.signal.SIGKILL)
+            _, status = os.waitpid(child, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), -self.m.signal.SIGKILL)
+        self.assertTrue(self.m.disabled())
+        with self.assertRaises(ValueError):
+            self.m.reconcile('boot2', lambda: 1200,
+                             lambda: self.fail('killed uncertain operation was retried'))
+
+    def test_reconciliation_restore_error_and_owner_change_keep_fault(self):
+        self.old_fault()
+        provider = Provider()
+        def setup(sources, _timeout):
+            if sources == 1: raise TimeoutError('synthetic unconfirmed restore')
+        provider.on_setup = setup
+        with self.assertRaises(TimeoutError):
+            self.m.reconcile('boot2', lambda: 900, lambda: provider)
+        self.assertTrue(self.m.disabled())
+        provider.on_setup = lambda sources, _: setattr(provider, 'valid_owner', sources != 1)
+        with self.assertRaises(ValueError):
+            self.m.reconcile('boot3', lambda: 300, lambda: provider)
+        self.assertTrue(self.m.disabled())
+
+    def test_reconciliation_excludes_native_entry_collector_and_gnss_owner(self):
+        self.old_fault()
+        for path in (self.m.CALL_LOCK, self.m.DIRECTORY / 'run.lock', self.m.LOCK):
+            descriptor = self.m.ownership(path)
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with self.assertRaises(BlockingIOError):
+                    self.m.reconcile('boot2', lambda: 900,
+                                     lambda: self.fail('busy ownership reached provider'))
+                self.assertTrue(self.m.disabled())
+                self.assertEqual(self.m.read_record(self.state.path)['boot'], 'boot1')
+            finally:
+                os.close(descriptor)
+
+    def test_reconciliation_rejects_missing_boot_same_boot_and_foreign_gps(self):
+        self.old_fault()
+        with self.assertRaises(ValueError):
+            self.m.reconcile('boot1', lambda: 900,
+                             lambda: self.fail('live uncertain owner reached provider'))
+        provider = Provider(1 | 16)
+        with self.assertRaises(ValueError):
+            self.m.reconcile('boot2', lambda: 900, lambda: provider)
+        self.assertEqual(provider.calls, [])
+        self.assertTrue(self.m.disabled())
+        for invalid in (None, ''):
+            value = self.m.read_record(self.state.path)
+            value['boot'] = invalid
+            self.m.replace_record(self.state.path, value)
+            with self.assertRaises(ValueError):
+                self.m.reconcile('boot2', lambda: 900,
+                                 lambda: self.fail('missing boot proof reached provider'))
 
     def test_new_boot_waits_300_awake_seconds(self):
         self.m.Admission(self.m.DIRECTORY, 'boot2', lambda: 0)
@@ -191,6 +307,51 @@ class Location(unittest.TestCase):
         fix, provider = self.capture(Provider(1 | 16))
         self.assertIsNone(fix)
         self.assertEqual(provider.calls, [])
+
+    def adapter(self, setup, location):
+        """Exercise the actual adapter methods with a controlled D-Bus endpoint."""
+        daemon = types.SimpleNamespace(GetNameOwner=lambda *_a, **_k: ':1.2')
+        interface = types.SimpleNamespace(Setup=setup, GetLocation=location)
+        properties = {'Enabled': 1, 'Capabilities': 5, 'SignalsLocation': False}
+        manager = types.SimpleNamespace(GetManagedObjects=lambda **_k: {
+            '/modem/0': {self.m.ModemManager.LOCATION: properties}})
+        objects = {'/org/freedesktop/DBus': daemon,
+                   '/org/freedesktop/ModemManager1': manager, '/modem/0': interface}
+        bus = types.SimpleNamespace(get_object=lambda _owner, path: objects[path])
+        dbus = types.SimpleNamespace(Interface=lambda obj, _interface: obj,
+                                     UInt32=int, Boolean=bool, DBusException=RuntimeError)
+        with patch.dict('sys.modules', {'dbus': dbus}):
+            return self.m.ModemManager(bus)
+
+    def test_adapter_reports_enable_and_restore_errors_without_private_messages(self):
+        class Error(RuntimeError):
+            def __init__(self, name):
+                super().__init__('private-coordinate-canary')
+                self.name = name
+            def get_dbus_name(self): return self.name
+        def setup(sources, signals, timeout):
+            raise Error('org.freedesktop.DBus.Error.NoReply' if sources == 5 else
+                        'org.freedesktop.ModemManager1.Error.Core.WrongState')
+        provider = self.adapter(setup, lambda **_k: {})
+        with patch.object(self.m.syslog, 'syslog') as log:
+            with self.assertRaises(Error): self.capture(provider)
+        messages = [call.args[-1] for call in log.call_args_list]
+        self.assertIn('emacsos-location: enable failed; code=no-reply', messages)
+        self.assertIn('emacsos-location: restore failed; code=wrong-state', messages)
+        self.assertNotIn('private-coordinate-canary', ' '.join(messages))
+        self.assertTrue(self.m.disabled())
+
+    def test_adapter_read_failure_with_restore_ack_does_not_disable_tracking(self):
+        def location(**_k): raise TimeoutError('private-coordinate-canary')
+        provider = self.adapter(lambda *_a, **_k: None, location)
+        with patch.object(self.m.syslog, 'syslog') as log:
+            with self.assertRaises(TimeoutError): self.capture(provider)
+        messages = [call.args[-1] for call in log.call_args_list]
+        self.assertIn('emacsos-location: read failed; code=TimeoutError', messages)
+        self.assertIn('emacsos-location: restore acknowledged', messages)
+        self.assertNotIn('private-coordinate-canary', ' '.join(messages))
+        self.assertFalse(self.m.disabled())
+        self.assertEqual(json.loads(self.state.path.read_text())['phase'], 'off')
 
     def test_capture_budget_starts_after_enable_ack(self):
         provider = Provider()
@@ -311,6 +472,18 @@ class Location(unittest.TestCase):
                 with self.assertRaises(BlockingIOError): self.m.run()
         finally: os.close(descriptor)
 
+    def test_reconciliation_provider_failure_has_controlled_diagnostic(self):
+        self.old_fault()
+        def unavailable():
+            raise TimeoutError('private-provider-canary')
+        with patch.object(self.m.syslog, 'syslog') as log:
+            with self.assertRaises(TimeoutError):
+                self.m.reconcile('boot2', lambda: 900, unavailable)
+        self.assertIn('provider failed; code=TimeoutError', str(log.call_args))
+        self.assertNotIn('private-provider-canary', str(log.call_args_list))
+        self.assertTrue(self.m.disabled())
+        self.assertEqual(self.m.read_record(self.state.path)['boot'], 'boot1')
+
     def test_actual_unprivileged_publication_and_notification(self):
         import signal
         self.root.chmod(0o755)
@@ -331,6 +504,53 @@ class Location(unittest.TestCase):
         self.assertEqual(json.loads(latest.read_text()), fix)
         self.assertEqual(latest.stat().st_uid, self.user.pw_uid)
         self.assertTrue(latest.with_name('disabled').is_file())
+
+    def test_actual_unprivileged_notice_clear_preserves_latest_and_history(self):
+        self.root.chmod(0o755)
+        self.m.publish(self.user, self.m.rmc_fix(nmea()))
+        cache = self.home / '.local/state/emacsos-location'
+        self.m.replace_record(cache / 'disabled', {'disabled': True},
+                              self.user.pw_uid, self.user.pw_gid)
+        before = {name: (cache / name).read_bytes() for name in ('latest.json', 'history.jsonl')}
+        child = os.fork()
+        if child == 0:
+            try:
+                self.m.signal.alarm(2)
+                os.setgroups([]); os.setgid(self.user.pw_gid); os.setuid(self.user.pw_uid)
+                self.m.sys.argv = ['location', 'clear-notification']
+                self.m.main()
+                os._exit(0)
+            except BaseException:
+                os._exit(1)
+        _, status = os.waitpid(child, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+        self.assertFalse((cache / 'disabled').exists())
+        self.assertEqual(before, {name: (cache / name).read_bytes() for name in before})
+
+    def test_actual_notice_identity_is_stable_until_rearmed(self):
+        self.root.chmod(0o755)
+        def action(name):
+            child = os.fork()
+            if child == 0:
+                try:
+                    self.m.signal.alarm(2)
+                    os.setgroups([]); os.setgid(self.user.pw_gid); os.setuid(self.user.pw_uid)
+                    self.m.sys.argv = ['location', name]
+                    self.m.main()
+                    os._exit(0)
+                except BaseException:
+                    os._exit(1)
+            _, status = os.waitpid(child, 0)
+            self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+        marker = self.home / '.local/state/emacsos-location/disabled'
+        action('notify')
+        first = json.loads(marker.read_text())
+        self.assertEqual(len(first['id']), 32)
+        action('notify')
+        self.assertEqual(first, json.loads(marker.read_text()))
+        action('clear-notification')
+        action('notify')
+        self.assertNotEqual(first['id'], json.loads(marker.read_text())['id'])
 
 
     def test_native_owner_death_does_not_leave_collector_paused(self):

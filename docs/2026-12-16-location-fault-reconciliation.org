@@ -1,0 +1,79 @@
+#+title: Explicit reconciliation of an earlier-boot location fault
+#+date: 2026-12-16
+
+* Observed failure and diagnostic limits
+
+The installed collector had no saved observations and a persistent fault. Its
+unfinished =enabling= record belonged to an earlier boot. A running service did
+not retry: the disabled gate intentionally precedes provider construction.
+The available fault-window log contained only the generic observation error,
+without an original operation or D-Bus error name. That evidence cannot identify
+the original failure. Normal no-fix completion does not itself latch a fault.
+
+Provider, enable, read, restore, publication and notification failures now report
+fixed stage/error codes. Exception messages, modem replies and coordinates are
+excluded. Enable and restore errors are recorded separately, so an exception in
+finally cannot erase the earlier diagnostic. An acknowledgment is not a claim
+that a previously uncertain remote operation was cancelled.
+
+* Privileged operator procedure
+
+Keep the original fault and its evidence. Confirm the collector stopped using
+the ordinary service controls; require no active call or competing location
+client. Inspect the current modem and boot first. Merely reporting GPS disabled,
+or repeating a same-mask Setup, is insufficient reconciliation.
+
+The fixed root-only action is:
+
+#+begin_src sh
+/usr/bin/timeout -s TERM -k 10 60 /usr/bin/python3 -I /usr/local/share/emacsos-openrc/location reconcile
+#+end_src
+
+The command takes the existing native call-admission, collector and GNSS locks.
+It requires a latched earlier-boot record: those earlier userspace callers are
+gone. It refuses current-boot uncertainty, a live collector, foreign GPS sources,
+public location signaling, or a changed provider. Before enabling anything it
+persists the current boot and an unfinished attempt, consuming the earlier-boot
+proof. An interrupted attempt therefore cannot be repeated on this boot.
+
+One captured ModemManager owner performs a real baseline-to-NMEA enable and
+baseline restoration. Both must acknowledge, in order, and the owner must remain
+current. The existing client budgets remain30seconds and8seconds; there is no
+GetLocation or fix wait. This forces actual source transitions instead of a
+potentially empty same-mask request. Any uncertainty keeps the latch. The
+outer process limit bounds local maintenance, not remote modem cancellation.
+
+Only successful reconciliation persists current-boot =off= state and a new
+300-awake-second spacing boundary before removing the root latch. Clearing the
+current user fault marker happens afterward with the phone user's credentials.
+Latest/history remain untouched. The JSON result distinguishes rearming from
+marker cleanup; it does not erase the previously recorded notification journal.
+After successful marker cleanup, a later fault creates a fresh private marker
+identity and one new unread alert. Check =notice_marker_cleared= before expecting
+that renewed attention; failure leaves the existing notice identity in place.
+Repeated polls or service/UI restarts retain the same episode identity; removing
+the current marker does not remove historical alerts or their read state.
+A busy command exits unsuccessfully and does not rearm tracking.
+
+Restart the normal collector after checking the result. Do not manually clear
+the latch or loop retries after failure. Ordinary collection still waits at
+least300awake seconds and uses the existing60-second acquisition window after
+enable acknowledgment. No wake alarm, automatic startup recovery, modem reset,
+new permission rule or tracking UI is added.
+
+* Acceptance boundary
+
+Current-owner acknowledgment establishes the same operational restoration
+contract as a successful normal burst. It does not prove absolute hardware-off
+state or retroactively identify the old failure. A new real fix, private history,
+cached Send, physical sleep/resume and battery behavior require their respective
+acceptance evidence. Synthetic lifecycle or virtual-phone checks do not supply
+physical GNSS reception.
+
+* Historical supersessions
+
+Directly supersedes the unresolved operator-reconciliation boundary in
+=2026-12-16-finite-location-lifecycle.org=, section Ownership and failure. The
+sticky-fault and finite-owner policy remains; this note defines its explicit
+earlier-boot recovery procedure and controlled diagnostic behavior. The dated
+prior record remains unchanged.

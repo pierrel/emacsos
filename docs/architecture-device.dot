@@ -20,7 +20,7 @@ digraph Device {
 
   E17 [label="E17  Local contacts YAML\nprivate Git checkout · manual pull", fillcolor="#fff4d7"];
 
-  E18 [label="E18  Supervised GPS collector + sleep cleanup\n300s persistent admission · private latest/history"];
+  E18 [label="E18  Supervised GPS + sleep cleanup\n300s admission · explicit old-boot reconciliation"];
   E7 [label="E7  Phone Assist UI\nread latest only on Send"];
   E18 -> E12 [label="captured owner · baseline restore", dir=both];
   E18 -> E7 [label="private original-time fix"];

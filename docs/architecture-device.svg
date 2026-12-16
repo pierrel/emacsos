@@ -86,15 +86,15 @@
 <!-- E18&#45;&gt;E12 -->
 <g id="edge1" class="edge">
 <title>E18&#45;&gt;E12</title>
-<path fill="none" stroke="#49647d" d="M298.44,-333.39C318.97,-318 339.68,-302.48 339.68,-302.48 339.68,-302.48 352.54,-293.26 367.2,-282.75"/>
-<polygon fill="#49647d" stroke="#49647d" points="297.14,-331.3 293.01,-337.46 300.08,-335.22 297.14,-331.3"/>
+<path fill="none" stroke="#49647d" d="M299.71,-333.19C319.66,-317.86 339.68,-302.48 339.68,-302.48 339.68,-302.48 352.54,-293.26 367.2,-282.75"/>
+<polygon fill="#49647d" stroke="#49647d" points="298.23,-331.23 294.17,-337.44 301.22,-335.12 298.23,-331.23"/>
 <polygon fill="#49647d" stroke="#49647d" points="368.53,-284.81 372.79,-278.74 365.68,-280.83 368.53,-284.81"/>
 <text xml:space="preserve" text-anchor="middle" x="419.93" y="-303.28" font-family="DejaVu Sans" font-size="11.00">captured owner · baseline restore</text>
 </g>
 <!-- E18&#45;&gt;E7 -->
 <g id="edge2" class="edge">
 <title>E18&#45;&gt;E7</title>
-<path fill="none" stroke="#49647d" d="M217.58,-338.35C197.68,-325.99 177.93,-313.73 177.93,-313.73 177.93,-313.73 175.1,-300.16 172.1,-285.82"/>
+<path fill="none" stroke="#49647d" d="M218.57,-338.35C198.17,-325.99 177.93,-313.73 177.93,-313.73 177.93,-313.73 175.1,-300.16 172.1,-285.82"/>
 <polygon fill="#49647d" stroke="#49647d" points="174.58,-285.68 170.75,-279.33 169.78,-286.68 174.58,-285.68"/>
 <text xml:space="preserve" text-anchor="middle" x="231.56" y="-303.28" font-family="DejaVu Sans" font-size="11.00">private original&#45;time fix</text>
 </g>
@@ -164,9 +164,9 @@
 <!-- E18 -->
 <g id="node10" class="node">
 <title>E18</title>
-<path fill="#f2f7fc" stroke="#34506a" d="M418.86,-390.39C418.86,-390.39 97.5,-390.39 97.5,-390.39 91.5,-390.39 85.5,-384.39 85.5,-378.39 85.5,-378.39 85.5,-350.73 85.5,-350.73 85.5,-344.73 91.5,-338.73 97.5,-338.73 97.5,-338.73 418.86,-338.73 418.86,-338.73 424.86,-338.73 430.86,-344.73 430.86,-350.73 430.86,-350.73 430.86,-378.39 430.86,-378.39 430.86,-384.39 424.86,-390.39 418.86,-390.39"/>
-<text xml:space="preserve" text-anchor="middle" x="258.18" y="-366.06" font-family="DejaVu Sans" font-size="15.00">E18 &#160;Supervised GPS collector + sleep cleanup</text>
-<text xml:space="preserve" text-anchor="middle" x="258.18" y="-350.31" font-family="DejaVu Sans" font-size="15.00">300s persistent admission · private latest/history</text>
+<path fill="#f2f7fc" stroke="#34506a" d="M416.74,-390.39C416.74,-390.39 103.62,-390.39 103.62,-390.39 97.62,-390.39 91.62,-384.39 91.62,-378.39 91.62,-378.39 91.62,-350.73 91.62,-350.73 91.62,-344.73 97.62,-338.73 103.62,-338.73 103.62,-338.73 416.74,-338.73 416.74,-338.73 422.74,-338.73 428.74,-344.73 428.74,-350.73 428.74,-350.73 428.74,-378.39 428.74,-378.39 428.74,-384.39 422.74,-390.39 416.74,-390.39"/>
+<text xml:space="preserve" text-anchor="middle" x="260.18" y="-366.06" font-family="DejaVu Sans" font-size="15.00">E18 &#160;Supervised GPS + sleep cleanup</text>
+<text xml:space="preserve" text-anchor="middle" x="260.18" y="-350.31" font-family="DejaVu Sans" font-size="15.00">300s admission · explicit old&#45;boot reconciliation</text>
 </g>
 <!-- E7 -->
 <g id="node11" class="node">

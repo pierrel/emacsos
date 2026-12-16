@@ -191,6 +191,8 @@ def capture(provider, state, clock, pause, sleep):
         try:
             provider.setup(baseline, False, RESTORE_SECONDS)
             restored = provider.current()
+            if not restored:
+                syslog.syslog(syslog.LOG_ERR, 'emacsos-location: restore owner unconfirmed')
         finally:
             # A late restore cannot erase an uncertain enable or native sleep fault.
             if enabled and restored and not disabled():
@@ -200,6 +202,8 @@ def capture(provider, state, clock, pause, sleep):
     if fix and not pause() and not disabled():
         state.success()
         return fix
+    if not disabled() and not pause():
+        syslog.syslog(syslog.LOG_INFO, 'emacsos-location: capture completed without an accepted fix')
     return None
 
 
@@ -228,7 +232,7 @@ class ModemManager:
 
     def current(self):
         try:
-            return str(self.daemon.GetNameOwner(self.NAME, timeout=1)) == self.owner
+            return str(operation('owner', self.daemon.GetNameOwner, self.NAME, timeout=1)) == self.owner
         except self.dbus.DBusException:
             return False
 
@@ -237,14 +241,17 @@ class ModemManager:
                 bool(self.properties['SignalsLocation']))
 
     def setup(self, sources, signals, timeout):
-        self.interface.Setup(self.dbus.UInt32(sources), self.dbus.Boolean(signals), timeout=timeout)
+        operation('enable' if sources & GPS else 'restore', self.interface.Setup,
+                  self.dbus.UInt32(sources), self.dbus.Boolean(signals), timeout=timeout)
 
     def location(self, timeout):
-        values = self.interface.GetLocation(timeout=timeout)
-        nmea = values.get(self.dbus.UInt32(NMEA), '')
-        if not isinstance(nmea, str) or len(nmea) > 16384:
-            raise ValueError('invalid NMEA response')
-        return nmea
+        def read():
+            values = self.interface.GetLocation(timeout=timeout)
+            nmea = values.get(self.dbus.UInt32(NMEA), '')
+            if not isinstance(nmea, str) or len(nmea) > 16384:
+                raise ValueError('invalid NMEA response')
+            return nmea
+        return operation('read', read)
 
 
 import json
@@ -332,7 +339,39 @@ import time
 DIRECTORY = Path('/var/lib/emacsos-location')
 LOCK = Path('/run/emacsos-location.lock')
 PAUSE = Path('/run/emacsos-location-pause')
+CALL_LOCK = Path('/run/emacsos-openrc-call.lock')
 HELPER = '/usr/local/share/emacsos-openrc/location'
+
+
+def operation(stage, function, *args, **kwargs):
+    """Keep controlled failure codes, never modem payloads or exception messages."""
+    try:
+        result = function(*args, **kwargs)
+    except Exception as error:
+        name = getattr(error, 'get_dbus_name', lambda: '')()
+        codes = {
+            'org.freedesktop.DBus.Error.NoReply': 'no-reply',
+            'org.freedesktop.DBus.Error.Timeout': 'timeout',
+            'org.freedesktop.DBus.Error.Disconnected': 'disconnected',
+            'org.freedesktop.DBus.Error.ServiceUnknown': 'service-unavailable',
+            'org.freedesktop.DBus.Error.NameHasNoOwner': 'owner-unavailable',
+            'org.freedesktop.ModemManager1.Error.Core.Cancelled': 'cancelled',
+            'org.freedesktop.ModemManager1.Error.Core.WrongState': 'wrong-state',
+            'org.freedesktop.ModemManager1.Error.Core.InProgress': 'in-progress',
+            'org.freedesktop.ModemManager1.Error.Core.Unsupported': 'unsupported',
+            'org.freedesktop.ModemManager1.Error.Core.Unauthorized': 'unauthorized',
+            'org.freedesktop.ModemManager1.Error.Core.Failed': 'failed',
+        }
+        code = codes.get(name, 'dbus-error' if name else type(error).__name__)
+        if code not in set(codes.values()) | {
+                'dbus-error', 'OSError', 'ValueError', 'TypeError', 'TimeoutError',
+                'CalledProcessError', 'TimeoutExpired'}:
+            code = 'error'
+        syslog.syslog(syslog.LOG_ERR, f'emacsos-location: {stage} failed; code={code}')
+        raise
+    if stage in ('enable', 'restore'):
+        syslog.syslog(syslog.LOG_INFO, f'emacsos-location: {stage} acknowledged')
+    return result
 
 
 def disabled():
@@ -430,12 +469,61 @@ def burst():
         state = Admission(DIRECTORY, boot, time.monotonic)
         if disabled():
             return None
-        provider = ModemManager(dbus.SystemBus())
+        provider = operation('provider', lambda: ModemManager(dbus.SystemBus()))
         if not provider.current():
             return None
         return capture(provider, state, time.monotonic, paused, time.sleep)
     finally:
         os.close(descriptor)
+
+
+def reconcile(boot, clock, provider_factory):
+    """Explicitly reconcile an earlier-boot fault, never retry an uncertain live caller."""
+    private_directory(DIRECTORY, 0)
+    descriptors = []
+    admitted = False
+    try:
+        # Native entry takes the call lock before it can publish a sleep fault.
+        for path in (CALL_LOCK, DIRECTORY / 'run.lock', LOCK):
+            descriptor = ownership(path)
+            descriptors.append(descriptor)
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        previous = read_record(DIRECTORY / 'lifecycle.json')
+        if (not disabled() or not isinstance(previous, dict)
+                or not isinstance(previous.get('boot'), str) or not previous['boot']
+                or previous.get('boot') == boot or paused()):
+            raise ValueError('earlier-boot fault and idle collector required')
+        provider = operation('provider', provider_factory)
+        baseline, capabilities, signals = provider.status()
+        if signals or baseline & GPS or not capabilities & NMEA or not provider.current():
+            raise ValueError('exclusive current location provider required')
+        # Consume the old-boot proof BEFORE a new hardware effect. An interrupted
+        # reconciliation remains faulted on this boot and cannot be retried here.
+        value = {'boot': boot, 'last_attempt': clock(), 'last_record': 0,
+                 'phase': 'enabling', 'reconciled_from_boot': previous['boot']}
+        replace_record(DIRECTORY / 'lifecycle.json', value)
+        admitted = True
+        try:
+            provider.setup(baseline | NMEA, False, ENABLE_SECONDS)
+        finally:
+            provider.setup(baseline, False, RESTORE_SECONDS)
+        if not provider.current():
+            raise ValueError('reconciliation owner unconfirmed')
+        value.update(phase='off', last_attempt=clock())
+        replace_record(DIRECTORY / 'lifecycle.json', value)
+        (DIRECTORY / 'disabled').unlink()
+        descriptor = os.open(DIRECTORY, os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except BaseException:
+        if admitted:
+            latch_fault()
+        raise
+    finally:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
 
 
 def user_action(action, fix=None):
@@ -459,12 +547,12 @@ def run():
             try:
                 fix = burst()
                 if fix:
-                    user_action('publish', fix)
+                    operation('publish', user_action, 'publish', fix)
             except Exception:
                 syslog.syslog(syslog.LOG_ERR, 'emacsos-location: observation unavailable; saved fix preserved')
             if disabled() and not reported:
                 try:
-                    user_action('notify')
+                    operation('notify', user_action, 'notify')
                     reported = True
                 except Exception:
                     syslog.syslog(syslog.LOG_ERR, 'emacsos-location: tracking disabled; local notification unavailable')
@@ -475,19 +563,49 @@ def run():
 
 def main():
     user = pwd.getpwnam('emacsos-lab')
-    if sys.argv[1:] == ['run'] and os.geteuid() == 0:
+    if sys.argv[1:] in (['run'], ['reconcile']) and os.geteuid() == 0:
         def terminate(_signum, _frame):
-            raise SystemExit(0)  # Finite burst finally restores before local exit.
+            raise SystemExit(0 if sys.argv[1:] == ['run'] else 1)
         signal.signal(signal.SIGTERM, terminate)
         signal.signal(signal.SIGINT, terminate)
-        run()
-    elif os.geteuid() == user.pw_uid and sys.argv[1:] in (['publish'], ['notify']):
+        if sys.argv[1:] == ['run']:
+            run()
+        else:
+            import dbus
+            boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+            reconcile(boot, time.monotonic, lambda: ModemManager(dbus.SystemBus()))
+            cleared = True
+            try:
+                operation('notification-clear', user_action, 'clear-notification')
+            except Exception:
+                cleared = False  # Rearming succeeded; the local notice is separate.
+            print(json.dumps({'rearmed': True, 'notice_marker_cleared': cleared}))
+    elif os.geteuid() == user.pw_uid and sys.argv[1:] in (
+            ['publish'], ['notify'], ['clear-notification']):
         if sys.argv[1] == 'publish':
             publish(user, json.loads(sys.stdin.buffer.read(1025)))
-        else:
+        elif sys.argv[1] == 'notify':
             directory = cache_directory(user)
             os.close(directory)
-            replace_record(Path(user.pw_dir) / '.local/state/emacsos-location/disabled', {'disabled': True})
+            marker = Path(user.pw_dir) / '.local/state/emacsos-location/disabled'
+            try:
+                previous = read_record(marker)
+            except (OSError, ValueError):
+                previous = None
+            identity = previous.get('id') if isinstance(previous, dict) else None
+            if (not isinstance(identity, str) or len(identity) != 32
+                    or any(character not in '0123456789abcdef' for character in identity)):
+                replace_record(marker, {'disabled': True, 'id': secrets.token_hex(16)})
+        else:
+            directory = cache_directory(user)
+            try:
+                try:
+                    os.unlink('disabled', dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     else:
         raise ValueError('fixed location collector action required')
 
@@ -496,7 +614,9 @@ if __name__ == '__main__':
     try:
         main()
     except BlockingIOError:
-        pass
+        if sys.argv[1:] == ['reconcile']:
+            syslog.syslog(syslog.LOG_ERR, 'emacsos-location: reconciliation busy; no rearm')
+            raise SystemExit(1)
     except Exception:
         syslog.syslog(syslog.LOG_ERR, 'emacsos-location: collector failed; saved fix preserved')
         raise SystemExit(1)

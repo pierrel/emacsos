@@ -137,6 +137,8 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
   owns private observations and root admission; native cleanup runs before the
   wakeup counter handshake. The saved-observation section below states its
   scheduling and failure policy. E7 reads only the latest observation on Send.
+  A privileged operator can explicitly reconcile an earlier-boot fault through
+  its fixed command; ordinary startup never clears uncertainty.
 - *E12 ModemManager.* The helper reads incoming SMS and sends outgoing SMS
   through ModemManager D-Bus. [[file:../phone-call.el][phone-call.el]] also
   observes call signals and provides the human call UI. This modem service is
@@ -243,6 +245,20 @@ that ModemManager cancelled a pending enable or that hardware is off. Uncertain
 operations stay faulted across restart; no further acquisition is admitted.
 A persistent local status/notification reports the fault and preserves the last
 good fix. OpenRC owns local process teardown; no callback owner waits indefinitely.
+Controlled diagnostics distinguish provider, enable, read, restore and publication
+failures using fixed error codes, without exception messages or location payloads.
+An explicit privileged =reconcile= action requires an earlier-boot fault, a stopped
+collector, the existing native call-admission and GNSS locks, and no foreign GPS
+sources or public signals. It consumes that old-boot proof before any new effect,
+retains the fault through actual enable and restore acknowledgments from one
+current owner, then persists the current boot/off state and new spacing before
+clearing the latch. After admission, failure cannot be retried on that same boot. Current fault
+marker removal runs afterward as the phone user, preserving latest/history and
+the historical notification journal. After successful marker cleanup, a new fault
+marker has a fresh identity; polls and restarts reuse its one alert, while a later
+episode renews unread attention. The command reports marker-cleanup failure separately.
+This is operational reconciliation, not an absolute hardware-off guarantee.
+See [[file:2026-12-16-location-fault-reconciliation.org][the operator procedure and physical-evidence boundary]].
 
 Private state is preserved by install/update. Mock lifecycle checks and virtual
 UI checks do not establish physical GNSS, energy use or kernel sleep/resume.
