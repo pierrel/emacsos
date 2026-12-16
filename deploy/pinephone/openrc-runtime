@@ -10,6 +10,9 @@ hardware_packages='waydroid pipewire-pulse alsa-ucm-conf eg25-manager modemmanag
 runtime_payload='
 0644 os.el os.el
 0644 emacsos-typography.el emacsos-typography.el
+0644 emacsos-tables.el emacsos-tables.el
+0644 org-modern.el org-modern.el
+0644 org-modern-LICENSE org-modern-LICENSE
 0644 chat.el chat.el
 0644 assist-web.el assist-web.el
 0644 assist-web-git.el assist-web-git.el

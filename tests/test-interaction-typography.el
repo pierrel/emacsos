@@ -862,7 +862,7 @@ Separate keyboard macros reset `last-command'; a background refresh does not."
         (should (equal (substring (get-text-property (1- (point)) 'wrap-prefix) 0 1)
                        emacsos-conversation--human-inset))
         (search-forward "| A")
-        (should (eq (car (get-text-property (1- (point)) 'emacsos-conversation-object)) 'table))
+        (should (emacsos-tables--bounds-at (1- (point))))
         (should-not (get-text-property (1- (point)) 'line-prefix))
         (should-not (get-text-property (1- (point)) 'wrap-prefix))
         (should (equal literal (buffer-string)))))))

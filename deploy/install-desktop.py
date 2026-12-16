@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 
-FILES = ("assist-desktop.el", "emacsos-typography.el", "chat.el", "assist-web.el", "assist-web-git.el",
+FILES = ("assist-desktop.el", "emacsos-typography.el", "emacsos-tables.el", "org-modern.el", "org-modern-LICENSE", "chat.el", "assist-web.el", "assist-web-git.el",
          "assist-web-git-helper.py")
 
 

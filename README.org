@@ -398,7 +398,18 @@ cd emacsos
 make install-desktop
 #+end_src
 
-=make install-desktop= installs only the six Assist client files to
+Org buffers use bundled, unmodified [[https://github.com/minad/org-modern/tree/0.8][org-modern 0.8]] (GPL-3.0-or-later;
+see =org-modern-LICENSE=). This standalone release needs no compatibility package.
+The shared =emacsos-tables.el= adapts [[https://gist.github.com/pierrel/0565252859a3f5585176b48398d5187d][Pierre's Org table wrapping example]],
+revision =b50513e2bd1123f2a3b9d6558d3d7bed4c1f9530=, for Org and Markdown.
+Tables stay inline with thin borders, wrapped cells, row navigation and a sticky
+header. Each window uses its own width. When a grid cannot fit, its cells stack
+vertically. In editable tables, Tab reveals source in place; moving out restores
+presentation. Sent message tables remain read-only and styled. Stored text,
+copy, saving and export retain the literal source. Text terminals retain native
+Org styling. Presentation changes do not install packages or fonts at runtime.
+
+=make install-desktop= installs the nine Assist client and bundled presentation files to
 =~/.local/share/emacsos-assist/=.  It preserves unrelated files and refuses
 an update if an installed client file was edited locally.  Installation also
 refuses adjacent client =.elc= files, which Emacs can load ahead of updated source.

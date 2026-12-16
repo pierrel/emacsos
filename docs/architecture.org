@@ -76,6 +76,12 @@ actions.
   canonical history replaces provisional text; unchanged history avoids
   redraw/cache/draft writes while settled read receipts remain revision-fenced.
   These additions use the merged PR #89 editable-draft runtime.
+  Shared =chat.el= presentation registers complete Markdown tables with
+  =emacsos-tables.el=. Native Org uses the same overlay engine, alongside
+  bundled org-modern styling. Per-window row overlays and header lines preserve
+  source, conversation markers and the read-only transcript boundary; editable
+  source is revealed locally until point leaves the table. No server change or
+  alternate viewer buffer participates.
   E7 owns the shared catalog's startup claim and releases it on an interrupted
   launch; its existing bounded HTTP transport owns started-request completion
   and timeouts. Failed startup preserves the cached catalog and unrelated Run

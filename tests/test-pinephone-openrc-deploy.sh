@@ -59,7 +59,7 @@ for name in openrc-runtime inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-
     waydroid-container.conf waydroid-container-wrapper; do
     cp -- "$deploy_dir/$name" "$manifest_stage/$name"
 done
-for name in os.el emacsos-typography.el chat.el assist-web.el assist-web-git.el assist-web-git-helper.py phone-contacts.py emacsos-assist.el network.el phone-call.el phone-sms.el phone-sms-chat.el phone-notifications.el phone-assist-notifications.el swipe-learning.el \
+for name in os.el emacsos-typography.el emacsos-tables.el org-modern.el org-modern-LICENSE chat.el assist-web.el assist-web-git.el assist-web-git-helper.py phone-contacts.py emacsos-assist.el network.el phone-call.el phone-sms.el phone-sms-chat.el phone-notifications.el phone-assist-notifications.el swipe-learning.el \
     EMACSOS-COMMANDS.org; do
     cp -- "$repo_dir/$name" "$manifest_stage/$name"
 done
@@ -152,6 +152,7 @@ chat.el
 dtach-shell-init.el
 dtach-shell.el
 emacsos-assist.el
+emacsos-tables.el
 emacsos-typography.el
 emacsos-ui.initd
 emacsos-wvkbd-launch
@@ -179,6 +180,8 @@ openrc-suspend-root
 openrc-sway.config
 openrc-wifi-connect-root
 openrc-wireplumber.conf
+org-modern-LICENSE
+org-modern.el
 os.el
 phone-assist-notifications.el
 phone-call.el
