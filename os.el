@@ -1130,5 +1130,202 @@ Bind `emacsos--in-render' so window changes caused here cannot recurse."
 (require 'phone-sms-chat)
 (emacsos-command-mode 1)
 
+;;; Declarative gestures
+
+(require 'cl-lib)
+(require 'touch-screen)
+
+(defvar emacsos-gesture-definitions nil
+  "Named recognition definitions, independent of buffer modes.")
+(defvar emacsos-gesture-dispatches nil
+  "Named semantic dispatch definitions, in registration order.")
+
+(defun emacsos-define-gesture (name &rest definition)
+  "Register NAME with DEFINITION's :events native event-symbol sequence.
+Re-registering a name replaces it.  Recognition has no mode knowledge."
+  (unless (and (symbolp name) (plist-get definition :events)
+               (cl-every #'symbolp (plist-get definition :events)))
+    (error "A gesture needs a name and event-symbol sequence"))
+  (setf (alist-get name emacsos-gesture-definitions) definition))
+
+(defun emacsos-gesture-recognize (events)
+  "Recognize EVENTS without consuming input.
+Return (recognized NAME), (incomplete), or (rejected).  A complete match
+wins over a longer prefix.  The native adapter owns event acquisition."
+  (let (incomplete match)
+    (dolist (definition emacsos-gesture-definitions)
+      (let ((sequence (plist-get (cdr definition) :events)))
+        (cond ((equal events sequence) (unless match (setq match (car definition))))
+              ((and (< (length events) (length sequence))
+                    (equal events (seq-take sequence (length events))))
+               (setq incomplete t)))))
+    (cond (match (list 'recognized match))
+          (incomplete '(incomplete))
+          (t '(rejected)))))
+
+(defun emacsos-define-gesture-dispatch (name &rest definition)
+  "Register NAME with :gesture, :mode, :when and :action in DEFINITION.
+The predicate receives logical context (:buffer, :window, :start, :end)
+and returns a semantic target or nil.  The action receives that target.
+Both run in the originating buffer.  First matching registration wins."
+  (unless (and (plist-get definition :gesture) (plist-get definition :mode)
+               (functionp (plist-get definition :when))
+               (functionp (plist-get definition :action)))
+    (error "A dispatch needs :gesture, :mode, :when and :action"))
+  (if-let ((existing (assq name emacsos-gesture-dispatches)))
+      (setcdr existing definition)
+    (setq emacsos-gesture-dispatches
+          (append emacsos-gesture-dispatches (list (cons name definition))))))
+
+(defun emacsos-gesture--match (gesture context)
+  "Find a semantic handler for GESTURE and CONTEXT, without running it."
+  (when (buffer-live-p (plist-get context :buffer))
+    (with-current-buffer (plist-get context :buffer)
+      (cl-loop for (_name . definition) in emacsos-gesture-dispatches
+               when (and (eq gesture (plist-get definition :gesture))
+                         (derived-mode-p (plist-get definition :mode)))
+               thereis (let ((target (funcall (plist-get definition :when) context)))
+                         (and target (list (plist-get definition :action)
+                                           target context)))))))
+
+(defun emacsos-gesture-execute (event)
+  "Execute EVENT's semantic action in its originating live buffer."
+  (interactive "e")
+  (pcase-let ((`(,_ ,action ,target ,context) event))
+    (when (buffer-live-p (plist-get context :buffer))
+      (with-current-buffer (plist-get context :buffer)
+        (funcall action target)))))
+
+(defvar emacsos-gesture--touch-buffer nil
+  "Buffer at the beginning of the native touch sequence.")
+(defvar emacsos-gesture--multiple-contacts nil
+  "Whether the native touch sequence has involved multiple contacts.")
+
+(defun emacsos-gesture--observe-touch (original event &rest arguments)
+  "Observe EVENT ownership around native ORIGINAL with ARGUMENTS.
+Emacs owns tracking and event acquisition; retain only origin and whether
+another contact disqualified this sequence from single-touch dispatch."
+  (when (eq (car-safe event) 'touchscreen-begin)
+    (if touch-screen-current-tool
+        (setq emacsos-gesture--multiple-contacts t)
+      (let ((window (posn-window (cdadr event))))
+        (setq emacsos-gesture--multiple-contacts nil
+              emacsos-gesture--touch-buffer
+              (and (window-live-p window) (window-buffer window))))))
+  (unwind-protect (apply original event arguments)
+    (unless touch-screen-current-tool
+      (setq emacsos-gesture--touch-buffer nil
+            emacsos-gesture--multiple-contacts nil))))
+
+(defun emacsos-gesture--touch-release (original point prefix canceled)
+  "Offer a native tap to semantic dispatch, otherwise call ORIGINAL.
+POINT, PREFIX and CANCELED retain Emacs 30's native release contract.
+Only an undisturbed single touch in the text area qualifies.  Native
+scrolling, holding, selection, links and explicit mouse bindings retain
+ownership.  No input is buffered, reread or replayed here."
+  (let* ((start (nth 4 touch-screen-current-tool))
+         (end (cdr point))
+         (window (and start (posn-window start)))
+         (begin (and start (posn-point start)))
+         (finish (posn-point end))
+         (recognition (emacsos-gesture-recognize
+                       '(touchscreen-begin touchscreen-end)))
+         match)
+    (if (and emacsos-gesture-mode (not prefix) (not canceled)
+             (null touch-screen-aux-tool)
+             (not emacsos-gesture--multiple-contacts)
+             (null (nth 3 touch-screen-current-tool))
+             (window-live-p window) (eq window (posn-window end))
+             (eq (window-buffer window) emacsos-gesture--touch-buffer)
+             (integerp begin) (integerp finish)
+             (not (posn-area start)) (not (posn-area end))
+             (eq (car recognition) 'recognized)
+             (with-current-buffer emacsos-gesture--touch-buffer
+               (and (eq (key-binding [mouse-1] t nil start) 'mouse-set-point)
+                    (eq (key-binding [mouse-1] t nil end) 'mouse-set-point)
+                    (not (mouse-on-link-p start)) (not (mouse-on-link-p end))
+                    (not (get-char-property begin 'button))
+                    (not (get-char-property finish 'button))))
+             (setq match
+                   (emacsos-gesture--match
+                    (cadr recognition)
+                    (list :buffer (window-buffer window) :window window
+                          :start begin :end finish))))
+        (progn
+          ;; Native tap release clears selection before emitting its command.
+          (with-current-buffer emacsos-gesture--touch-buffer
+            (deactivate-mark))
+          (throw 'input-event (cons 'emacsos-gesture match)))
+      (funcall original point prefix canceled))))
+
+(define-minor-mode emacsos-gesture-mode
+  "Add declarative touch gestures while preserving native unmatched input."
+  :global t :lighter nil
+  :keymap (let ((map (make-sparse-keymap)))
+            (define-key map [emacsos-gesture] #'emacsos-gesture-execute)
+            map)
+  (if emacsos-gesture-mode
+      (progn
+        (advice-add 'touch-screen-handle-touch :around #'emacsos-gesture--observe-touch)
+        (advice-add 'touch-screen-handle-point-up :around
+                    #'emacsos-gesture--touch-release))
+    (advice-remove 'touch-screen-handle-touch #'emacsos-gesture--observe-touch)
+    (advice-remove 'touch-screen-handle-point-up
+                   #'emacsos-gesture--touch-release)
+    (setq emacsos-gesture--touch-buffer nil
+          emacsos-gesture--multiple-contacts nil)))
+
+(defun emacsos-gesture-org-heading (context)
+  "Return the heading beginning when CONTEXT starts and ends on it.
+Only the visible heading line is a target; links keep native ownership."
+  (require 'org)
+  (let ((start (plist-get context :start)) (end (plist-get context :end)))
+    (save-excursion
+      (goto-char start)
+      (when (and (org-at-heading-p)
+                 (<= (line-beginning-position) end) (< end (line-end-position))
+                 (not (org-in-regexp org-link-any-re 1)))
+        (goto-char end)
+        (unless (org-in-regexp org-link-any-re 1)
+          (line-beginning-position))))))
+
+(defun emacsos-gesture-org-checkbox (context)
+  "Return the checkbox beginning if both CONTEXT ends touch its brackets."
+  (require 'org)
+  (unless buffer-read-only
+    (save-excursion
+      (goto-char (plist-get context :start))
+      (when (org-at-item-checkbox-p)
+        (beginning-of-line)
+        (when (looking-at org-list-full-item-re)
+          (let* ((checkbox (match-beginning 3))
+                 (start (plist-get context :start))
+                 (end (plist-get context :end)))
+            (when (and checkbox (<= checkbox start) (< start (+ checkbox 3))
+                       (<= checkbox end) (< end (+ checkbox 3))
+                       (not (text-property-not-all checkbox (+ checkbox 3)
+                                                   'read-only nil)))
+              checkbox)))))))
+
+(defun emacsos-gesture-org-fold (heading)
+  "Toggle the subtree at HEADING using native Org folding."
+  (goto-char heading)
+  (if (org-fold-folded-p (line-end-position))
+      (org-fold-show-subtree)
+    (org-fold-hide-subtree)))
+
+(defun emacsos-gesture-org-check (checkbox)
+  "Toggle CHECKBOX using native Org checkbox semantics."
+  (goto-char checkbox)
+  (org-toggle-checkbox))
+
+(emacsos-define-gesture 'tap :events '(touchscreen-begin touchscreen-end))
+(emacsos-define-gesture-dispatch 'org-heading
+  :gesture 'tap :mode 'org-mode
+  :when #'emacsos-gesture-org-heading :action #'emacsos-gesture-org-fold)
+(emacsos-define-gesture-dispatch 'org-checkbox
+  :gesture 'tap :mode 'org-mode
+  :when #'emacsos-gesture-org-checkbox :action #'emacsos-gesture-org-check)
+
 (provide 'os)
 ;;; os.el ends here

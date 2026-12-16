@@ -63,6 +63,8 @@ deploy/virtual-phone/operate text 'edited'
 deploy/virtual-phone/operate screenshot "$VIRTUAL_PHONE_STATE/edited.png"
 # Pixel coordinates refer to the actual 720x1440 scanout:
 deploy/virtual-phone/operate tap 220 690
+# Actual native touch input, rather than mouse emulation:
+deploy/virtual-phone/operate touch 220 690
 deploy/virtual-phone/operate scroll down 3
 deploy/virtual-phone/operate screenshot "$VIRTUAL_PHONE_STATE/after-input.png"
 deploy/virtual-phone/operate diag
@@ -70,6 +72,10 @@ deploy/virtual-phone/operate logs > "$VIRTUAL_PHONE_STATE/diagnostics.log" 2>&1
 ```
 
 Inspect each capture and wait for the visible transition before the next action.
+The guest also exposes a native virtio multitouch device. `touch` sends
+standard QMP multitouch begin/position/end reports; `tap` retains the existing
+mouse path. These paths must be validated separately for touch-only behavior.
+
 Tap coordinates are examples for a particular visible layout; locate the actual
 control in a new capture after app navigation. A successful input command alone
 does not establish UI success. `keys` accepts

@@ -1,0 +1,88 @@
+#+title: Declarative touch gestures
+
+Phone startup enables =emacsos-gesture-mode=. Ordinary desktop startup leaves
+it disabled. Tap an Org heading's visible line to toggle its subtree, or tap
+the three checkbox characters on a list item to toggle it. Both endpoints
+must name the same heading line or checkbox. Heading links, text buttons,
+custom mouse bindings and ordinary prose retain native Emacs behavior.
+Checkbox labels are deliberately not a toggle target.
+
+* Recognition and dispatch
+
+The definitions live in [[file:../os.el][os.el]]. Recognition declares a sequence of native
+event symbols; dispatch declares a mode, semantic predicate and action:
+
+#+begin_src emacs-lisp
+(emacsos-define-gesture 'tap
+  :events '(touchscreen-begin touchscreen-end))
+(emacsos-define-gesture-dispatch 'org-heading
+  :gesture 'tap :mode 'org-mode
+  :when #'emacsos-gesture-org-heading
+  :action #'emacsos-gesture-org-fold)
+#+end_src
+
+=emacsos-gesture-recognize= accepts a sequence and returns =(incomplete)=,
+=(recognized NAME)= or =(rejected)=. A complete definition wins over a
+longer prefix. Recognition does not inspect major modes. Re-registering a
+name replaces its definition. Dispatch definitions retain registration order;
+the first matching definition handles the gesture, including derived modes.
+
+The predicate receives only =:buffer=, =:window=, =:start= and =:end=.
+Positions are character positions in that originating buffer. It returns a
+semantic target, or nil to leave input native. Its action receives that
+target through the command loop in the originating buffer, even if its window
+now displays another buffer. If the originating buffer has been killed, the
+pending action is discarded. Predicates must inspect without editing or signaling;
+actions are responsible for performing the requested command.
+
+For example, another mode adds a tap action without changing recognition:
+
+#+begin_src emacs-lisp
+(emacsos-define-gesture-dispatch 'my-special-row
+  :gesture 'tap :mode 'my-special-mode
+  :when (lambda (context)
+          (let ((start (plist-get context :start))
+                (end (plist-get context :end)))
+            (and (= start end) (get-text-property start 'my-row))))
+  :action #'my-open-row)
+#+end_src
+
+* Native boundary and adding recognition
+
+Emacs 30's =touch-screen.el= owns contact tracking, timers, movement
+thresholds, scrolling, long presses, selection and event translation. A thin
+adapter observes its contact ownership and advises its release handler.
+Only a single, uncanceled contact still classified as a native tap is offered
+to recognition. Multicontact sequences, drags, holds and special screen areas
+stay native. The adapter verifies both positions still belong to the original
+buffer and that neither endpoint has an overriding mouse binding, link or button.
+A handled tap clears the originating buffer's active selection, as native
+tap release does, then emits an =emacsos-gesture= command event. Every other release
+calls the original handler once. There is no custom read loop or replay.
+
+The initial adapter supplies only the native tap sequence. The recognizer can
+also declare another sequence, for example:
+
+#+begin_src emacs-lisp
+(emacsos-define-gesture 'my-chord :events '(f13 f14))
+(emacsos-gesture-recognize '(f13))     ; => (incomplete)
+(emacsos-gesture-recognize '(f13 f14)) ; => (recognized my-chord)
+#+end_src
+
+This declaration alone does not capture F13/F14 or implement a chord adapter.
+A new gesture needs an input adapter supplying its sequence and minimal logical
+context, plus its own native fallback verification. Dispatch remains unchanged.
+The native tap adapter intentionally does not collect arbitrary raw sequences.
+No desktop mouse adapter is supplied. The two advised Emacs functions and
+native tool classification are a version boundary to recheck on Emacs upgrades.
+
+* Verification boundary
+
+[[file:../tests/test-gestures.el][ERT integration tests]] feed raw touchscreen events into Emacs's native
+translation function, then invoke the resulting keymap command. They cover
+folding, checkboxes, distinct semantic targets, origin-buffer dispatch,
+independent mode registration, native links, custom bindings, canceled and
+unhandled input, native scroll/hold/selection and multicontact rejection, incomplete input interrupted by an ordinary key, and a stale
+origin window. Synthetic position records make these deterministic; they do
+not establish compositor or hardware delivery. Virtual-phone acceptance and
+physical touch observations must be reported separately.
