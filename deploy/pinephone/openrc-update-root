@@ -767,7 +767,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
         fail "oversized staged file: $name"
     count=$((count + 1))
 done
-[ "$count" -eq 55 ] || fail 'staging directory is incomplete'
+[ "$count" -eq 58 ] || fail 'staging directory is incomplete'
 
 for directory in /etc/wireplumber /etc/wireplumber/wireplumber.conf.d; do
     if [ -e "$directory" ] || [ -L "$directory" ]; then
