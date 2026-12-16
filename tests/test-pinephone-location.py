@@ -262,6 +262,16 @@ class Location(unittest.TestCase):
         finally:
             os.close(descriptor)
 
+    def test_non_object_lifecycle_latches_fault_and_yields_sleep(self):
+        self.m.replace_record(self.state.path, [])
+        entered = False
+        with self.m.prepare_sleep():
+            entered = True
+            self.assertTrue(self.m.disabled())
+            self.assertTrue(self.m.paused())
+        self.assertTrue(entered)
+        self.assertFalse(self.m.paused())
+
     def test_private_publish_preserves_timestamp_and_history(self):
         fix = self.m.rmc_fix(nmea())
         self.m.publish(self.user, fix)

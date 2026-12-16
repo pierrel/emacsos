@@ -439,7 +439,7 @@ def prepare_sleep():
                         time.sleep(min(0.05, max(0, deadline - time.monotonic())))
             try:
                 value = read_record(DIRECTORY / 'lifecycle.json')
-                if value is None or value.get('phase') != 'off':
+                if not isinstance(value, dict) or value.get('phase') != 'off':
                     latch_fault()
             except FileNotFoundError:
                 pass  # No burst has been admitted yet.
