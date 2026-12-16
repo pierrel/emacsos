@@ -14,8 +14,8 @@
 ;; header line shows it.  The buffer text, saving, and export are unchanged.
 ;;
 ;; Each window gets its own copy sized to that window.  The wrapped copy
-;; stays while you move or read; RET, TAB, or typing on it opens the raw Org
-;; table for editing, as does jumping into it (for example by search) or any
+;; stays while you move or read; RET, TAB, or typing on it reveals raw source
+;; for editing, as does jumping into it (for example by search) or any
 ;; edit that touches it. Leaving the table wraps it again. Read-only tables
 ;; remain styled and cannot be revealed for editing. Redraws run on an idle
 ;; timer after edits, resizes, text scaling and folding.
@@ -93,17 +93,39 @@ BEG is the start of the first row's line and END the end of the last row."
           (setq end (line-end-position)))
         (cons beg end)))))
 
+(defun emacsos-tables--registered-p (range)
+  "Return non-nil while RANGE still contains a complete Markdown table."
+  (and (marker-buffer (car range)) (marker-buffer (cdr range))
+       (< (car range) (cdr range))
+       (save-excursion
+         (save-restriction
+           (widen)
+           (goto-char (car range))
+           (and (looking-at-p "[ \t]*|.*|[ \t]*$")
+                (zerop (forward-line 1))
+                (< (point) (cdr range))
+                (emacsos-tables--rule-p)
+                (progn
+                  (forward-line 1)
+                  (let ((valid t))
+                    (while (and valid (< (point) (cdr range)))
+                      (setq valid (looking-at-p "[ \t]*|.*|[ \t]*$"))
+                      (forward-line 1))
+                    valid)))))))
+
 (defun emacsos-tables--bounds-at (pos)
   "Return source bounds for a registered table or native Org table at POS."
   (if (derived-mode-p 'org-mode)
       (emacsos-tables--org-bounds-at pos)
-    (cl-find-if (lambda (range) (<= (car range) pos (cdr range)))
+    (cl-find-if (lambda (range) (and (<= (car range) pos (cdr range))
+                                    (emacsos-tables--registered-p range)))
                 emacsos-tables--ranges)))
 
 (defun emacsos-tables--tables ()
   "Return complete native Org or registered Markdown table bounds."
   (if (not (derived-mode-p 'org-mode))
-      emacsos-tables--ranges
+      (setq emacsos-tables--ranges
+            (cl-remove-if-not #'emacsos-tables--registered-p emacsos-tables--ranges))
     (let (tables)
       (save-excursion
         (goto-char (point-min))
@@ -514,8 +536,8 @@ temporarily replaces a buffer header while its table is scrolled at the top."
     org-backward-paragraph scroll-up-command scroll-down-command
     mouse-set-point mouse-drag-region)
   "Commands that move past wrapped tables without opening them.
-Other commands that leave point inside a wrapped copy, such as search,
-show that table raw so the match is visible."
+Other commands that leave point inside an editable wrapped table, such as
+search, reveal source so the match is visible. Read-only tables remain styled."
   :type '(repeat symbol))
 
 (defun emacsos-tables--release-revealed ()
