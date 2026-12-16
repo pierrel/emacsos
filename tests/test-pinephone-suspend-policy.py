@@ -83,6 +83,7 @@ sys.exit(int(pathlib.Path(%r).read_text()))
         installed = Path('/usr/local/share/emacsos-openrc')
         installed.mkdir(parents=True, exist_ok=True)
         (installed / 'power-monitor').write_text(text)
+        shutil.copy2(SOURCE / 'openrc-location', installed / 'location')
         self.helper = self.root / 'suspend'
         shutil.copy2(SOURCE / 'openrc-suspend-root', self.helper)
         self.helper.chmod(0o755)

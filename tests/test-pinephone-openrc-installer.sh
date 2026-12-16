@@ -31,13 +31,13 @@ adduser -S -D -H -h /home/user -s /bin/sh -G user user
 install -d -o user -g user -m 0700 /home/user /home/user/.cache \
     /home/user/.cache/emacsos-openrc-stage
 for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
-    openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
+    openrc-session openrc-session-power openrc-power-monitor openrc-location openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
     openrc-call-root openrc-sms-root openrc-network-root openrc-wifi-connect-root openrc-device-root openrc-doas.conf \
     openrc-chat-url openrc-assist-web-url \
     openrc-emacs-server.nft \
-    emacsos-ui.initd openrc-boot-mode waydroid-container.service \
+    emacsos-ui.initd emacsos-location.initd openrc-boot-mode waydroid-container.service \
     waydroid-container.conf \
     waydroid-container-wrapper; do
     install -o user -g user -m 0600 "/source/$name" \
@@ -99,6 +99,15 @@ printf '%s\n' '#!/bin/sh' \
     '  touch /tmp/modemmanager-running' \
     'elif [ "$1 $2" = "modemmanager stop" ]; then' \
     '  rm -f /tmp/modemmanager-running' \
+    'elif [ "$1 $2" = "emacsos-location status" ]; then' \
+    '  [ ! -e /tmp/location-stopping ] || exit 4' \
+    '  [ -e /tmp/emacsos-location-running ] && exit 0; exit 3' \
+    'elif [ "$1 $2" = "emacsos-location start" ]; then' \
+    '  if [ -e /tmp/fail-location-start-once ]; then rm -f /tmp/fail-location-start-once; exit 1; fi' \
+    '  touch /tmp/emacsos-location-running' \
+    'elif [ "$1 $2" = "emacsos-location stop" ]; then' \
+    '  [ ! -e /tmp/fail-location-stop ] || { touch /tmp/location-stopping; exit 1; }' \
+    '  rm -f /tmp/emacsos-location-running' \
     'elif [ "$1 $2" = "emacsos-ui status" ]; then' \
     '  [ -e /tmp/emacsos-ui-running ]; exit $?' \
     'elif [ "$1 $2" = "emacsos-ui start" ]; then' \
@@ -172,13 +181,15 @@ printf '%s\n' '#!/bin/sh' \
     '  "add seatd default") touch /tmp/seatd-enabled ;;' \
     '  "del seatd default") rm -f /tmp/seatd-enabled ;;' \
     '  "add emacsos-ui default") touch /tmp/emacsos-ui-enabled ;;' \
+    '  "add emacsos-location default") touch /tmp/emacsos-location-enabled ;;' \
+    '  "del emacsos-location default") [ -e /tmp/emacsos-location-enabled ] || exit 1; rm -f /tmp/emacsos-location-enabled ;;' \
     '  "del emacsos-ui default") rm -f /tmp/emacsos-ui-enabled ;;' \
     '  "add eg25-manager default") touch /tmp/eg25-manager-enabled ;;' \
     '  "del eg25-manager default") rm -f /tmp/eg25-manager-enabled ;;' \
     '  "add modemmanager default") touch /tmp/modemmanager-enabled ;;' \
     '  "del modemmanager default") rm -f /tmp/modemmanager-enabled ;;' \
     '  "show default ")' \
-    '    for service in seatd emacsos-ui eg25-manager modemmanager; do' \
+    '    for service in seatd emacsos-ui emacsos-location eg25-manager modemmanager; do' \
     '      [ ! -e "/tmp/$service-enabled" ] ||' \
     '        printf "%s\\n" " $service | default"' \
     '    done' \
@@ -427,7 +438,7 @@ rc-service emacsos-ui stop >/dev/null
 rm -rf /var/lib/emacsos-openrc-state /usr/local/share/emacsos-openrc \
     /var/lib/emacsos-lab /etc/emacsos-openrc
 rm -f /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf \
-    /etc/init.d/emacsos-ui \
+    /etc/init.d/emacsos-ui /etc/init.d/emacsos-location \
     /etc/dbus-1/system.d/99-emacsos-waydroid.conf \
     /usr/local/share/dbus-1/system-services/id.waydro.Container.service \
     /usr/local/libexec/emacsos-waydroid-container \
@@ -1135,6 +1146,54 @@ grep -F 'rollback backup retained at /var/tmp/emacsos-openrc-backup.' \
 rm -rf /var/lib/emacsos-lab/EMACSOS-COMMANDS.org /var/tmp/emacsos-openrc-backup.*
 install -o emacsos-lab -g emacsos-lab -m 0600 /repo/EMACSOS-COMMANDS.org \
     /var/lib/emacsos-lab/EMACSOS-COMMANDS.org
+
+# Rollback restores a running service even when it was not in the default runlevel.
+rc-update del emacsos-location default
+touch /tmp/fail-location-start-once
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-update-root >/tmp/update-location-disabled.out 2>&1; then
+    printf '%s\n' 'disabled collector rollback failure was accepted' >&2
+    exit 1
+fi
+[ -e /tmp/emacsos-location-running ]
+[ ! -e /tmp/emacsos-location-enabled ]
+# First introduction failure removes the added service without deleting an absent link.
+rc-service emacsos-location stop
+mv /etc/init.d/emacsos-location /tmp/previous-location-service
+touch /tmp/fail-location-start-once
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-update-root >/tmp/update-location-introduction.out 2>&1; then
+    printf '%s\n' 'new collector introduction failure was accepted' >&2
+    exit 1
+fi
+[ ! -e /etc/init.d/emacsos-location ]
+[ ! -e /tmp/emacsos-location-running ]
+[ ! -e /tmp/emacsos-location-enabled ]
+mv /tmp/previous-location-service /etc/init.d/emacsos-location
+rc-service emacsos-location start
+rc-update add emacsos-location default
+
+# A failed new collector start restores the previous service and installed payload.
+location_before=$(sha256sum /usr/local/share/emacsos-openrc/location)
+touch /tmp/fail-location-start-once
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-update-root >/tmp/update-location-start.out 2>&1; then
+    printf '%s\n' 'failed collector start was accepted' >&2
+    exit 1
+fi
+grep -F 'updated location service did not start' /tmp/update-location-start.out >/dev/null
+[ "$location_before" = "$(sha256sum /usr/local/share/emacsos-openrc/location)" ]
+[ -e /tmp/emacsos-location-running ]
+[ -e /tmp/emacsos-location-enabled ]
+# A collector that cannot stop prevents payload mutation.
+touch /tmp/fail-location-stop
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-update-root >/tmp/update-location-stop.out 2>&1; then
+    printf '%s\n' 'active collector update was accepted' >&2
+    exit 1
+fi
+[ "$location_before" = "$(sha256sum /usr/local/share/emacsos-openrc/location)" ]
+rm -f /tmp/fail-location-stop /tmp/location-stopping
 
 printf '%s\n' old-session-stop >/usr/local/share/emacsos-openrc/session
 touch /tmp/fail-ui-once-and-leak

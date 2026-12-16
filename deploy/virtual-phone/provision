@@ -20,6 +20,7 @@ done < /source/deploy/pinephone/openrc-manifest.sha256
 (cd "$snapshot" && sha256sum -c /source/deploy/pinephone/openrc-manifest.sha256)
 . "$snapshot/openrc-runtime"
 install_runtime "$snapshot"
+install -m0600 "$snapshot/openrc-doas.conf" /etc/doas.d/95-emacsos-ui.conf
 rm -rf "$snapshot"
 # Only this image selects virtual hardware; physical installation has no marker.
 install -m0644 /dev/null "$root/virtual"

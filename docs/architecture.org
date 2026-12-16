@@ -133,6 +133,10 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
   exact sending. It owns the SQLite transaction before a modem effect; a
   duplicate attempt identity does not send again. The phone UI and E14 use
   this helper rather than sending arbitrary modem commands.
+- *E18 Supervised GPS collector and sleep cleanup.* [[file:../deploy/pinephone/openrc-location][openrc-location]]
+  owns private observations and root admission; native cleanup runs before the
+  wakeup counter handshake. The saved-observation section below states its
+  scheduling and failure policy. E7 reads only the latest observation on Send.
 - *E12 ModemManager.* The helper reads incoming SMS and sends outgoing SMS
   through ModemManager D-Bus. [[file:../phone-call.el][phone-call.el]] also
   observes call signals and provides the human call UI. This modem service is
@@ -201,3 +205,43 @@ QEMU/container networking blocks external access. No phone HOME or personal
 credentials enter the image. Physical audio, power, modem and device helpers
 are omitted, with unavailable UI states explicitly retained. This is a development
 instance boundary, not a replacement for physical device validation.
+
+* Saved phone observations on this branch (unmerged)
+
+E7 can read an explicitly configured private latest-fix JSON file before an
+ordinary send. It attaches only coordinates and their original =observed_at=,
+not a history. Missing, malformed or non-private cache state is omitted; sending
+never starts or waits for location acquisition. The same payload builder owns
+request-size preflight and submission. E8's authenticated phone admission stores
+the observation privately on the accepted Run for either harness.
+
+The configuration defaults to nil outside the phone setup. The phone configures
+=~/.local/state/emacsos-location/latest.json=. Sends read only a local regular,
+private latest file and preserve its observation time. Missing or unsupported
+cache state is omitted; if adding location would exceed the ordinary body limit,
+valid text is sent without location. Unchanged retries retain their request key
+and omit location so the first accepted observation remains authoritative.
+
+One OpenRC-supervised root collector owns finite ModemManager bursts. Ordinary
+monotonic sleeping does not arm a wake alarm; root-private admission preserves at
+least300awake seconds between attempts and successful records across restarts.
+A new boot conservatively waits300awake seconds. Managed NMEA RMC provides the
+original UTC observation date. After acknowledged enable, fix waiting has a
+60-second engineering budget, not an acquisition guarantee. Enable, read and
+baseline-restoration client budgets are30,2and8seconds. The current unique
+ModemManager owner and prior cellular-location baseline are preserved; public
+location signals remain disabled. Publication and notification run as the phone
+user only after GNSS ownership is released, with a separate bounded lifetime.
+
+Native admission retains its existing external-power, call, display and
+wakeup_count guards. It pauses new acquisition and allows up to12seconds of
+cleanup waiting. When confirmed it holds GNSS ownership through kernel entry.
+Otherwise it persists a tracking-disable fault and permits existing sleep policy.
+A client timeout, process exit or later restore acknowledgement does not prove
+that ModemManager cancelled a pending enable or that hardware is off. Uncertain
+operations stay faulted across restart; no further acquisition is admitted.
+A persistent local status/notification reports the fault and preserves the last
+good fix. OpenRC owns local process teardown; no callback owner waits indefinitely.
+
+Private state is preserved by install/update. Mock lifecycle checks and virtual
+UI checks do not establish physical GNSS, energy use or kernel sleep/resume.

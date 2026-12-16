@@ -11,7 +11,7 @@ snapshot=
 reference_tmp=
 doas_tmp=
 lock=/run/emacsos-openrc-install.lock
-manifest_hash=3429782acfa5f7c9df2d4de94fdf032a81b7e56e63abe16308d8bf04086dd76d
+manifest_hash=e5f07482878326a12e40978391c8f44c538626b07b4a44a060d37afff266cc49
 committed=0
 mutating=0
 lab_group_created=0
@@ -22,6 +22,7 @@ nft_rule_created=0
 keyboard_notice_dir_created=0
 licenses_dir_created=0
 ui_started=0
+location_started=0
 seatd_was_enabled=0
 seatd_was_running=0
 eg25_was_enabled=0
@@ -89,6 +90,16 @@ cleanup() {
     if [ "$mutating" -eq 1 ] && [ "$committed" -eq 0 ]; then
         rm -f -- /run/emacsos-openrc-proof
         ui_quiescent=1
+        if [ "$location_started" -eq 1 ]; then
+            timeout -s TERM -k 2 16 rc-service emacsos-location stop >/dev/null 2>&1 || true
+            if rc-service emacsos-location status >/dev/null 2>&1; then
+                ui_quiescent=0
+            else
+                location_status=$?
+                [ "$location_status" -eq 3 ] || ui_quiescent=0
+            fi
+            rc-update del emacsos-location default >/dev/null 2>&1 || true
+        fi
         if [ "$ui_started" -eq 1 ]; then
             rc-service emacsos-ui stop >/dev/null 2>&1 || true
             service_cgroup=/sys/fs/cgroup/openrc.emacsos-ui
@@ -141,7 +152,7 @@ cleanup() {
                     /usr/sbin/nft -f /etc/nftables.nft >/dev/null 2>&1 || true
                 fi
                 rm -f -- /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf \
-                    /etc/init.d/emacsos-ui \
+                    /etc/init.d/emacsos-ui /etc/init.d/emacsos-location \
                     /etc/dbus-1/system.d/99-emacsos-waydroid.conf \
                     /usr/local/share/dbus-1/system-services/id.waydro.Container.service \
                     /usr/local/libexec/emacsos-waydroid-container \
@@ -221,7 +232,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
     [ -e "$path" ] || [ -L "$path" ] || continue
     name=${path##*/}
     case $name in
-        openrc-runtime|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
+        openrc-runtime|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-location|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|emacsos-location.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
         *) fail "unexpected staged file: $name" ;;
     esac
     [ -f "$path" ] && [ ! -L "$path" ] || fail "unsafe staged file: $name"
@@ -235,16 +246,16 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
         fail "oversized staged file: $name"
     count=$((count + 1))
 done
-[ "$count" -eq 55 ] || fail 'staging directory is incomplete'
+[ "$count" -eq 57 ] || fail 'staging directory is incomplete'
 
 snapshot=$(mktemp -d /var/tmp/emacsos-openrc-install.XXXXXX)
 chown root:root "$snapshot"
 chmod 0700 "$snapshot"
 for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
-    openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
+    openrc-session openrc-session-power openrc-power-monitor openrc-location openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
-    emacsos-ui.initd openrc-boot-mode waydroid-container.service \
+    emacsos-ui.initd emacsos-location.initd openrc-boot-mode waydroid-container.service \
     waydroid-container.conf waydroid-container-wrapper \
     os.el emacsos-typography.el chat.el assist-web.el assist-web-git.el assist-web-git-helper.py phone-contacts.py emacsos-assist.el network.el phone-call.el phone-sms.el phone-sms-chat.el phone-notifications.el phone-assist-notifications.el swipe-learning.el \
     EMACSOS-COMMANDS.org \
@@ -299,6 +310,8 @@ done
     fail 'EmacsOS capture default already exists'
 [ ! -e /var/lib/emacsos-openrc-state ] && [ ! -L /var/lib/emacsos-openrc-state ] ||
     fail 'boot state already exists'
+[ ! -e /etc/init.d/emacsos-location ] && [ ! -L /etc/init.d/emacsos-location ] ||
+    fail "location service already exists"
 [ ! -e /etc/init.d/emacsos-ui ] && [ ! -L /etc/init.d/emacsos-ui ] ||
     fail 'UI service already exists'
 [ ! -e /usr/local/share/emacsos-openrc ] &&
@@ -546,6 +559,7 @@ install -o root -g root -m 0644 "$snapshot/openrc-emacs-server.nft" \
 nft_rule_created=1
 /usr/sbin/nft -f /etc/nftables.nft
 install -o root -g root -m 0755 "$snapshot/emacsos-ui.initd" /etc/init.d/emacsos-ui
+install -o root -g root -m 0755 "$snapshot/emacsos-location.initd" /etc/init.d/emacsos-location
 install -o root -g root -m 0755 "$snapshot/openrc-boot-mode" \
     /usr/local/sbin/emacsos-openrc-boot-mode
 for directory in /usr/local/share/dbus-1 \
@@ -605,6 +619,7 @@ cmp -s "$snapshot/phone-contacts.py" /usr/local/share/emacsos-openrc/phone-conta
 cmp -s "$snapshot/assist-web-git-helper.py" \
     /usr/local/share/emacsos-openrc/assist-web-git-helper.py
 cmp -s "$snapshot/emacsos-ui.initd" /etc/init.d/emacsos-ui
+cmp -s "$snapshot/emacsos-location.initd" /etc/init.d/emacsos-location
 cmp -s "$snapshot/openrc-boot-mode" /usr/local/sbin/emacsos-openrc-boot-mode
 cmp -s "$snapshot/waydroid-container.service" \
     /usr/local/share/dbus-1/system-services/id.waydro.Container.service
@@ -642,6 +657,10 @@ rc-update add eg25-manager default
 timeout -s TERM -k 2 30 rc-service eg25-manager start 9>&-
 rc-update add modemmanager default
 timeout -s TERM -k 2 30 rc-service modemmanager start 9>&-
+location_started=1
+rc-update add emacsos-location default
+timeout -s TERM -k 2 16 rc-service emacsos-location start 9>&-
+rc-service emacsos-location status >/dev/null 2>&- || fail 'location service did not start'
 rm -f -- /run/emacsos-openrc-proof
 
 # Nothing after publication can fail the transaction.  Mask catchable signals

@@ -33,6 +33,7 @@ runtime_payload='
 0644 openrc-init.el init.el
 0644 openrc-sway.config sway.config
 0755 openrc-session session
+0755 openrc-location location
 0755 swipe-learning-collector.py swipe-learning-collector.py
 '
 

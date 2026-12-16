@@ -24,6 +24,7 @@
 (require 'chat)
 (require 'assist-web-git)
 (require 'json)
+(require 'iso8601)
 (require 'seq)
 (require 'subr-x)
 (require 'ucs-normalize)
@@ -4178,24 +4179,75 @@ Refresh action and replaces only this view’s transient observer."
   (concat "emacsos-" (md5 (format "%s-%s-%s" (float-time) (random) (emacs-pid)))))
 
 
-(defun emacsos-assist-web--message-fits-p (text &optional existing-thread-id)
+(defvar emacsos-assist-web-location-file nil
+  "Phone private last-fix JSON file, or nil on other clients.")
+
+(defun emacsos-assist-web--location-time-p (stamp)
+  "Accept a complete RFC3339 STAMP with a real calendar date and UTC offset."
+  (and (stringp stamp)
+       (string-match-p
+        "\\`[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\\(?:\\.[0-9]+\\)?\\(?:Z\\|[+-][0-2][0-9]:[0-5][0-9]\\)\\'"
+        stamp)
+       (let* ((parsed (iso8601-parse stamp))
+              (zone (nth 8 parsed)))
+         (and (<= (abs zone) 86399)
+              (equal (substring stamp 0 19)
+                     (format-time-string "%Y-%m-%dT%H:%M:%S"
+                                         (encode-time parsed) zone))))))
+
+(defun emacsos-assist-web--saved-location ()
+  "Read a bounded local phone fix without starting location acquisition.
+Return nil on missing or invalid state.  Preserve the original observation time."
+  (when emacsos-assist-web-location-file
+    (condition-case nil
+        (let* ((file (expand-file-name emacsos-assist-web-location-file))
+               (attrs (and (not (file-remote-p file))
+                           (file-attributes file 'integer))))
+          (when (and attrs (null (car attrs)) (file-regular-p file)
+                     (= (file-attribute-user-id attrs) (user-uid))
+                     (zerop (logand (file-modes file) #o077))
+                     (<= (file-attribute-size attrs) 1024))
+            (with-temp-buffer
+              (insert-file-contents-literally file nil 0 1025)
+              (let* ((fix (json-parse-buffer :object-type 'alist))
+                     (lat (alist-get 'lat fix)) (lon (alist-get 'lon fix))
+                     (stamp (alist-get 'observed_at fix)))
+                (skip-chars-forward " \t\r\n")
+                (when (and (eobp) (numberp lat) (<= -90 lat 90)
+                           (numberp lon) (<= -180 lon 180)
+                           (emacsos-assist-web--location-time-p stamp))
+                  `((lat . ,lat) (lon . ,lon) (observed_at . ,stamp)))))))
+      (error nil))))
+
+(defun emacsos-assist-web--message-payload (text existing-thread-id location)
+  "Build the ordinary request for TEXT with an optional saved LOCATION."
+  (append (if existing-thread-id `((message . ,text))
+            `((message . ,text)
+              (repo_key . ,emacsos-assist-web--draft-repository)
+              (harness . ,(or emacsos-assist-web--draft-harness "deepagents"))))
+          (when location `((location . ,location)))))
+
+(defun emacsos-assist-web--message-fits-p (text &optional existing-thread-id location)
   "Return non-nil when TEXT fits the server's ordinary message body limits."
   (and (<= (length text) 64000)
        (<= (string-bytes (json-encode
-                         (if existing-thread-id `((message . ,text))
-                           `((message . ,text)
-                             (repo_key . ,emacsos-assist-web--draft-repository)
-                             (harness . ,(or emacsos-assist-web--draft-harness "deepagents"))))))
+                         (emacsos-assist-web--message-payload
+                          text existing-thread-id location)))
            66000)))
 
 (defun emacsos-assist-web-send ()
   "Submit editable text through the server's ordinary busy-thread admission.
 Keep only a pending HTTP identity.  Failures restore editable text for explicit
-retry; accepted Runs and scheduling belong to the server, not a client FIFO."
+retry. Unchanged retries omit optional location so the original accepted fix
+is preserved. Accepted Runs and scheduling belong to the server, not a client FIFO."
   (interactive)
   (if (not (derived-mode-p 'emacsos-assist-web-mode))
       (message "Open an Assist Web thread before sending")
-    (let ((text (emacsos-assist-web--input)))
+    (let* ((text (emacsos-assist-web--input))
+           (old emacsos-assist-web--http-draft)
+           (target (emacsos-assist-web--draft-target))
+           (same (and old (equal text (plist-get old :text))
+                      (equal target (plist-get old :target)))))
     (cond
      ((eq emacsos--assist-active-surface 'chat)
       (message "Another local chat response is active; editable draft retained"))
@@ -4205,10 +4257,9 @@ retry; accepted Runs and scheduling belong to the server, not a client FIFO."
      ((not (emacsos-assist-web--message-fits-p text emacsos-assist-web--thread-id))
       (emacsos-assist-web--set-status "Message too large; editable draft retained"))
      (t
-      (let* ((old emacsos-assist-web--http-draft)
-             (target (emacsos-assist-web--draft-target))
-             (same (and old (equal text (plist-get old :text))
-                        (equal target (plist-get old :target))))
+      ;; Optional metadata cannot prevent an otherwise valid text submission.
+      ;; Unchanged retries keep their first observation, including restored keys.
+      (let* ((location (unless same (emacsos-assist-web--saved-location)))
              (request (list :text text :target target
                             :key (if same (plist-get old :key)
                                    (emacsos-assist-web--new-idempotency-key))
@@ -4216,6 +4267,8 @@ retry; accepted Runs and scheduling belong to the server, not a client FIFO."
              (thread-id emacsos-assist-web--thread-id)
              (buffer (current-buffer))
              (source-cache (emacsos-assist-web--draft-cache-name)))
+        (unless (emacsos-assist-web--message-fits-p text thread-id location)
+          (setq location nil))
         (setq emacsos-assist-web--http-draft request)
         (if (not (condition-case nil (emacsos-assist-web--save-draft)
                    ((error quit) nil)))
@@ -4231,9 +4284,7 @@ retry; accepted Runs and scheduling belong to the server, not a client FIFO."
 (emacsos-assist-web--request
            "POST" (if thread-id (format "threads/%s/messages" (emacsos-assist-web--require-id thread-id))
                     "threads")
-           (if thread-id `((message . ,text))
-             `((message . ,text) (repo_key . ,emacsos-assist-web--draft-repository)
-               (harness . ,(or emacsos-assist-web--draft-harness "deepagents"))))
+           (emacsos-assist-web--message-payload text thread-id location)
            (lambda (value error)
              (when (buffer-live-p buffer)
                (with-current-buffer buffer

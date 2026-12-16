@@ -1380,6 +1380,29 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
   (advice-add 'calendar-end-of-month :override #'emacsos-pinephone-calendar-end-of-month)
   (add-hook 'calendar-mode-hook #'emacsos-pinephone-calendar-mode))
 
+(defvar emacsos-pinephone--location-fault-recorded nil)
+
+(defun emacsos-pinephone-location-status ()
+  "Show the persistent local tracking fault without acquiring a location."
+  (interactive)
+  (message (if (file-exists-p
+                "/var/lib/emacsos-lab/.local/state/emacsos-location/disabled")
+               "Location tracking disabled: GPS shutdown unconfirmed; saved fix preserved"
+             "Location tracking has no recorded cleanup fault")))
+
+(defun emacsos-pinephone-location-fault-sync ()
+  "Record one persistent notification when tracking has been disabled."
+  (when (and (not emacsos-pinephone--location-fault-recorded)
+             (file-exists-p
+              "/var/lib/emacsos-lab/.local/state/emacsos-location/disabled"))
+    (condition-case nil
+        (progn
+          (emacsos-notifications--record
+           'location "Location tracking disabled: GPS shutdown unconfirmed; saved fix preserved"
+           "recorded" "cleanup-unconfirmed")
+          (setq emacsos-pinephone--location-fault-recorded t))
+      (error nil))))
+
 (defun emacsos-pinephone-initial-buffer ()
   "Prepare chat and return the native Assist list without changing caller windows."
   (emacsos--chat-buffer)
@@ -1421,7 +1444,9 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
                 (insert-file-contents url-file)
                 (string-trim (buffer-string)))
             "https://assist.invalid/api/v1/phone")))
-  (setq emacsos-assist-web-ca-file "/etc/emacsos-openrc/assist-web-ca.pem")
+  (setq emacsos-assist-web-ca-file "/etc/emacsos-openrc/assist-web-ca.pem"
+        emacsos-assist-web-location-file
+        "/var/lib/emacsos-lab/.local/state/emacsos-location/latest.json")
   (defvar emacsos-agent-file "/var/lib/emacsos-lab/.emacs.d/emacsos/agent.el"
     "Persistent agent configuration applied by Assist.")
   (require 'server)
@@ -1433,6 +1458,8 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
   (server-start)
   (require 'phone-assist-notifications)
   (emacsos-phone-notifications-start)
+  (emacsos-pinephone-location-fault-sync)
+  (run-at-time 30 30 #'emacsos-pinephone-location-fault-sync)
   (require 'os)
   (add-hook 'emacsos-call-sms-added-functions #'emacsos-pinephone-sms-added)
   (emacsos-pinephone-register-sms-completion)

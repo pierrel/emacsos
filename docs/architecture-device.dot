@@ -11,7 +11,7 @@ digraph Device {
 
   E10 [label="E10  Phone SMS UI\nlocal two-tap send + server draft review"];
   E11 [label="E11  Fixed SMS helper\nroot process · exact send/collect"];
-  E12 [label="E12  ModemManager\nSMS and call D-Bus", fillcolor="#f3f3f3"];
+  E12 [label="E12  ModemManager\nSMS, call and location D-Bus", fillcolor="#f3f3f3"];
   E13 [label="E13  SMS journal\nroot-private SQLite receipts", fillcolor="#fff4d7"];
   E14 [label="E14  SMS forward\nHTTPS handoff + outbound listener"];
   E8 [label="E8  Assist Web service\nSMS/voice/alert endpoints", fillcolor="#f3f3f3"];
@@ -19,6 +19,11 @@ digraph Device {
   E16 [label="E16  Alert client\nAssist poll/ack + local feedback"];
 
   E17 [label="E17  Local contacts YAML\nprivate Git checkout · manual pull", fillcolor="#fff4d7"];
+
+  E18 [label="E18  Supervised GPS collector + sleep cleanup\n300s persistent admission · private latest/history"];
+  E7 [label="E7  Phone Assist UI\nread latest only on Send"];
+  E18 -> E12 [label="captured owner · baseline restore", dir=both];
+  E18 -> E7 [label="private original-time fix"];
 
   { rank=same; E14; E15; E16; }
   E17 -> E10 [label="bounded local safe YAML read\nlabels only · Refresh"];

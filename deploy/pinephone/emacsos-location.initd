@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+# One root-owned awake collector; local teardown is not remote modem cancellation.
+name="EmacsOS location collector"
+description="Private awake-only location observations"
+supervisor=supervise-daemon
+command=/usr/bin/python3
+command_args="-I /usr/local/share/emacsos-openrc/location run"
+command_user=root
+input_file=/dev/null
+output_logger="logger -t emacsos-location -p daemon.info"
+error_logger="logger -t emacsos-location -p daemon.err"
+umask=077
+retry="TERM/12/KILL/2"
+respawn_delay=2
+respawn_max=3
+respawn_period=60
+
+depend() {
+    need localmount dbus modemmanager
+}

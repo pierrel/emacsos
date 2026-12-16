@@ -11,50 +11,50 @@
 <polygon fill="white" stroke="none" points="-18,18 -18,-677.46 853.93,-677.46 853.93,18 -18,18"/>
 <text xml:space="preserve" text-anchor="middle" x="417.97" y="-633.61" font-family="DejaVu Sans" font-size="23.00">EmacsOS · device services and Assist boundary</text>
 <!-- E10&#45;&gt;E11 -->
-<g id="edge2" class="edge">
+<g id="edge4" class="edge">
 <title>E10&#45;&gt;E11</title>
-<path fill="none" stroke="#49647d" d="M564.18,-451.3C564.18,-435.85 564.18,-415.86 564.18,-399.07"/>
-<polygon fill="#49647d" stroke="#49647d" points="566.63,-399.14 564.18,-392.14 561.73,-399.14 566.63,-399.14"/>
-<text xml:space="preserve" text-anchor="middle" x="607.31" y="-416.19" font-family="DejaVu Sans" font-size="11.00">confirmed attempt</text>
+<path fill="none" stroke="#49647d" d="M604.18,-451.3C604.18,-435.85 604.18,-415.86 604.18,-399.07"/>
+<polygon fill="#49647d" stroke="#49647d" points="606.63,-399.14 604.18,-392.14 601.73,-399.14 606.63,-399.14"/>
+<text xml:space="preserve" text-anchor="middle" x="647.31" y="-416.19" font-family="DejaVu Sans" font-size="11.00">confirmed attempt</text>
 </g>
 <!-- E11&#45;&gt;E12 -->
-<g id="edge3" class="edge">
+<g id="edge5" class="edge">
 <title>E11&#45;&gt;E12</title>
-<path fill="none" stroke="#49647d" d="M527.98,-332.91C509.54,-317.3 487.21,-298.39 468.85,-282.85"/>
-<polygon fill="#49647d" stroke="#49647d" points="526.37,-334.76 533.3,-337.41 529.54,-331.02 526.37,-334.76"/>
-<polygon fill="#49647d" stroke="#49647d" points="470.87,-281.35 463.94,-278.7 467.7,-285.09 470.87,-281.35"/>
-<text xml:space="preserve" text-anchor="middle" x="531.48" y="-303.28" font-family="DejaVu Sans" font-size="11.00">SMS D&#45;Bus</text>
+<path fill="none" stroke="#49647d" d="M556.74,-333.99C531.73,-318.4 506.18,-302.48 506.18,-302.48 506.18,-302.48 486.91,-292.58 465.55,-281.61"/>
+<polygon fill="#49647d" stroke="#49647d" points="555.23,-335.94 562.47,-337.56 557.82,-331.78 555.23,-335.94"/>
+<polygon fill="#49647d" stroke="#49647d" points="466.94,-279.57 459.59,-278.55 464.7,-283.93 466.94,-279.57"/>
+<text xml:space="preserve" text-anchor="middle" x="551.48" y="-303.28" font-family="DejaVu Sans" font-size="11.00">SMS D&#45;Bus</text>
 </g>
 <!-- E11&#45;&gt;E13 -->
-<g id="edge4" class="edge">
+<g id="edge6" class="edge">
 <title>E11&#45;&gt;E13</title>
-<path fill="none" stroke="#49647d" d="M586.64,-338.39C601.07,-322.23 619.93,-301.11 635.31,-283.87"/>
-<polygon fill="#49647d" stroke="#49647d" points="636.96,-285.7 639.8,-278.85 633.31,-282.44 636.96,-285.7"/>
-<text xml:space="preserve" text-anchor="middle" x="665.4" y="-303.28" font-family="DejaVu Sans" font-size="11.00">commit before effect</text>
+<path fill="none" stroke="#49647d" d="M617.57,-338.39C626.02,-322.51 637.01,-301.85 646.09,-284.79"/>
+<polygon fill="#49647d" stroke="#49647d" points="648.01,-286.38 649.13,-279.05 643.68,-284.08 648.01,-286.38"/>
+<text xml:space="preserve" text-anchor="middle" x="684.2" y="-303.28" font-family="DejaVu Sans" font-size="11.00">commit before effect</text>
 </g>
 <!-- E12&#45;&gt;E15 -->
-<g id="edge8" class="edge">
+<g id="edge10" class="edge">
 <title>E12&#45;&gt;E15</title>
-<path fill="none" stroke="#49647d" d="M421.83,-225.48C414.74,-209.74 405.53,-189.31 397.87,-172.33"/>
-<polygon fill="#49647d" stroke="#49647d" points="400.21,-171.56 395.1,-166.19 395.75,-173.58 400.21,-171.56"/>
-<text xml:space="preserve" text-anchor="middle" x="443.43" y="-190.37" font-family="DejaVu Sans" font-size="11.00">call ring signal</text>
+<path fill="none" stroke="#49647d" d="M403.28,-225.48C399.62,-209.88 394.89,-189.67 390.93,-172.79"/>
+<polygon fill="#49647d" stroke="#49647d" points="393.38,-172.54 389.4,-166.28 388.61,-173.66 393.38,-172.54"/>
+<text xml:space="preserve" text-anchor="middle" x="430.71" y="-190.37" font-family="DejaVu Sans" font-size="11.00">call ring signal</text>
 </g>
 <!-- E13&#45;&gt;E14 -->
-<g id="edge5" class="edge">
+<g id="edge7" class="edge">
 <title>E13&#45;&gt;E14</title>
 <path fill="none" stroke="#49647d" d="M663.18,-225.48C663.18,-210.03 663.18,-190.04 663.18,-173.25"/>
 <polygon fill="#49647d" stroke="#49647d" points="665.63,-173.32 663.18,-166.32 660.73,-173.32 665.63,-173.32"/>
 <text xml:space="preserve" text-anchor="middle" x="706.68" y="-190.37" font-family="DejaVu Sans" font-size="11.00">receipts via helper</text>
 </g>
 <!-- E14&#45;&gt;E11 -->
-<g id="edge7" class="edge">
+<g id="edge9" class="edge">
 <title>E14:w&#45;&gt;E11:w</title>
-<path fill="none" stroke="#49647d" d="M531.12,-138.74C531.12,-138.74 532.12,-164.57 532.12,-164.57 532.12,-164.57 760.18,-189.57 760.18,-189.57 760.18,-189.57 787.18,-225.82 787.18,-225.82 787.18,-225.82 787.18,-277.48 787.18,-277.48 787.18,-277.48 724.18,-313.73 724.18,-313.73 724.18,-313.73 442.5,-338.73 442.5,-338.73 442.5,-338.73 442.12,-348.57 441.83,-356.1"/>
-<polygon fill="#49647d" stroke="#49647d" points="439.38,-355.96 441.56,-363.05 444.28,-356.15 439.38,-355.96"/>
+<path fill="none" stroke="#49647d" d="M531.12,-138.74C531.12,-138.74 532.12,-164.57 532.12,-164.57 532.12,-164.57 760.18,-189.57 760.18,-189.57 760.18,-189.57 787.18,-225.82 787.18,-225.82 787.18,-225.82 787.18,-277.48 787.18,-277.48 787.18,-277.48 743.18,-313.73 743.18,-313.73 743.18,-313.73 482.5,-338.73 482.5,-338.73 482.5,-338.73 482.12,-348.57 481.83,-356.1"/>
+<polygon fill="#49647d" stroke="#49647d" points="479.38,-355.96 481.56,-363.05 484.28,-356.15 479.38,-355.96"/>
 <text xml:space="preserve" text-anchor="middle" x="811.56" y="-246.82" font-family="DejaVu Sans" font-size="11.00">fixed send</text>
 </g>
 <!-- E14&#45;&gt;E8 -->
-<g id="edge6" class="edge">
+<g id="edge8" class="edge">
 <title>E14&#45;&gt;E8</title>
 <path fill="none" stroke="#49647d" d="M663.18,-104.12C663.18,-90.2 663.18,-74.11 663.18,-60.22"/>
 <polygon fill="#49647d" stroke="#49647d" points="660.73,-104.06 663.18,-111.06 665.63,-104.06 660.73,-104.06"/>
@@ -62,47 +62,62 @@
 <text xml:space="preserve" text-anchor="middle" x="744.18" y="-77.46" font-family="DejaVu Sans" font-size="11.00">receipt POST ↓ · approved SMS ↑</text>
 </g>
 <!-- E15&#45;&gt;E8 -->
-<g id="edge9" class="edge">
+<g id="edge11" class="edge">
 <title>E15&#45;&gt;E8</title>
 <path fill="none" stroke="#49647d" d="M447.07,-112.43C490.16,-95.37 547.07,-72.82 591.67,-55.15"/>
 <polygon fill="#49647d" stroke="#49647d" points="592.55,-57.44 598.16,-52.58 590.75,-52.88 592.55,-57.44"/>
 <text xml:space="preserve" text-anchor="middle" x="558.2" y="-77.46" font-family="DejaVu Sans" font-size="11.00">voice WSS</text>
 </g>
 <!-- E16&#45;&gt;E8 -->
-<g id="edge10" class="edge">
+<g id="edge12" class="edge">
 <title>E16&#45;&gt;E8</title>
 <path fill="none" stroke="#49647d" d="M234.65,-113.88C329.42,-94.63 461.71,-67.75 554.16,-48.98"/>
 <polygon fill="#49647d" stroke="#49647d" points="554.56,-51.39 560.93,-47.6 553.58,-46.59 554.56,-51.39"/>
 <text xml:space="preserve" text-anchor="middle" x="445.18" y="-77.46" font-family="DejaVu Sans" font-size="11.00">alert GET / ACK</text>
 </g>
 <!-- E17&#45;&gt;E10 -->
-<g id="edge1" class="edge">
+<g id="edge3" class="edge">
 <title>E17&#45;&gt;E10</title>
-<path fill="none" stroke="#49647d" d="M564.18,-575.32C564.18,-557.06 564.18,-532.2 564.18,-512.25"/>
-<polygon fill="#49647d" stroke="#49647d" points="566.63,-512.26 564.18,-505.26 561.73,-512.26 566.63,-512.26"/>
-<text xml:space="preserve" text-anchor="middle" x="637.31" y="-540.35" font-family="DejaVu Sans" font-size="11.00">bounded local safe YAML read</text>
-<text xml:space="preserve" text-anchor="middle" x="637.31" y="-529.1" font-family="DejaVu Sans" font-size="11.00">labels only · Refresh</text>
+<path fill="none" stroke="#49647d" d="M604.18,-575.32C604.18,-557.06 604.18,-532.2 604.18,-512.25"/>
+<polygon fill="#49647d" stroke="#49647d" points="606.63,-512.26 604.18,-505.26 601.73,-512.26 606.63,-512.26"/>
+<text xml:space="preserve" text-anchor="middle" x="677.31" y="-540.35" font-family="DejaVu Sans" font-size="11.00">bounded local safe YAML read</text>
+<text xml:space="preserve" text-anchor="middle" x="677.31" y="-529.1" font-family="DejaVu Sans" font-size="11.00">labels only · Refresh</text>
+</g>
+<!-- E18&#45;&gt;E12 -->
+<g id="edge1" class="edge">
+<title>E18&#45;&gt;E12</title>
+<path fill="none" stroke="#49647d" d="M298.44,-333.39C318.97,-318 339.68,-302.48 339.68,-302.48 339.68,-302.48 352.54,-293.26 367.2,-282.75"/>
+<polygon fill="#49647d" stroke="#49647d" points="297.14,-331.3 293.01,-337.46 300.08,-335.22 297.14,-331.3"/>
+<polygon fill="#49647d" stroke="#49647d" points="368.53,-284.81 372.79,-278.74 365.68,-280.83 368.53,-284.81"/>
+<text xml:space="preserve" text-anchor="middle" x="419.93" y="-303.28" font-family="DejaVu Sans" font-size="11.00">captured owner · baseline restore</text>
+</g>
+<!-- E18&#45;&gt;E7 -->
+<g id="edge2" class="edge">
+<title>E18&#45;&gt;E7</title>
+<path fill="none" stroke="#49647d" d="M217.58,-338.35C197.68,-325.99 177.93,-313.73 177.93,-313.73 177.93,-313.73 175.1,-300.16 172.1,-285.82"/>
+<polygon fill="#49647d" stroke="#49647d" points="174.58,-285.68 170.75,-279.33 169.78,-286.68 174.58,-285.68"/>
+<text xml:space="preserve" text-anchor="middle" x="231.56" y="-303.28" font-family="DejaVu Sans" font-size="11.00">private original&#45;time fix</text>
 </g>
 <!-- E10 -->
 <g id="node1" class="node">
 <title>E10</title>
-<path fill="#f2f7fc" stroke="#34506a" d="M697.11,-503.3C697.11,-503.3 431.25,-503.3 431.25,-503.3 425.25,-503.3 419.25,-497.3 419.25,-491.3 419.25,-491.3 419.25,-463.64 419.25,-463.64 419.25,-457.64 425.25,-451.64 431.25,-451.64 431.25,-451.64 697.11,-451.64 697.11,-451.64 703.11,-451.64 709.11,-457.64 709.11,-463.64 709.11,-463.64 709.11,-491.3 709.11,-491.3 709.11,-497.3 703.11,-503.3 697.11,-503.3"/>
-<text xml:space="preserve" text-anchor="middle" x="564.18" y="-478.97" font-family="DejaVu Sans" font-size="15.00">E10 &#160;Phone SMS UI</text>
-<text xml:space="preserve" text-anchor="middle" x="564.18" y="-463.22" font-family="DejaVu Sans" font-size="15.00">local two&#45;tap send + server draft review</text>
+<path fill="#f2f7fc" stroke="#34506a" d="M737.11,-503.3C737.11,-503.3 471.25,-503.3 471.25,-503.3 465.25,-503.3 459.25,-497.3 459.25,-491.3 459.25,-491.3 459.25,-463.64 459.25,-463.64 459.25,-457.64 465.25,-451.64 471.25,-451.64 471.25,-451.64 737.11,-451.64 737.11,-451.64 743.11,-451.64 749.11,-457.64 749.11,-463.64 749.11,-463.64 749.11,-491.3 749.11,-491.3 749.11,-497.3 743.11,-503.3 737.11,-503.3"/>
+<text xml:space="preserve" text-anchor="middle" x="604.18" y="-478.97" font-family="DejaVu Sans" font-size="15.00">E10 &#160;Phone SMS UI</text>
+<text xml:space="preserve" text-anchor="middle" x="604.18" y="-463.22" font-family="DejaVu Sans" font-size="15.00">local two&#45;tap send + server draft review</text>
 </g>
 <!-- E11 -->
 <g id="node2" class="node">
 <title>E11</title>
-<path fill="#f2f7fc" stroke="#34506a" d="M673.86,-390.39C673.86,-390.39 454.5,-390.39 454.5,-390.39 448.5,-390.39 442.5,-384.39 442.5,-378.39 442.5,-378.39 442.5,-350.73 442.5,-350.73 442.5,-344.73 448.5,-338.73 454.5,-338.73 454.5,-338.73 673.86,-338.73 673.86,-338.73 679.86,-338.73 685.86,-344.73 685.86,-350.73 685.86,-350.73 685.86,-378.39 685.86,-378.39 685.86,-384.39 679.86,-390.39 673.86,-390.39"/>
-<text xml:space="preserve" text-anchor="middle" x="564.18" y="-366.06" font-family="DejaVu Sans" font-size="15.00">E11 &#160;Fixed SMS helper</text>
-<text xml:space="preserve" text-anchor="middle" x="564.18" y="-350.31" font-family="DejaVu Sans" font-size="15.00">root process · exact send/collect</text>
+<path fill="#f2f7fc" stroke="#34506a" d="M713.86,-390.39C713.86,-390.39 494.5,-390.39 494.5,-390.39 488.5,-390.39 482.5,-384.39 482.5,-378.39 482.5,-378.39 482.5,-350.73 482.5,-350.73 482.5,-344.73 488.5,-338.73 494.5,-338.73 494.5,-338.73 713.86,-338.73 713.86,-338.73 719.86,-338.73 725.86,-344.73 725.86,-350.73 725.86,-350.73 725.86,-378.39 725.86,-378.39 725.86,-384.39 719.86,-390.39 713.86,-390.39"/>
+<text xml:space="preserve" text-anchor="middle" x="604.18" y="-366.06" font-family="DejaVu Sans" font-size="15.00">E11 &#160;Fixed SMS helper</text>
+<text xml:space="preserve" text-anchor="middle" x="604.18" y="-350.31" font-family="DejaVu Sans" font-size="15.00">root process · exact send/collect</text>
 </g>
 <!-- E12 -->
 <g id="node3" class="node">
 <title>E12</title>
-<path fill="#f3f3f3" stroke="#34506a" d="M507.24,-277.48C507.24,-277.48 359.12,-277.48 359.12,-277.48 353.12,-277.48 347.12,-271.48 347.12,-265.48 347.12,-265.48 347.12,-237.82 347.12,-237.82 347.12,-231.82 353.12,-225.82 359.12,-225.82 359.12,-225.82 507.24,-225.82 507.24,-225.82 513.24,-225.82 519.24,-231.82 519.24,-237.82 519.24,-237.82 519.24,-265.48 519.24,-265.48 519.24,-271.48 513.24,-277.48 507.24,-277.48"/>
-<text xml:space="preserve" text-anchor="middle" x="433.18" y="-253.15" font-family="DejaVu Sans" font-size="15.00">E12 &#160;ModemManager</text>
-<text xml:space="preserve" text-anchor="middle" x="433.18" y="-237.4" font-family="DejaVu Sans" font-size="15.00">SMS and call D&#45;Bus</text>
+<path fill="#f3f3f3" stroke="#34506a" d="M507.61,-277.48C507.61,-277.48 310.75,-277.48 310.75,-277.48 304.75,-277.48 298.75,-271.48 298.75,-265.48 298.75,-265.48 298.75,-237.82 298.75,-237.82 298.75,-231.82 304.75,-225.82 310.75,-225.82 310.75,-225.82 507.61,-225.82 507.61,-225.82 513.61,-225.82 519.61,-231.82 519.61,-237.82 519.61,-237.82 519.61,-265.48 519.61,-265.48 519.61,-271.48 513.61,-277.48 507.61,-277.48"/>
+<text xml:space="preserve" text-anchor="middle" x="409.18" y="-253.15" font-family="DejaVu Sans" font-size="15.00">E12 &#160;ModemManager</text>
+<text xml:space="preserve" text-anchor="middle" x="409.18" y="-237.4" font-family="DejaVu Sans" font-size="15.00">SMS, call and location D&#45;Bus</text>
 </g>
 <!-- E13 -->
 <g id="node4" class="node">
@@ -142,9 +157,23 @@
 <!-- E17 -->
 <g id="node9" class="node">
 <title>E17</title>
-<path fill="#fff4d7" stroke="#34506a" d="M676.86,-627.46C676.86,-627.46 451.5,-627.46 451.5,-627.46 445.5,-627.46 439.5,-621.46 439.5,-615.46 439.5,-615.46 439.5,-587.8 439.5,-587.8 439.5,-581.8 445.5,-575.8 451.5,-575.8 451.5,-575.8 676.86,-575.8 676.86,-575.8 682.86,-575.8 688.86,-581.8 688.86,-587.8 688.86,-587.8 688.86,-615.46 688.86,-615.46 688.86,-621.46 682.86,-627.46 676.86,-627.46"/>
-<text xml:space="preserve" text-anchor="middle" x="564.18" y="-603.13" font-family="DejaVu Sans" font-size="15.00">E17 &#160;Local contacts YAML</text>
-<text xml:space="preserve" text-anchor="middle" x="564.18" y="-587.38" font-family="DejaVu Sans" font-size="15.00">private Git checkout · manual pull</text>
+<path fill="#fff4d7" stroke="#34506a" d="M716.86,-627.46C716.86,-627.46 491.5,-627.46 491.5,-627.46 485.5,-627.46 479.5,-621.46 479.5,-615.46 479.5,-615.46 479.5,-587.8 479.5,-587.8 479.5,-581.8 485.5,-575.8 491.5,-575.8 491.5,-575.8 716.86,-575.8 716.86,-575.8 722.86,-575.8 728.86,-581.8 728.86,-587.8 728.86,-587.8 728.86,-615.46 728.86,-615.46 728.86,-621.46 722.86,-627.46 716.86,-627.46"/>
+<text xml:space="preserve" text-anchor="middle" x="604.18" y="-603.13" font-family="DejaVu Sans" font-size="15.00">E17 &#160;Local contacts YAML</text>
+<text xml:space="preserve" text-anchor="middle" x="604.18" y="-587.38" font-family="DejaVu Sans" font-size="15.00">private Git checkout · manual pull</text>
+</g>
+<!-- E18 -->
+<g id="node10" class="node">
+<title>E18</title>
+<path fill="#f2f7fc" stroke="#34506a" d="M418.86,-390.39C418.86,-390.39 97.5,-390.39 97.5,-390.39 91.5,-390.39 85.5,-384.39 85.5,-378.39 85.5,-378.39 85.5,-350.73 85.5,-350.73 85.5,-344.73 91.5,-338.73 97.5,-338.73 97.5,-338.73 418.86,-338.73 418.86,-338.73 424.86,-338.73 430.86,-344.73 430.86,-350.73 430.86,-350.73 430.86,-378.39 430.86,-378.39 430.86,-384.39 424.86,-390.39 418.86,-390.39"/>
+<text xml:space="preserve" text-anchor="middle" x="258.18" y="-366.06" font-family="DejaVu Sans" font-size="15.00">E18 &#160;Supervised GPS collector + sleep cleanup</text>
+<text xml:space="preserve" text-anchor="middle" x="258.18" y="-350.31" font-family="DejaVu Sans" font-size="15.00">300s persistent admission · private latest/history</text>
+</g>
+<!-- E7 -->
+<g id="node11" class="node">
+<title>E7</title>
+<path fill="#f2f7fc" stroke="#34506a" d="M247.11,-277.48C247.11,-277.48 83.25,-277.48 83.25,-277.48 77.25,-277.48 71.25,-271.48 71.25,-265.48 71.25,-265.48 71.25,-237.82 71.25,-237.82 71.25,-231.82 77.25,-225.82 83.25,-225.82 83.25,-225.82 247.11,-225.82 247.11,-225.82 253.11,-225.82 259.11,-231.82 259.11,-237.82 259.11,-237.82 259.11,-265.48 259.11,-265.48 259.11,-271.48 253.11,-277.48 247.11,-277.48"/>
+<text xml:space="preserve" text-anchor="middle" x="165.18" y="-253.15" font-family="DejaVu Sans" font-size="15.00">E7 &#160;Phone Assist UI</text>
+<text xml:space="preserve" text-anchor="middle" x="165.18" y="-237.4" font-family="DejaVu Sans" font-size="15.00">read latest only on Send</text>
 </g>
 </g>
 </svg>
