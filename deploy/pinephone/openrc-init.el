@@ -612,10 +612,115 @@ every agent-config load."
 
 (defun emacsos-pinephone-call-audio (active)
   "Select call audio when ACTIVE, serializing and coalescing transitions."
+  (when emacsos-pinephone-call-volume-process
+    (let ((process emacsos-pinephone-call-volume-process))
+      (setq emacsos-pinephone-call-volume-process nil)
+      (when (process-live-p process) (delete-process process))))
   (setq emacsos-pinephone-call-audio-desired (and active t))
   (unless emacsos-pinephone-call-audio-process
     (emacsos-pinephone-call-audio-start
      emacsos-pinephone-call-audio-desired)))
+
+(defvar emacsos-pinephone-call-volume-process nil
+  "The one outstanding call-volume command or feedback process.")
+
+(defun emacsos-pinephone-call-volume-run (arguments label callback &optional input)
+  "Run bounded ARGUMENTS for LABEL, passing output to CALLBACK on success.
+INPUT, when supplied, is raw PCM for the feedback process."
+  (let ((buffer (generate-new-buffer " *call-volume*")) process)
+    (condition-case err
+        (progn
+          (setq process
+                (make-process
+                 :name "call-volume" :buffer buffer :noquery t
+                 :connection-type 'pipe :coding 'binary
+                 :command (append '("/usr/bin/timeout" "-s" "TERM" "-k" "1" "3")
+                                  arguments)
+                 :sentinel
+                 (lambda (finished _event)
+                   (when (memq (process-status finished) '(exit signal))
+                     (let ((output (if (buffer-live-p buffer)
+                                       (with-current-buffer buffer (buffer-string)) "")))
+                       (when (buffer-live-p buffer) (kill-buffer buffer))
+                       (when (eq finished emacsos-pinephone-call-volume-process)
+                         (setq emacsos-pinephone-call-volume-process nil)
+                         (if (zerop (process-exit-status finished))
+                             (when callback (funcall callback output))
+                           (message "Call volume: %s failed (outcome unconfirmed)." label))))))))
+          (setq emacsos-pinephone-call-volume-process process)
+          (when input
+            (process-send-string process input)
+            (process-send-eof process)))
+      (error
+       (when (eq process emacsos-pinephone-call-volume-process)
+         (setq emacsos-pinephone-call-volume-process nil))
+       (when (and process (process-live-p process)) (delete-process process))
+       (when (buffer-live-p buffer) (kill-buffer buffer))
+       (message "Call volume: %s could not finish: %s" label (error-message-string err))))))
+
+(defun emacsos-pinephone-call-volume-tone ()
+  "Return an 80 ms, 600 Hz soft mono s16 PCM tone at 8 kHz, with faded edges."
+  (apply #'unibyte-string
+         (cl-loop for i below 640
+                  for envelope = (min 1.0 (/ i 80.0) (/ (- 639 i) 80.0))
+                  for sample = (round (* 1638 envelope (sin (* 2 float-pi 600 (/ i 8000.0)))))
+                  append (list (logand sample 255) (logand (ash sample -8) 255)))))
+
+(defun emacsos-pinephone-call-volume-change (direction)
+  "Move the active native call output one hardware step in DIRECTION.
+Native WirePlumber route state owns persistence.  Idle media, input gain,
+routing and mute are never changed by this command."
+  (cond
+   ((or (not emacsos-pinephone-call-audio-desired)
+        emacsos-pinephone-call-audio-process)
+    (message "Call volume is available during a call."))
+   (emacsos-pinephone-call-volume-process
+    (message "Call volume is adjusting."))
+   (t
+    (emacsos-pinephone-call-volume-run
+     '("/usr/bin/wpctl" "inspect" "@DEFAULT_AUDIO_SINK@") "output lookup"
+     (lambda (output)
+       (let ((id (and (string-match "^id \\([0-9]+\\)," output)
+                      (match-string 1 output)))
+             (serial (and (string-match "object.serial = \"\\([0-9]+\\)\"" output)
+                          (match-string 1 output)))
+             (route (and (string-match
+                          "node.name = \"alsa_output.platform-sound\\.Voice_Call__\\(Earpiece\\|Headphones\\|Speaker\\)__sink\"" output)
+                         (match-string 1 output))))
+         (if (not (and id serial route))
+             (message "Call volume: the selected output is not a supported call route.")
+           (emacsos-pinephone-call-volume-run
+            (list "/usr/bin/wpctl" "get-volume" id) "mute lookup"
+            (lambda (volume)
+              (if (string-match-p "MUTED" volume)
+                  (message "Call output is muted; volume and mute were preserved.")
+                (emacsos-pinephone-call-volume-run
+                 (list "/usr/bin/amixer" "-c" "PinePhone" "sset"
+                       (cdr (assoc route '(("Earpiece" . "Earpiece")
+                                           ("Headphones" . "Headphone")
+                                           ("Speaker" . "Line Out"))))
+                       "playback" (if (> direction 0) "1+" "1-"))
+                 "hardware adjustment"
+                 (lambda (result)
+                   (message "Call %s: %s" route
+                            (if (string-match "Playback [0-9]+ \\[[0-9]+%\\] \\[\\([^]]+\\)\\]" result)
+                                (match-string 1 result) "hardware step selected"))
+                   (emacsos-pinephone-call-volume-run
+                    (list "/usr/bin/pw-play" "--raw" "--rate" "8000"
+                          "--channels" "1" "--format" "s16" "--target" serial
+                          "--properties" "node.dont-fallback=true node.dont-move=true state.restore-props=false" "-")
+                    "feedback (volume was already adjusted)" nil
+                    (emacsos-pinephone-call-volume-tone))))))))))))))
+
+(defun emacsos-call-volume-up ()
+  "Raise the current call route by one native hardware step and preview it."
+  (interactive)
+  (emacsos-pinephone-call-volume-change 1))
+
+(defun emacsos-call-volume-down ()
+  "Lower the current call route by one native hardware step and preview it."
+  (interactive)
+  (emacsos-pinephone-call-volume-change -1))
 
 (defvar emacsos-pinephone-wake-process nil
   "The one outstanding fixed display-wake helper, if any.")

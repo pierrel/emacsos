@@ -190,8 +190,14 @@ alternate-screen history.
 | Control | Action |
 |---------+--------|
 | Power button | Blank the display; press again to wake |
-| Volume button | Wake the display |
+| Volume up/down | During a call, move the selected output one hardware step and play a soft brief preview; no display wake |
 | =Alt+Tab= | Move to the next application |
 
 When the custom modifier-swipe keyboard is active, swipe upward from a character
 for =Control+character= and downward for =Meta+character=.
+
+Call volume commands =emacsos-call-volume-up= and =emacsos-call-volume-down=
+are also available through =M-x= on PinePhone/OpenRC. They leave the current
+level unchanged until used, preserve mute, and do nothing outside calls.
+Earpiece, wired headphones and speaker use their native saved route volumes.
+Native route sharing can also carry the chosen gain into media on the same output.
