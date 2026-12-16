@@ -365,32 +365,45 @@ def ownership(path=None):
     return descriptor
 
 
+def paused():
+    """Test the native owner's kernel lease, including after that process dies."""
+    descriptor = ownership(PAUSE)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return False
+        except BlockingIOError:
+            return True
+    finally:
+        os.close(descriptor)
+
+
 @contextlib.contextmanager
 def prepare_sleep():
     """Cancel acquisition; at most12seconds cleanup, then permit existing sleep policy."""
-    descriptor = None
+    descriptor = pause_descriptor = None
     deadline = time.monotonic() + CLEANUP_SECONDS
     try:
         try:
             private_directory(DIRECTORY, 0)
-            pause = os.open(PAUSE, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-            os.close(pause)
+            pause_descriptor = ownership(PAUSE)
             descriptor = ownership()
-            while True:
-                try:
-                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Both ownership waits share the native entry's original budget.
+            for lease in (pause_descriptor, descriptor):
+                while True:
                     try:
-                        value = read_record(DIRECTORY / 'lifecycle.json')
-                        if value is None or value.get('phase') != 'off':
-                            latch_fault()
-                    except FileNotFoundError:
-                        pass  # No burst has been admitted yet.
-                    break
-                except BlockingIOError:
-                    if time.monotonic() >= deadline:
-                        latch_fault()
+                        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
                         break
-                    time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+                    except BlockingIOError:
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError('location cleanup deadline')
+                        time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+            try:
+                value = read_record(DIRECTORY / 'lifecycle.json')
+                if value is None or value.get('phase') != 'off':
+                    latch_fault()
+            except FileNotFoundError:
+                pass  # No burst has been admitted yet.
         except (OSError, ValueError):
             # Cleanup uncertainty does not introduce a sleep veto.
             try:
@@ -401,7 +414,8 @@ def prepare_sleep():
     finally:
         if descriptor is not None:
             os.close(descriptor)
-        PAUSE.unlink(missing_ok=True)
+        if pause_descriptor is not None:
+            os.close(pause_descriptor)
 
 
 def burst():
@@ -410,7 +424,7 @@ def burst():
     descriptor = ownership()
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if PAUSE.exists() or disabled():
+        if paused() or disabled():
             return None
         boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
         state = Admission(DIRECTORY, boot, time.monotonic)
@@ -419,7 +433,7 @@ def burst():
         provider = ModemManager(dbus.SystemBus())
         if not provider.current():
             return None
-        return capture(provider, state, time.monotonic, PAUSE.exists, time.sleep)
+        return capture(provider, state, time.monotonic, paused, time.sleep)
     finally:
         os.close(descriptor)
 

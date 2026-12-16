@@ -234,8 +234,9 @@ location signals remain disabled. Publication and notification run as the phone
 user only after GNSS ownership is released, with a separate bounded lifetime.
 
 Native admission retains its existing external-power, call, display and
-wakeup_count guards. It pauses new acquisition and allows up to12seconds of
-cleanup waiting. When confirmed it holds GNSS ownership through kernel entry.
+wakeup_count guards. It holds a kernel pause lease through entry and allows up
+to12seconds of cleanup waiting. Process death releases the lease automatically;
+file existence alone never suppresses a later collector. When confirmed it holds GNSS ownership through kernel entry.
 Otherwise it persists a tracking-disable fault and permits existing sleep policy.
 A client timeout, process exit or later restore acknowledgement does not prove
 that ModemManager cancelled a pending enable or that hardware is off. Uncertain

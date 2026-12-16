@@ -107,9 +107,9 @@ class Location(unittest.TestCase):
                 self.m.time, 'sleep', side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)):
             with self.m.prepare_sleep():
                 self.assertLessEqual(clock[0], 12)
-                self.assertTrue(self.m.PAUSE.exists())
+                self.assertTrue(self.m.paused())
                 self.assertTrue((self.m.DIRECTORY / 'disabled').exists())
-        self.assertFalse(self.m.PAUSE.exists())
+        self.assertFalse(self.m.paused())
 
     def test_sleep_holds_lock_until_body_returns(self):
         with self.m.prepare_sleep():
@@ -331,6 +331,85 @@ class Location(unittest.TestCase):
         self.assertEqual(json.loads(latest.read_text()), fix)
         self.assertEqual(latest.stat().st_uid, self.user.pw_uid)
         self.assertTrue(latest.with_name('disabled').is_file())
+
+
+    def test_native_owner_death_does_not_leave_collector_paused(self):
+        import signal
+        import sys
+        for termination in (signal.SIGTERM, signal.SIGKILL):
+            reader, writer = os.pipe()
+            child = os.fork()
+            if child == 0:
+                os.close(reader)
+                signal.signal(signal.SIGTERM, signal.SIG_DFL)
+                with self.m.prepare_sleep():
+                    os.write(writer, b'R')
+                    signal.pause()
+                os._exit(1)
+            os.close(writer)
+            try:
+                self.assertEqual(os.read(reader, 1), b'R')
+                os.kill(child, termination)
+                _, status = os.waitpid(child, 0)
+                self.assertEqual(os.waitstatus_to_exitcode(status), -termination)
+            finally:
+                os.close(reader)
+            # A fresh process must reach real capture, even if the old lock inode remains.
+            provider = Provider()
+            self.now[0] += 600
+            with patch.dict(sys.modules, {'dbus': types.SimpleNamespace(SystemBus=lambda: None)}), patch.object(
+                    self.m, 'ModemManager', lambda _: provider), patch.object(
+                    self.m.time, 'monotonic', side_effect=lambda: self.now[0]):
+                fix = self.m.burst()
+            self.assertIsNotNone(fix)
+            self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+
+
+    def test_unowned_legacy_pause_inode_does_not_pause(self):
+        self.m.PAUSE.touch(mode=0o600)
+        self.assertFalse(self.m.paused())
+        with self.m.prepare_sleep():
+            self.assertTrue(self.m.paused())
+        self.assertTrue(self.m.PAUSE.exists())
+        self.assertFalse(self.m.paused())
+
+    def test_pause_lease_blocks_entry_race_after_gnss_lock_becomes_free(self):
+        import sys
+        descriptor = self.m.ownership()
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        clock = [0]
+        # No persistent marker is assumed: even a failed fault write must not
+        # allow a fresh enable during the native owner's kernel-entry body.
+        with patch.object(self.m.time, 'monotonic', side_effect=lambda: clock[0]), patch.object(
+                self.m.time, 'sleep', side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)), patch.object(
+                self.m, 'latch_fault'):
+            with self.m.prepare_sleep():
+                self.assertLessEqual(clock[0], 12)
+                self.assertTrue(self.m.paused())
+                os.close(descriptor)
+                with patch.dict(sys.modules, {'dbus': types.SimpleNamespace(SystemBus=lambda: None)}), patch.object(
+                        self.m, 'ModemManager', side_effect=AssertionError('enable admitted during entry')):
+                    self.assertIsNone(self.m.burst())
+        self.assertFalse(self.m.paused())
+
+
+    def test_native_waits_for_healthy_pause_probe_without_fault(self):
+        probe = [self.m.ownership(self.m.PAUSE)]
+        fcntl.flock(probe[0], fcntl.LOCK_SH | fcntl.LOCK_NB)
+        clock = [0]
+        def release(seconds):
+            clock[0] += seconds
+            os.close(probe[0])
+            probe[0] = None
+        try:
+            with patch.object(self.m.time, 'monotonic', side_effect=lambda: clock[0]), patch.object(
+                    self.m.time, 'sleep', side_effect=release):
+                with self.m.prepare_sleep():
+                    self.assertFalse(self.m.disabled())
+                    self.assertTrue(self.m.paused())
+                    self.assertLessEqual(clock[0], 12)
+        finally:
+            if probe[0] is not None: os.close(probe[0])
 
 
 if __name__ == '__main__':
