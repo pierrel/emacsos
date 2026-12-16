@@ -56,7 +56,8 @@ Only a single, uncanceled contact still classified as a native tap is offered
 to recognition. Multicontact sequences, drags, holds and special screen areas
 stay native. The adapter verifies both positions still belong to the original
 buffer and that neither endpoint has an overriding mouse binding, link or button.
-A handled tap emits an =emacsos-gesture= command event. Every other release
+A handled tap clears the originating buffer's active selection, as native
+tap release does, then emits an =emacsos-gesture= command event. Every other release
 calls the original handler once. There is no custom read loop or replay.
 
 The initial adapter supplies only the native tap sequence. The recognizer can

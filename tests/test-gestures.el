@@ -202,3 +202,44 @@
        (should-not (eq (caar (append result nil)) 'emacsos-gesture)))
      (should-not touch-screen-current-tool)
      (should-not (org-fold-folded-p 11)))))
+
+(ert-deftest emacsos-gesture-checkbox-tap-clears-preexisting-region ()
+  "A tap toggles its checkbox alone, even with a prior multi-item selection."
+  (emacsos-test-with-gestures
+   (insert "* Heading\n- [ ] One\n- [ ] Two\n")
+   (goto-char 1)
+   (set-mark (point-max))
+   (let* ((transient-mark-mode t)
+          (mark-active t)
+          (keys (emacsos-test-gesture-translate
+                 (emacsos-test-gesture-position 13)
+                 (emacsos-test-gesture-position 14)))
+          (last-input-event (aref keys 0)))
+     (should-not mark-active)
+     (call-interactively (key-binding keys) nil keys)
+     (should (equal (buffer-string) "* Heading\n- [X] One\n- [ ] Two\n")))))
+
+(ert-deftest emacsos-gesture-checkbox-region-clears-in-origin-not-selected-buffer ()
+  "Native release clears the tapped buffer's region while another is selected."
+  (emacsos-test-with-gestures
+   (insert "* Heading\n- [ ] One\n- [ ] Two\n")
+   (let ((origin (current-buffer))
+         (target-window (selected-window))
+         (other-window (split-window-right)))
+     (setq-local transient-mark-mode t)
+     (goto-char 1)
+     (set-mark (point-max))
+     (activate-mark)
+     (with-temp-buffer
+       (insert "Untouched other buffer")
+       (set-window-buffer other-window (current-buffer))
+       (select-window other-window)
+       (let* ((keys (emacsos-test-gesture-translate
+                     (emacsos-test-gesture-position 13 target-window)
+                     (emacsos-test-gesture-position 14 target-window)))
+              (last-input-event (aref keys 0)))
+         (with-current-buffer origin (should-not mark-active))
+         (call-interactively (key-binding keys) nil keys))
+       (should (equal (buffer-string) "Untouched other buffer")))
+     (with-current-buffer origin
+       (should (equal (buffer-string) "* Heading\n- [X] One\n- [ ] Two\n"))))))

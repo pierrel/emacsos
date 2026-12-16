@@ -1251,7 +1251,11 @@ ownership.  No input is buffered, reread or replayed here."
                     (cadr recognition)
                     (list :buffer (window-buffer window) :window window
                           :start begin :end finish))))
-        (throw 'input-event (cons 'emacsos-gesture match))
+        (progn
+          ;; Native tap release clears selection before emitting its command.
+          (with-current-buffer emacsos-gesture--touch-buffer
+            (deactivate-mark))
+          (throw 'input-event (cons 'emacsos-gesture match)))
       (funcall original point prefix canceled))))
 
 (define-minor-mode emacsos-gesture-mode
