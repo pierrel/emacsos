@@ -51,5 +51,5 @@ ERT covers literal hostile-looking body text, raw copying, shared envelope and
 composer properties, untouched exact drafts, C-Return staging in both keymap
 contexts, row activation and recipient selection after new model strings arrive.
 Existing SMS lifecycle tests cover confirmation, unknown outcomes and refresh.
-No model eval was added. Native virtual-phone validation of isolated and composed
-sources remains pending; unit assertions do not establish visual acceptance.
+No model eval was added. Native virtual-phone validation must cover isolated and composed sources
+separately; unit assertions do not establish visual acceptance.
