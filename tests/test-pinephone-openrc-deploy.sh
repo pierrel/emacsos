@@ -316,8 +316,8 @@ grep -F 'guard.register(fd, select.EPOLLIN | WAKEUP)' "$deploy_dir/openrc-power-
 grep -F 'doas -n /usr/local/sbin/emacsos-openrc-suspend' \
     "$deploy_dir/openrc-session-power" >/dev/null
 grep -F 'expected EG25 modem is absent or ambiguous' "$deploy_dir/openrc-power-monitor" >/dev/null
-grep -F 'bindsym XF86AudioRaiseVolume nop' "$deploy_dir/openrc-sway.config" >/dev/null
-grep -F 'bindsym XF86AudioLowerVolume nop' "$deploy_dir/openrc-sway.config" >/dev/null
+grep -F 'bindsym XF86AudioRaiseVolume exec emacsclient --server-file=/var/lib/emacsos-lab/.emacs.d/server/emacsos-openrc --eval "(emacsos-call-volume-up)"' "$deploy_dir/openrc-sway.config" >/dev/null
+grep -F 'bindsym XF86AudioLowerVolume exec emacsclient --server-file=/var/lib/emacsos-lab/.emacs.d/server/emacsos-openrc --eval "(emacsos-call-volume-down)"' "$deploy_dir/openrc-sway.config" >/dev/null
 grep -F "Path('/sys/devices/platform/gpio-keys/power/wakeup')" "$deploy_dir/openrc-power-monitor" >/dev/null
 grep -F "Path('/sys/devices/platform/soc/1f03400.rsb/sunxi-rsb-3a3/axp221-pek/power/wakeup')" "$deploy_dir/openrc-power-monitor" >/dev/null
 grep -F "modems[0] / 'power/wakeup'" "$deploy_dir/openrc-power-monitor" >/dev/null
@@ -538,9 +538,9 @@ grep -F 'output DSI-1 mode 720x1440@60Hz scale 2' "$deploy_dir/openrc-sway.confi
 grep -F 'input type:touch map_to_output DSI-1' "$deploy_dir/openrc-sway.config" >/dev/null
 grep -F 'bindsym Mod1+Tab focus next' "$deploy_dir/openrc-sway.config" >/dev/null
 grep -F 'bindsym XF86PowerOff nop' "$deploy_dir/openrc-sway.config" >/dev/null
-grep -F 'bindsym XF86AudioRaiseVolume nop' \
+grep -F 'bindsym XF86AudioRaiseVolume exec emacsclient --server-file=/var/lib/emacsos-lab/.emacs.d/server/emacsos-openrc --eval "(emacsos-call-volume-up)"' \
     "$deploy_dir/openrc-sway.config" >/dev/null
-grep -F 'bindsym XF86AudioLowerVolume nop' \
+grep -F 'bindsym XF86AudioLowerVolume exec emacsclient --server-file=/var/lib/emacsos-lab/.emacs.d/server/emacsos-openrc --eval "(emacsos-call-volume-down)"' \
     "$deploy_dir/openrc-sway.config" >/dev/null
 if grep -F 'exec $power toggle' "$deploy_dir/openrc-sway.config" >/dev/null; then
     printf '%s\n' 'power key still uses a racy toggle' >&2

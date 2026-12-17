@@ -1765,6 +1765,114 @@
                      '(:system nil nil "org.freedesktop.DBus.Properties" "PropertiesChanged"
                                emacsos-pinephone-sms-properties-changed))))))
 
+
+(defmacro emacsos-test-with-call-volume (&rest body)
+  "Run BODY with synthetic call routing and no hardware subprocesses."
+  `(let ((emacsos-pinephone-call-audio-desired t)
+         (emacsos-pinephone-call-audio-process nil)
+         (emacsos-pinephone-call-volume-process nil)) ,@body))
+
+(ert-deftest emacsos-call-volume-native-route-step-and-feedback ()
+  "Each supported route changes only its playback mixer, then previews that sink."
+  (emacsos-test-with-call-volume
+   (dolist (route '(("Earpiece" . "Earpiece") ("Headphones" . "Headphone")
+                    ("Speaker" . "Line Out")))
+     (dolist (direction '(1 -1))
+       (let (commands pcm)
+         (cl-letf (((symbol-function 'emacsos-pinephone-call-volume-run)
+                    (lambda (arguments _label callback &optional input)
+                      (push arguments commands)
+                      (when input (setq pcm input))
+                      (when callback
+                        (funcall callback
+                                 (cond ((member "inspect" arguments)
+                                        (format "id 50, type PipeWire:Interface:Node\n node.name = \"alsa_output.platform-sound.Voice_Call__%s__sink\"\n object.serial = \"91\"\n" (car route)))
+                                       ((member "get-volume" arguments) "Volume: 0.50")
+                                       (t "Mono: Playback 15 [48%] [-24.00dB] [on]")))))))
+           (emacsos-pinephone-call-volume-change direction))
+         (setq commands (nreverse commands))
+         (should (= 4 (length commands)))
+         (should (equal (nth 2 commands)
+                        (list "/usr/bin/amixer" "-c" "PinePhone" "sset"
+                              (cdr route) "playback" (if (> direction 0) "1+" "1-"))))
+         (should (equal (nth 3 commands)
+                        '("/usr/bin/pw-play" "--raw" "--rate" "8000" "--channels" "1"
+                          "--format" "s16" "--target" "91" "--properties"
+                          "node.dont-fallback=true node.dont-move=true state.restore-props=false" "-")))
+         (should (= 1280 (length pcm)))
+         (should-not (multibyte-string-p pcm))
+         (should (equal (substring pcm 0 2) (unibyte-string 0 0)))
+         (should (equal (substring pcm -2) (unibyte-string 0 0))))))))
+
+(ert-deftest emacsos-call-volume-idle-transition-busy-no-effect ()
+  (emacsos-test-with-call-volume
+   (cl-letf (((symbol-function 'emacsos-pinephone-call-volume-run)
+              (lambda (&rest _) (ert-fail "Unexpected audio command"))))
+     (let ((emacsos-pinephone-call-audio-desired nil)) (emacsos-call-volume-up))
+     (let ((emacsos-pinephone-call-audio-process 'routing)) (emacsos-call-volume-down))
+     (let ((emacsos-pinephone-call-volume-process 'adjusting)) (emacsos-call-volume-up)))))
+
+(ert-deftest emacsos-call-volume-media-and-muted-no-write ()
+  (emacsos-test-with-call-volume
+   (dolist (case '(media muted))
+     (let (commands)
+       (cl-letf (((symbol-function 'emacsos-pinephone-call-volume-run)
+                  (lambda (arguments _label callback &optional _input)
+                    (push arguments commands)
+                    (should-not (member "sset" arguments))
+                    (when callback
+                      (funcall callback
+                               (if (member "inspect" arguments)
+                                   (format "id 50, type Node\n node.name = \"alsa_output.platform-sound.%s__Earpiece__sink\"\n object.serial = \"91\"\n"
+                                           (if (eq case 'media) "HiFi" "Voice_Call"))
+                                 "Volume: 0.50 [MUTED]"))))))
+         (emacsos-call-volume-up))
+       (should (= (if (eq case 'media) 1 2) (length commands)))))))
+
+(ert-deftest emacsos-call-volume-cancel-before-routing ()
+  "A route transition invalidates the tracked volume chain before deleting it."
+  (emacsos-test-with-call-volume
+   (let ((emacsos-pinephone-call-volume-process 'volume) cancelled)
+     (cl-letf (((symbol-function 'process-live-p) (lambda (_) t))
+               ((symbol-function 'delete-process)
+                (lambda (_) (should-not emacsos-pinephone-call-volume-process)
+                  (setq cancelled t)))
+               ((symbol-function 'emacsos-pinephone-call-audio-start)
+                (lambda (_) (should cancelled))))
+       (emacsos-pinephone-call-audio nil))
+     (should cancelled)) ))
+
+
+(ert-deftest emacsos-call-volume-real-runner-success-failure-cleanup ()
+  "Real bounded subprocesses release their slot/buffer and gate callbacks."
+  (emacsos-test-with-call-volume
+   (dolist (success '(t nil))
+     (let ((default-directory "/nonexistent-emacsos-caller-directory/") result)
+       (emacsos-pinephone-call-volume-run
+        (if success '("/bin/printf" "native result") '("/bin/false"))
+        "synthetic check" (lambda (output) (setq result output)))
+       (let ((process emacsos-pinephone-call-volume-process))
+         (with-timeout (5 (ert-fail "Runner stalled"))
+           (while emacsos-pinephone-call-volume-process
+             (accept-process-output process 0.1)))
+         (should-not (buffer-live-p (process-buffer process))))
+       (if success (should (equal result "native result")) (should-not result))))))
+
+(ert-deftest emacsos-call-volume-real-runner-closed-input-cleanup ()
+  "A closed PCM pipe cannot leave a child, busy slot or broken sentinel."
+  (emacsos-test-with-call-volume
+   (let (process called)
+     (cl-letf (((symbol-function 'process-send-string)
+                (lambda (child _) (setq process child) (error "pipe closed"))))
+       (emacsos-pinephone-call-volume-run
+        '("/bin/sleep" "0.1") "synthetic PCM"
+        (lambda (_) (setq called t)) "PCM"))
+     (should-not emacsos-pinephone-call-volume-process)
+     (should-not (process-live-p process))
+     (should-not (buffer-live-p (process-buffer process)))
+     (accept-process-output process 0.1)
+     (should-not called))))
+
 (ert-run-tests-batch-and-exit)
 
 ;;; test-pinephone-openrc-init.el ends here
