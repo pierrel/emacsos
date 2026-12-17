@@ -1847,7 +1847,7 @@
   "Real bounded subprocesses release their slot/buffer and gate callbacks."
   (emacsos-test-with-call-volume
    (dolist (success '(t nil))
-     (let (result)
+     (let ((default-directory "/nonexistent-emacsos-caller-directory/") result)
        (emacsos-pinephone-call-volume-run
         (if success '("/bin/printf" "native result") '("/bin/false"))
         "synthetic check" (lambda (output) (setq result output)))

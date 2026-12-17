@@ -627,7 +627,8 @@ every agent-config load."
 (defun emacsos-pinephone-call-volume-run (arguments label callback &optional input)
   "Run bounded ARGUMENTS for LABEL, passing output to CALLBACK on success.
 INPUT, when supplied, is raw PCM for the feedback process."
-  (let ((buffer (generate-new-buffer " *call-volume*")) process)
+  (let ((default-directory "/")
+        (buffer (generate-new-buffer " *call-volume*")) process)
     (condition-case err
         (progn
           (setq process
