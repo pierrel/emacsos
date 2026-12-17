@@ -917,12 +917,16 @@ Presentation is best-effort and never interrupts chat lifecycle code."
                                                (if (stringp prefix) prefix "")))
                     (setq position next))))
               ;; Attachment objects keep their existing full-width native views.
-              (let ((position body-start))
+              (let ((position body-start)
+                    (tables (sort (copy-sequence (emacsos-tables--tables))
+                                  (lambda (a b) (< (car a) (car b))))))
                 (while (< position end)
+                  (while (and tables (< (cdar tables) position))
+                    (setq tables (cdr tables)))
                   (let* ((next (next-property-change position nil end))
                          (display (get-text-property position 'display)))
                     (when (or (eq (car-safe display) 'image)
-                              (emacsos-tables--bounds-at position)
+                              (and tables (<= (caar tables) position (cdar tables)))
                               (get-text-property position 'emacsos-conversation-file-render))
                       (remove-text-properties
                        (save-excursion (goto-char position) (line-beginning-position)) next

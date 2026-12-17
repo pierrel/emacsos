@@ -116,18 +116,26 @@ BEG is the start of the first row's line and END the end of the last row."
                     valid)))))))
 
 (defun emacsos-tables--bounds-at (pos)
-  "Return source bounds for a registered table or native Org table at POS."
-  (if (derived-mode-p 'org-mode)
-      (emacsos-tables--org-bounds-at pos)
-    (cl-find-if (lambda (range) (and (<= (car range) pos (cdr range))
-                                    (emacsos-tables--registered-p range)))
-                emacsos-tables--ranges)))
+  "Return accessible registered or native Org table bounds at POS."
+  (when (<= (point-min) pos (point-max))
+    (if (derived-mode-p 'org-mode)
+        (emacsos-tables--org-bounds-at pos)
+      (cl-find-if (lambda (range)
+                    (and (<= (point-min) (car range) pos (cdr range) (point-max))
+                         (emacsos-tables--registered-p range)))
+                  emacsos-tables--ranges))))
 
 (defun emacsos-tables--tables ()
-  "Return complete native Org or registered Markdown table bounds."
+  "Return complete table bounds within the accessible buffer region.
+Valid Markdown registrations outside that region are retained for widening."
   (if (not (derived-mode-p 'org-mode))
-      (setq emacsos-tables--ranges
-            (cl-remove-if-not #'emacsos-tables--registered-p emacsos-tables--ranges))
+      (progn
+        (setq emacsos-tables--ranges
+              (cl-remove-if-not #'emacsos-tables--registered-p emacsos-tables--ranges))
+        (cl-remove-if-not (lambda (range)
+                            (and (<= (point-min) (car range))
+                                 (<= (cdr range) (point-max))))
+                          emacsos-tables--ranges))
     (let (tables)
       (save-excursion
         (goto-char (point-min))
@@ -259,29 +267,33 @@ otherwise shrink the widest columns evenly, leaving narrow ones whole."
                   count (1- count))))
         (append result nil))))))
 
-(defun emacsos-tables--cut (string width)
-  "Return how many leading characters of STRING fit in WIDTH columns."
-  (let ((i 0) (used 0))
+(defun emacsos-tables--cut (string width start)
+  "Return the end index of STRING's slice at START fitting WIDTH columns."
+  (let ((i start) (used 0))
     (while (and (< i (length string))
                 (<= (+ used (char-width (aref string i))) width))
       (setq used (+ used (char-width (aref string i)))
             i (1+ i)))
-    (max 1 i)))
+    (max (1+ start) i)))
 
 (defun emacsos-tables--wrap (text width)
   "Word-wrap TEXT into a list of lines no wider than WIDTH.
 Words longer than WIDTH are broken across lines."
-  (let ((width (max 1 width)) lines current)
+  (let ((width (max 1 width)) lines current (current-width 0))
     (dolist (word (split-string text "[ \t]+" t))
-      (let ((candidate (if current (concat current " " word) word)))
-        (if (<= (string-width candidate) width)
-            (setq current candidate)
+      (let ((word-width (string-width word)) (start 0))
+        (if (<= (+ current-width (if current 1 0) word-width) width)
+            (setq current-width (+ current-width (if current 1 0) word-width)
+                  current (if current (concat current " " word) word))
           (when current (push current lines))
-          (setq current word)
-          (while (> (string-width current) width)
-            (let ((cut (emacsos-tables--cut current width)))
-              (push (substring current 0 cut) lines)
-              (setq current (substring current cut)))))))
+          (while (> word-width width)
+            (let* ((cut (emacsos-tables--cut word width start))
+                   (line (substring word start cut)))
+              (push line lines)
+              (setq start cut
+                    word-width (- word-width (string-width line)))))
+          (setq current (substring word start)
+                current-width word-width))))
     (when current (push current lines))
     (or (nreverse lines) (list ""))))
 
@@ -307,15 +319,16 @@ base also gives header padding the same metrics as source-row padding.")
 (defun emacsos-tables--row-lines (row fitted margin)
   "Return ROW's cells wrapped to FITTED widths, as boxed lines after MARGIN."
   (let* ((cells (cl-loop for width in fitted
-                         for c from 0
-                         collect (emacsos-tables--wrap (or (nth c row) "") width)))
+                         for tail = row then (cdr tail)
+                         collect (emacsos-tables--wrap (or (car tail) "") width)))
          (height (apply #'max (mapcar #'length cells))))
     (mapconcat
-     (lambda (i)
+     (lambda (_)
        (apply #'concat margin "│"
-              (cl-loop for cell in cells
+              (cl-loop for cell-tail on cells
                        for width in fitted
-                       for text = (or (nth i cell) "")
+                       for text = (or (caar cell-tail) "")
+                       do (setcar cell-tail (cdar cell-tail))
                        append (list " " text
                                     (make-string (- width (string-width text)) ?\s)
                                     " │"))))
@@ -438,8 +451,11 @@ bars cannot be reused."
    (overlays-in (or beg (point-min)) (or end (point-max)))))
 
 (defun emacsos-tables--clear (&optional window beg end)
-  "Delete this mode's overlays for WINDOW within BEG..END (default: all)."
-  (mapc #'delete-overlay (emacsos-tables--overlays window beg end)))
+  "Delete this mode's overlays for WINDOW within BEG..END.
+Omitted bounds include narrowed-away source, so cleanup leaves no hidden copies."
+  (save-restriction
+    (widen)
+    (mapc #'delete-overlay (emacsos-tables--overlays window beg end))))
 
 (defun emacsos-tables--fontify (beg end)
   "Make sure BEG..END is fontified so hidden link targets are known."
