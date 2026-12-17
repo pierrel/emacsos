@@ -92,6 +92,11 @@ regard to case. This applies to the native buffer prompt, including
 =switch-to-buffer=; other completion categories and desktop defaults stay
 unchanged.
 
+Phone content buffers, including Help and native completion lists, reuse the
+existing content window. Native =q= and minibuffer exit restore the previous
+view. The keyboard's call/SMS authorization and utility controls remain input
+surfaces; desktop buffer display follows Emacs's normal rules.
+
 ** Virtual Keyboard
 
 A virtual keyboard is displayed in a dedicated window at the bottom of the frame. The layout follows the *Optimal-T9* design from [[https://doi.org/10.1145/3279778.3279786][Qin et al., ISS 2018]], a 3x3 multi-letter key layout optimized for clarity, speed, and learnability on small touchscreens.
