@@ -917,21 +917,27 @@ Presentation is best-effort and never interrupts chat lifecycle code."
                                                (if (stringp prefix) prefix "")))
                     (setq position next))))
               ;; Attachment objects keep their existing full-width native views.
-              (let ((position body-start)
-                    (tables (sort (copy-sequence (emacsos-tables--tables))
-                                  (lambda (a b) (< (car a) (car b))))))
+              (let ((position body-start))
                 (while (< position end)
-                  (while (and tables (< (cdar tables) position))
-                    (setq tables (cdr tables)))
                   (let* ((next (next-property-change position nil end))
                          (display (get-text-property position 'display)))
                     (when (or (eq (car-safe display) 'image)
-                              (and tables (<= (caar tables) position (cdar tables)))
                               (get-text-property position 'emacsos-conversation-file-render))
                       (remove-text-properties
                        (save-excursion (goto-char position) (line-beginning-position)) next
                        '(line-prefix nil wrap-prefix nil)))
-                    (setq position next))))))))
+                    (setq position next))))
+              ;; Table bounds can end inside an otherwise uniform prose span.
+              ;; A first-line table also owns its hidden role prefix.
+              (dolist (table (emacsos-tables--tables))
+                (let ((start (max prefix-start
+                                  (save-excursion
+                                    (goto-char (car table))
+                                    (line-beginning-position))))
+                      (limit (min end (cdr table))))
+                  (when (< start limit)
+                    (remove-text-properties start limit
+                                            '(line-prefix nil wrap-prefix nil)))))))))
     (error
      (message "chat: couldn't present Markdown: %s"
               (error-message-string error))

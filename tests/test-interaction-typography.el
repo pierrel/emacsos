@@ -867,6 +867,39 @@ Separate keyboard macros reset `last-command'; a background refresh does not."
         (should-not (get-text-property (1- (point)) 'wrap-prefix))
         (should (equal literal (buffer-string)))))))
 
+(ert-deftest interaction-stream-human-table-preserves-surrounding-prose ()
+  "Only table lines lose the human inset; prose, source and undo stay intact."
+  (dolist (before '("" "Before prose\n\n"))
+    (dolist (gap '("" "\n"))
+      (with-temp-buffer
+        (emacsos-assist-web-mode)
+        (let* ((inhibit-read-only t)
+               (literal (concat "you> " before
+                                "| A | B |\n|---|---|\n| 1 | 2 |\n"
+                                gap "After prose\n")))
+          (insert literal)
+          (buffer-enable-undo)
+          (setq buffer-undo-list nil)
+          (dotimes (_ 2)
+            (emacsos--chat-present-message 1 6 (point-max) 'user)
+            (dolist (prose (if (string-empty-p before)
+                              '("After prose") '("Before prose" "After prose")))
+              (goto-char 1)
+              (search-forward prose)
+              (dolist (property '(line-prefix wrap-prefix))
+                (should (equal (get-text-property (match-beginning 0) property)
+                               emacsos-conversation--human-inset))))
+            (goto-char 1)
+            (search-forward "| A")
+            (let ((start (line-beginning-position)))
+              (should-not (get-text-property start 'line-prefix))
+              (should-not (get-text-property start 'wrap-prefix))))
+          (should-not buffer-undo-list)
+          (should (equal literal (buffer-substring-no-properties 1 (point-max))))
+          (let ((kill-ring nil) (interprogram-cut-function nil))
+            (kill-ring-save 1 (point-max))
+            (should (equal (current-kill 0 t) literal))))))))
+
 (ert-deftest interaction-stream-input-self-insertion-has-no-transcript-properties ()
   (interaction-test--thread
     (save-window-excursion
