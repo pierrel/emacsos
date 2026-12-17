@@ -796,8 +796,8 @@ every agent-config load."
         (let ((pids (split-string (buffer-string) "\n" t)))
           (and (= (length pids) 1) (car pids)))))))
 
-(defun emacsos-pinephone-signal-keyboard (signal)
-  "Send SIGNAL to this session's supervised wvkbd process.
+(defun emacsos-pinephone-keyboard-control-pid ()
+  "Return this session's validated supervised wvkbd PID.
 Refresh a missing or stale PID only from one exact isolated keyboard process."
   (let ((pid emacsos-pinephone-wvkbd-pid))
     (unless (emacsos-pinephone-valid-wvkbd-pid-p pid)
@@ -805,7 +805,11 @@ Refresh a missing or stale PID only from one exact isolated keyboard process."
       (unless (emacsos-pinephone-valid-wvkbd-pid-p pid)
         (user-error "Keyboard control is unavailable"))
       (setq emacsos-pinephone-wvkbd-pid pid))
-    (signal-process (string-to-number pid) signal)))
+    (string-to-number pid)))
+
+(defun emacsos-pinephone-signal-keyboard (signal)
+  "Send SIGNAL to this session's supervised wvkbd process."
+  (signal-process (emacsos-pinephone-keyboard-control-pid) signal))
 
 (defun emacsos-pinephone--ui-session-parent-p (pid)
   "Return non-nil when PID is this user's exact OpenRC UI session shell."
@@ -838,15 +842,19 @@ Refresh a missing or stale PID only from one exact isolated keyboard process."
     (signal-process parent 'SIGTERM)))
 
 (defvar emacsos-pinephone-keyboard-read-overlay nil
-  "Non-nil after this Emacs instance enabled the experimental reading overlay.")
+  "Intended overlay mode after the last successful enqueue.")
 
 (defun emacsos-pinephone-toggle-keyboard-read-overlay ()
   "Toggle the experimental reading overlay; UI restart restores the default.
 Drag the keyboard handle down to read through faint keys. Tap the handle to
 restore opaque typing; content taps never activate the keyboard."
   (interactive)
-  (emacsos-pinephone-signal-keyboard
-   (if emacsos-pinephone-keyboard-read-overlay 'SIGURG 'SIGWINCH))
+  (unless (zerop
+           (call-process "/usr/local/bin/wvkbd-emacsos" nil nil nil
+                         "--read-overlay"
+                         (number-to-string (emacsos-pinephone-keyboard-control-pid))
+                         (if emacsos-pinephone-keyboard-read-overlay "off" "on")))
+    (user-error "Keyboard overlay change could not be queued"))
   (setq emacsos-pinephone-keyboard-read-overlay
         (not emacsos-pinephone-keyboard-read-overlay))
   (when (fboundp 'emacsos-pinephone-controls--render-if-shown)

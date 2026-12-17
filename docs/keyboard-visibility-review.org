@@ -14,7 +14,13 @@ and baseline collapse retain their full-width handle. The small reading
 handle still covers some content; existing baseline collapse removes the grid
 and leaves its bottom handle for unobstructed reading.
 
-Controls validates the exact supervised keyboard and sends SIGWINCH/SIGURG.
+Controls validates the exact supervised keyboard and invokes that installed
+binary with =--read-overlay PID on|off=. Its short sender mode queues explicit
+0/1 payloads on one realtime signal, preserving the order of rapid commands
+and making duplicates idempotent. A failed enqueue leaves the UI state unchanged.
+Successful enqueue records the intended state; it does not acknowledge rendering.
+The old experimental SIGWINCH/SIGURG controls are retired in this successor.
+Deploy the matching bootstrap and keyboard together. Ordinary Hide/Show is unchanged.
 The keyboard event loop owns mode and input cancellation. Layer-shell owns
 placement and hit testing; the ordinary virtual keyboard emits typing input.
 Emacs remains maximized, so the reserved typing layout keeps its minibuffer
@@ -37,7 +43,21 @@ and real Cairo alpha after fractional scaling. Queued normal grid events are
 ignored outside expanded typing while the separate handle remains usable;
 repeated show requests wait for configuration before drawing. The deployment
 checker verifies the standalone manifest against both root-helper pins.
+The native signal regression queues both order directions and duplicate modes
+before reading any command, then checks every payload and resulting state.
+The bootstrap tests verify fixed sender arguments and unchanged state after
+failed enqueue. Both native contexts must exercise rapid Overlay/Normal changes
+with the actual keyboard paused, followed by normal typing and baseline fallback.
 Native successor checks must
 confirm content touch-through beside the narrow handle and restoration from
 its center, in isolated and exact current-live compositions before publication.
 Physical touch comfort and microphone behavior remain separate acceptance.
+
+* Historical supersessions
+
+The signal-control descriptions in =2026-12-17-keyboard-visibility-experiment.org=
+and =2026-12-17-keyboard-visibility-native-preview.org= describe the first preview.
+The ordered sender above replaces those mode-control descriptions. Their
+observed rendering/input evidence remains historical; it is not proof of the
+new protocol's native acceptance. An older deployed keyboard still uses its
+original SIGURG off control until the matching successor is installed.
