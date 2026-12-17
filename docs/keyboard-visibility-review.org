@@ -8,6 +8,8 @@ handle down enters the faint overlay. Keys stay faint and application space
 stays unreserved during ordinary typing and feedback. A tap types once on
 release without an activation tap. Tapping the handle explicitly restores
 solid typing without a character.
+Key fills and feedback stay translucent; legends and icons retain their normal
+opacity for contrast, including on a white content page.
 Normal disables the experiment and returns a reading keyboard to typing.
 
 Reading uses a faint, input-active grid with no reserved application space.
@@ -74,3 +76,4 @@ Distinct key contacts after a completed handle gesture are intentional input;
 the earlier zero-output grid-tap check does not describe the current contract.
 The [[file:2026-12-17-keyboard-continuous-overlay.org][continuous-overlay amendment]] replaces automatic solid restoration with
 typing that stays faint until an explicit handle or mode action.
+The [[file:2026-12-17-keyboard-overlay-legend-contrast.org][legend-contrast correction]] retains original text alpha while fading fills.
