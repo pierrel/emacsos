@@ -849,12 +849,13 @@ Refresh a missing or stale PID only from one exact isolated keyboard process."
 Drag the keyboard handle down to read through faint keys. Tap the handle to
 restore opaque typing; content taps never activate the keyboard."
   (interactive)
-  (unless (zerop
-           (call-process "/usr/local/bin/wvkbd-emacsos" nil nil nil
-                         "--read-overlay"
-                         (number-to-string (emacsos-pinephone-keyboard-control-pid))
-                         (if emacsos-pinephone-keyboard-read-overlay "off" "on")))
-    (user-error "Keyboard overlay change could not be queued"))
+  (let ((default-directory "/"))
+    (unless (zerop
+             (call-process "/usr/local/bin/wvkbd-emacsos" nil nil nil
+                           "--read-overlay"
+                           (number-to-string (emacsos-pinephone-keyboard-control-pid))
+                           (if emacsos-pinephone-keyboard-read-overlay "off" "on")))
+      (user-error "Keyboard overlay change could not be queued")))
   (setq emacsos-pinephone-keyboard-read-overlay
         (not emacsos-pinephone-keyboard-read-overlay))
   (when (fboundp 'emacsos-pinephone-controls--render-if-shown)
