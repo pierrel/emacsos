@@ -482,7 +482,7 @@ When QUIET is non-nil, leave rerendering to the caller."
                 (if (string-empty-p number) "[no sender]"
                   (emacsos-sms-chat--display-correspondent number))) width)
              (emacsos-conversation--fit-list-line
-              (emacsos-sms-chat--display-body number) width)
+              (string-replace "\n" "\\u{000A}" (emacsos-sms-chat--display-body number)) width)
              (list 'emacsos-sms-number number
                    'keymap emacsos-sms-chat--recipient-map
                    'help-echo "Open this SMS conversation")))

@@ -763,3 +763,17 @@
         (emacsos-sms-chat--render-catalog)
         (should (equal (get-text-property (point) 'emacsos-sms-number) "+12025550123"))
         (should (looking-at "Alex Example\n"))))))
+
+(ert-deftest emacsos-sms-chat-recipient-metadata-cannot-spoof-another-row ()
+  (test-sms-chat--with-state
+    (let ((number "archive\n+12025550123"))
+      (setq emacsos-sms-chat--records
+            (list (make-emacsos-sms-chat-record :number number :body "one")))
+      (with-current-buffer (emacsos-sms-chat-catalog)
+        (goto-char (emacsos-conversation--list-row-position 'emacsos-sms-number number))
+        (forward-line 1)
+        (should (equal (buffer-substring-no-properties (line-beginning-position) (line-end-position))
+                       "archive\\u{000A}+12025550123"))
+        (call-interactively (key-binding (kbd "RET"))))
+      (should (equal (buffer-name test-sms-chat--window-buffer)
+                     (emacsos-sms-chat--conversation-buffer-name number))))))
