@@ -4,12 +4,16 @@
 
 Controls offers Overlay/Normal beside the existing Hide/Show action. The
 experiment is off after a UI restart. Overlay enables it; dragging the typing
-handle down enters reading. Tapping the reading handle restores opaque typing.
+handle down enters reading. Touching a faint key restores opaque typing and
+starts the ordinary key gesture, so a tap types once on release without an
+extra activation tap. Tapping the reading handle restores without a character.
 Normal disables the experiment and returns a reading keyboard to typing.
 
-Reading uses a faint, input-empty grid with no reserved application space.
+Reading uses a faint, input-active grid with no reserved application space.
 The separate handle is a centered 92-by-30 logical-pixel layer surface with
-matching input bounds. Content beside that surface stays touchable. Typing
+matching input bounds. Only a small rounded translucent surround is painted
+around the white bar; the rest of that target is transparent. Content outside
+the keyboard and handle remains touchable and scrollable. Typing
 and baseline collapse retain their full-width handle. The small reading
 handle still covers some content; existing baseline collapse removes the grid
 and leaves its bottom handle for unobstructed reading.
@@ -38,9 +42,10 @@ and its actual input surface; changing only its paint would leave an invisible
 full-width activation target. Earlier dated observations remain historical.
 
 The focused lifecycle suite checks reading width/anchor/reservation, restored
-full-width typing and baseline geometry, empty grid input, modifier cleanup,
+full-width typing and baseline geometry, active Reading-key input, modifier cleanup,
 and real Cairo alpha after fractional scaling. Queued normal grid events are
-ignored outside expanded typing while the separate handle remains usable;
+accepted on a valid Reading key-down, which restores ordinary contact ownership.
+Overlapping handle contacts and unmatched motion/release cannot initiate typing;
 repeated show requests wait for configuration before drawing. The deployment
 checker verifies the standalone manifest against both root-helper pins.
 The native signal regression queues both order directions and duplicate modes
@@ -49,8 +54,9 @@ The bootstrap tests verify fixed sender arguments and unchanged state after
 failed enqueue. Both native contexts must exercise rapid Overlay/Normal changes
 with the actual keyboard paused, followed by normal typing and baseline fallback.
 Native successor checks must
-confirm content touch-through beside the narrow handle and restoration from
-its center, in isolated and exact current-live compositions before publication.
+confirm first-key output exactly once through reservation/handle configure
+events, outside-keyboard content interaction and restoration from the handle,
+in isolated and exact current-live compositions before publication.
 Physical touch comfort and microphone behavior remain separate acceptance.
 
 * Historical supersessions
@@ -61,3 +67,7 @@ The ordered sender above replaces those mode-control descriptions. Their
 observed rendering/input evidence remains historical; it is not proof of the
 new protocol's native acceptance. An older deployed keyboard still uses its
 original SIGURG off control until the matching successor is installed.
+
+The [[file:2026-12-17-keyboard-overlay-key-activation.org][key-activation amendment]] supersedes the first design's read-only grid.
+Distinct key contacts after a completed handle gesture are intentional input;
+the earlier zero-output grid-tap check does not describe the current contract.

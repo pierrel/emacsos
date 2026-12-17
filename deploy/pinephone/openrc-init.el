@@ -846,8 +846,8 @@ Refresh a missing or stale PID only from one exact isolated keyboard process."
 
 (defun emacsos-pinephone-toggle-keyboard-read-overlay ()
   "Toggle the experimental reading overlay; UI restart restores the default.
-Drag the keyboard handle down to read through faint keys. Tap the handle to
-restore opaque typing; content taps never activate the keyboard."
+Drag the handle down to read through faint keys. Touch a key to restore opaque
+typing and use that key normally, or tap the handle to restore without typing."
   (interactive)
   (let ((default-directory "/"))
     (unless (zerop

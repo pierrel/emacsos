@@ -1,0 +1,52 @@
+#+title: Keyboard overlay: first-key activation amendment
+#+date: 2026-12-17
+
+* User interaction
+
+The faint overlay must remain a usable keyboard. Touching a faint key restores
+solid typing and starts that key's normal gesture. A tap emits once on release;
+there is no separate activation tap. Modifier and swipe recognition retain
+their ordinary deferred-release behavior. The handle can still restore typing
+without a character. Overlay remains optional and defaults off after restart.
+
+The keyboard rectangle now receives input while faint. Content outside the
+keyboard and handle remains tappable and scrollable. To interact with content
+under that rectangle, use Normal and baseline collapse, or Hide. The keyboard
+does not infer focused fields or security-sensitive input. Existing focus is
+retained, including the usual masking in secret prompts.
+
+The reading handle keeps its92-by-30 logical-pixel target but paints a58-by-12
+rounded, mildly translucent surround around the46-by-4 white mark. Transparent
+target space stays usable without a full-width dark strip.
+
+* Native lifecycle
+
+Use the existing surface and gesture engine. A valid Reading key-down with no
+active handle owner restores Typing, then follows the existing contact path.
+Motion, release and scrolling alone cannot initiate typing. Contacts overlapping
+an active handle gesture do not acquire keyboard ownership. Distinct key-down
+after the handle gesture finishes is intentional input, including queued input.
+Normal collapse still rejects keyboard-grid events. No generation machinery
+or timing fence is needed for this revised contract.
+
+Keyboard input and latched modifiers survive reservation-only grid configure
+and independent handle configure. Actual grid size/scale change retains input
+cancellation. The first-key test must hold a contact across configure events
+and require one output on release, plus no duplicate from repeated release.
+The ordered native on/off command channel is unchanged.
+
+* Acceptance boundary
+
+Before publication, review the affected input/paint paths and documentation
+separately, exercise exact isolated and current-live compositions, verify
+native first-key output and ownership, outside-grid interaction, Normal
+fallback and FIFO controls. Record actual sources, binaries, fresh processes
+and screenshots. Physical comfort, glare, battery and audio remain human tests.
+
+* Historical supersessions
+
+This replaces the read-only grid interaction in
+=2026-12-17-keyboard-visibility-experiment.org= and the corresponding grid-tap
+acceptance expectation in =2026-12-17-keyboard-visibility-native-preview.org=.
+Those documents remain records of the earlier prototype. The rendering concept,
+default-off fallback and ordered-control correction remain in use.
