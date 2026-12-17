@@ -328,13 +328,16 @@ When QUIET is non-nil, leave rerendering to the caller."
 
 (defun emacsos-sms-chat-send ()
   "Send the exact current draft once through the existing SMS lifecycle.
-The conversation send action is final intent; no confirmation screen is shown."
+The conversation send action is final intent; no confirmation screen is shown.
+An unacknowledged unknown outcome, including restored history, blocks sending."
   (interactive)
   (let ((body (emacsos-sms-chat--draft)))
     (if (not (emacsos-sms-chat--valid-number-p emacsos-sms-chat--number))
         (message "This sender cannot receive a reply")
       (if (string-empty-p body)
         (message "Message is empty")
+      (if (emacsos-sms-chat--unknown-record)
+          (message "error: dismiss unknown SMS status with C-c m a before sending")
       (let* ((context (setq emacsos-sms-chat--next-context
                             (1+ emacsos-sms-chat--next-context)))
              (record
@@ -365,7 +368,7 @@ The conversation send action is final intent; no confirmation screen is shown."
                   (emacsos-sms-chat--rerender-all)
                   result)
               (emacsos-sms--start-send t)
-              emacsos-sms--state))))))))
+              emacsos-sms--state)))))))))
 
 (define-derived-mode emacsos-sms-chat-mode fundamental-mode "SMS"
   "Major mode for one native SMS conversation."

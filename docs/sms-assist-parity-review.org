@@ -19,7 +19,8 @@ removes the control window and reclaims its space, just as it does for Assist.
 C-Return uses the shared conversation action registry in ordinary and OS command
 modes. It sends the current recipient's exact draft once without showing a
 confirmation screen. Shared preparation preserves number/body validation and
-in-flight/unknown guards; the existing send lifecycle clears only the dispatched
+in-flight/unknown guards; restored unacknowledged unknown history also blocks
+sending until =C-c m a=. The existing send lifecycle clears only the dispatched
 draft and records its outcome. A fresh user send action is required after a
 failed or acknowledged unknown outcome; nothing is resent automatically.
 The separately staged SMS API and call confirmation remain unchanged.

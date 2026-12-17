@@ -839,3 +839,33 @@
         (should (equal emacsos-sms--body "server draft"))
         (should (equal (emacsos-sms-chat--draft) "local draft"))
         (should-not emacsos-sms-chat--records)))))
+
+(ert-deftest emacsos-sms-chat-restored-unknown-blocks-send-until-acknowledged ()
+  (test-sms-chat--with-state
+    (let ((calls nil))
+      (setq emacsos-sms-operation-function
+            (lambda (number body _done)
+              (push (list number body) calls)
+              "sent"))
+      (emacsos-sms-chat--apply-history
+       `((messages . (,(test-sms-chat--history-row
+                       "restored" "outgoing" "unknown"))) (truncated)))
+      (with-current-buffer (emacsos-sms-chat-open "+14155550123")
+        (goto-char (point-max)) (insert "  exact new draft  ")
+        (let ((record (emacsos-sms-chat--unknown-record))
+              (position (point)))
+          (should-not emacsos-sms--state)
+          (emacsos-sms-chat-send)
+          (should-not calls)
+          (should (equal (emacsos-sms-chat--draft) "  exact new draft  "))
+          (should (= (point) position))
+          (should (equal emacsos-sms-chat--records (list record)))
+          (should (= (hash-table-count emacsos-sms-chat--contexts) 0))
+          (should-not (emacsos-sms-chat-record-acknowledged record))
+          (emacsos-sms-chat-acknowledge)
+          (should-not calls)
+          (should (equal (emacsos-sms-chat--draft) "  exact new draft  "))
+          (should-not (emacsos-sms-chat--unknown-record))
+          (should (eq (emacsos-sms-chat-send) 'sent))
+          (should (equal calls '(("+14155550123" "  exact new draft  "))))
+          (should (equal (emacsos-sms-chat--draft) "")))))))
