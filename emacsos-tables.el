@@ -182,9 +182,8 @@ later transcript insertions. Scalar endpoints track editable source insertions."
 (defun emacsos-tables--open-org-link (source)
   "Open the copied label's SOURCE marker using native Org link handling."
   (with-current-buffer (marker-buffer source)
-    (save-excursion
-      (goto-char source)
-      (org-open-at-point))))
+    (goto-char source)
+    (org-open-at-point)))
 
 (defun emacsos-tables--cell (beg end)
   "Return visible, trimmed BEG..END text with faces and native Org link buttons.

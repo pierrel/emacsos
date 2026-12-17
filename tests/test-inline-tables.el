@@ -435,6 +435,26 @@
       (should-not (emacsos-tables--overlays))
       (should (equal literal (filter-buffer-substring 1 (point-max)))))))
 
+(ert-deftest inline-org-buttons-retain-native-internal-navigation ()
+  (inline-test-buffer
+    (insert "* Source\n| Link |\n|------+\n| [[#dest][Jump]] |\n"
+            "| [[Destination][Fuzzy]] |\n\n* Destination\n"
+            ":PROPERTIES:\n:CUSTOM_ID: dest\n:END:\n")
+    (org-mode)
+    (font-lock-ensure)
+    (let ((buffer-read-only t))
+      (dolist (label '("Jump" "Fuzzy"))
+        (goto-char (point-min))
+        (search-forward label)
+        (let* ((bounds (emacsos-tables--bounds-at (point)))
+               (rows (emacsos-tables--layout
+                      (emacsos-tables--parse (car bounds) (cdr bounds)) 20))
+               (text (car (cl-find-if (lambda (row) (string-match-p label (car row))) rows)))
+               (pos (string-match label text)))
+          (should (get-text-property pos 'button text))
+          (button-activate (cons text pos))
+          (should (equal "Destination" (org-get-heading t t t t))))))))
+
 (ert-deftest inline-long-word-wrap-scans-linear-characters ()
   (let ((work 0) (original (symbol-function 'string-width)) lines)
     (cl-letf (((symbol-function 'string-width)
