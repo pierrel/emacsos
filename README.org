@@ -408,7 +408,8 @@ header. Each window uses its own width. When a grid cannot fit, its cells stack
 vertically. In editable tables, Tab reveals source in place; moving out restores
 presentation. Sent message tables remain read-only and styled. Stored text,
 copy, saving and export retain the literal source. Text terminals retain native
-Org styling. Presentation changes do not install packages or fonts at runtime.
+Org styling. Org link labels in tables open through native Org handling.
+Presentation changes do not install packages or fonts at runtime.
 
 =make install-desktop= installs the nine Assist client and bundled presentation files to
 =~/.local/share/emacsos-assist/=.  It preserves unrelated files and refuses

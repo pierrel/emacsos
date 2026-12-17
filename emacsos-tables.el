@@ -19,10 +19,12 @@
 ;; edit that touches it. Leaving the table wraps it again. Read-only tables
 ;; remain styled and cannot be revealed for editing. Redraws run on an idle
 ;; timer after edits, resizes, text scaling and folding.
+;; Copied Org link labels use native buttons that open their source links.
 
 ;;; Code:
 
 (require 'cl-lib)
+(require 'button)
 (require 'org)
 (require 'subr-x)
 
@@ -177,9 +179,16 @@ later transcript insertions. Scalar endpoints track editable source insertions."
         (setq i next)))
     out))
 
+(defun emacsos-tables--open-org-link (source)
+  "Open the copied label's SOURCE marker using native Org link handling."
+  (with-current-buffer (marker-buffer source)
+    (save-excursion
+      (goto-char source)
+      (org-open-at-point))))
+
 (defun emacsos-tables--cell (beg end)
-  "Return the visible, trimmed text between BEG and END, with its faces.
-Hidden text, such as a link's target, is left out, matching the display."
+  "Return visible, trimmed BEG..END text with faces and native Org link buttons.
+Hidden targets are omitted. Source keymaps and other properties are not copied."
   (save-excursion
     (goto-char beg)
     (skip-chars-forward " \t" end)
@@ -189,10 +198,20 @@ Hidden text, such as a link's target, is left out, matching the display."
     (setq end (point)))
   (let ((parts nil) (pos beg))
     (while (< pos end)
-      (let ((next (next-single-char-property-change pos 'invisible nil end)))
+      (let* ((org-link (and (derived-mode-p 'org-mode)
+                            (get-text-property pos 'htmlize-link)))
+             (next (min (next-single-char-property-change pos 'invisible nil end)
+                        (next-single-property-change pos 'htmlize-link nil end))))
         (unless (invisible-p pos)
-          (push (emacsos-tables--faces-only (buffer-substring pos next))
-                parts))
+          (let ((text (emacsos-tables--faces-only (buffer-substring pos next))))
+            (push (if org-link
+                      (make-text-button text nil
+                                        'button-data (copy-marker pos)
+                                        'action #'emacsos-tables--open-org-link
+                                        'follow-link t
+                                        'help-echo (plist-get org-link :uri))
+                    text)
+                  parts)))
         (setq pos next)))
     (apply #'concat (nreverse parts))))
 
@@ -724,9 +743,11 @@ Opening is left to `post-command-hook' to keep redraws out of edits."
   (let ((tables nil))
     (dolist (ov (emacsos-tables--overlays
                  nil (max (point-min) (1- beg)) (min (point-max) (1+ end))))
-      (when (eq (overlay-get ov 'window) (selected-window))
-        (push (copy-marker (overlay-start ov)) emacsos-tables--edited))
-      (cl-pushnew (overlay-get ov 'emacsos-tables-table) tables :test #'eq))
+      (let ((table (overlay-get ov 'emacsos-tables-table)))
+        (unless (memq table tables)
+          (when (eq (overlay-get ov 'window) (selected-window))
+            (push (copy-marker (overlay-start ov)) emacsos-tables--edited))
+          (push table tables))))
     (when tables
       (dolist (ov (emacsos-tables--overlays))
         (when (memq (overlay-get ov 'emacsos-tables-table) tables)
