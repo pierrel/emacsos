@@ -327,7 +327,8 @@ When QUIET is non-nil, leave rerendering to the caller."
     (message "No unknown SMS status to acknowledge")))
 
 (defun emacsos-sms-chat-send ()
-  "Stage the exact current draft through the existing SMS primitive."
+  "Send the exact current draft once through the existing SMS lifecycle.
+The conversation send action is final intent; no confirmation screen is shown."
   (interactive)
   (let ((body (emacsos-sms-chat--draft)))
     (if (not (emacsos-sms-chat--valid-number-p emacsos-sms-chat--number))
@@ -355,13 +356,16 @@ When QUIET is non-nil, leave rerendering to the caller."
                          :body (copy-sequence body) :record record)
                    emacsos-sms-chat--contexts)
           (let ((result
-                 (emacsos-send-message emacsos-sms-chat--number body context)))
-            (when (string-prefix-p "error:" result)
-              (remhash context emacsos-sms-chat--contexts)
-              (setq emacsos-sms-chat--records saved-records
-                    emacsos-sms-chat--notice saved-notice)
-              (emacsos-sms-chat--rerender-all))
-            result)))))))
+                 (emacsos-sms--prepare emacsos-sms-chat--number body context)))
+            (if result
+                (progn
+                  (remhash context emacsos-sms-chat--contexts)
+                  (setq emacsos-sms-chat--records saved-records
+                        emacsos-sms-chat--notice saved-notice)
+                  (emacsos-sms-chat--rerender-all)
+                  result)
+              (emacsos-sms--start-send t)
+              emacsos-sms--state))))))))
 
 (define-derived-mode emacsos-sms-chat-mode fundamental-mode "SMS"
   "Major mode for one native SMS conversation."

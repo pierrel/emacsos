@@ -79,9 +79,10 @@ every buffer. On the touchscreen, swipe up from =c= on the keyboard, then tap
 
 SMS conversations and recipient lists have no bottom utility controls. With an
 external keyboard their content uses the full editing area, like Assist.
-=C-<return>= stages the exact draft for the existing local confirmation screen;
-the two Send actions still precede a send. =C-c m a= acknowledges an unknown
-outcome without resending. The confirmation screen retains its safety controls.
+=C-<return>= sends the current recipient's exact draft immediately, once, without
+a confirmation screen. Sending and unknown outcomes block another attempt;
+=C-c m a= acknowledges an unknown outcome without resending. The separate
+=M-x emacsos-send-message= staging interface still uses its confirmation screen.
 
 ** PinePhone/OpenRC-only bindings
 
@@ -175,8 +176,8 @@ buffer has unsaved edits.
 
 SMS conversations and recipient lists use the compositor text keyboard without
 a separate Emacs control pane, like ordinary chat, editing and Assist buffers.
-Use the =C-c m= commands above; the separate SMS confirmation screen retains
-its authorization controls.
+Use the =C-c m= commands above and =C-<return>= to send directly. The separate
+SMS staging interface retains its authorization controls.
 
 * Files and terminals
 

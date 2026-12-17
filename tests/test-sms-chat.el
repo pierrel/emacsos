@@ -19,6 +19,7 @@
          (emacsos-sms-chat--refresh-again nil)
          (emacsos-call--current-owner ":1.mm")
          (emacsos-call--owner-generation 3)
+         (emacsos-sms-operation-function nil)
          (emacsos-sms--state nil)
          (emacsos-sms--number nil)
          (emacsos-sms--body nil)
@@ -116,9 +117,6 @@
         (with-current-buffer buffer
           (delete-region emacsos-sms-chat--draft-marker (point-max))
           (insert "edited"))
-        (emacsos-sms--send-tap)
-        (emacsos-sms--post-command-disarm)
-        (emacsos-sms--send-tap)
         (should (eq test-sms-chat--window-buffer buffer))
         (with-current-buffer buffer
           (should (equal (emacsos-sms-chat--draft) "edited")))
@@ -127,7 +125,7 @@
           (funcall completion "sent")
           (should (eq (emacsos-sms-chat-record-state record) 'sent)))))))
 
-(ert-deftest emacsos-sms-chat-send-reserves-before-staging-transport ()
+(ert-deftest emacsos-sms-chat-send-reserves-before-dispatch ()
   (test-sms-chat--with-state
     (let* ((emacsos-sms-chat--max-records 1)
            (calls 0)
@@ -140,7 +138,7 @@
         (with-current-buffer buffer
           (goto-char (point-max))
           (insert "new")
-          (cl-letf (((symbol-function 'emacsos-send-message)
+          (cl-letf (((symbol-function 'emacsos-sms--prepare)
                      (lambda (&rest _)
                        (setq calls (1+ calls))
                        "confirmation-required: confirm on phone")))
@@ -150,7 +148,7 @@
       (should (equal emacsos-sms-chat--records (list protected)))
       (should (emacsos-sms-chat--protected-p protected)))))
 
-(ert-deftest emacsos-sms-chat-staging-error-restores-evicted-history ()
+(ert-deftest emacsos-sms-chat-rejected-send-restores-evicted-history ()
   (test-sms-chat--with-state
     (let* ((emacsos-sms-chat--max-records 1)
            (old
@@ -162,7 +160,7 @@
         (with-current-buffer buffer
           (goto-char (point-max))
           (insert "new")
-          (cl-letf (((symbol-function 'emacsos-send-message)
+          (cl-letf (((symbol-function 'emacsos-sms--prepare)
                      (lambda (&rest _) "error: message send already in progress")))
             (should (string-prefix-p "error:" (emacsos-sms-chat-send))))))
       (should (equal emacsos-sms-chat--records (list old)))
@@ -635,17 +633,18 @@
 (ert-deftest emacsos-sms-chat-full-model-recordless-terminal-does-not-regress ()
   (test-sms-chat--recordless-terminal-after-action 'done t))
 
-(ert-deftest emacsos-sms-chat-contact-label-cannot-change-send-proposal ()
+(ert-deftest emacsos-sms-chat-contact-label-cannot-change-active-send ()
   (test-sms-chat--with-state
     (let ((emacsos-contacts--labels (make-hash-table :test #'equal)))
       (puthash "+12025550123" "Alex Example" emacsos-contacts--labels)
+      (setq emacsos-sms-operation-function (lambda (&rest _) "pending: synthetic send"))
       (with-current-buffer (emacsos-sms-chat-open "+12025550123")
         (goto-char (point-max))
         (insert "exact message")
-        (should (string-prefix-p "confirmation-required:" (emacsos-sms-chat-send))))
+        (should (eq (emacsos-sms-chat-send) 'sending)))
       (should (equal emacsos-sms--number "+12025550123"))
       (should (equal emacsos-sms--body "exact message"))
-      (should (eq emacsos-sms--state 'proposed))
+      (should (eq emacsos-sms--state 'sending))
       (let ((identity emacsos-sms--proposal-id))
         (puthash "+12025550123" "Changed" emacsos-contacts--labels)
         (emacsos-sms-chat--rerender-all)
@@ -700,20 +699,31 @@
           (should-not (get-text-property start 'display))
           (should (equal (emacsos-sms-chat--draft) "full width draft")))))))
 
-(ert-deftest emacsos-sms-chat-control-return-stages-through-shared-actions ()
+(ert-deftest emacsos-sms-chat-control-return-dispatches-through-shared-actions ()
   (require 'os)
   (dolist (command-mode '(nil t))
     (test-sms-chat--with-state
-      (let ((emacsos-command-mode command-mode))
-        (with-current-buffer (emacsos-sms-chat-open "+12025550123")
-          (goto-char (point-max))
-          (insert "exact keyboard draft")
-          (should (eq (key-binding (kbd "C-<return>")) #'emacsos-conversation-send))
-          (call-interactively (key-binding (kbd "C-<return>")))
-          (should (eq emacsos-sms--state 'proposed))
-          (should (equal emacsos-sms--body "exact keyboard draft"))
-          (should (equal emacsos-sms--number "+12025550123"))
-          (should (equal (emacsos-sms-chat--draft) "exact keyboard draft")))))))
+      (let ((emacsos-command-mode command-mode) (calls 0) sent)
+        (setq emacsos-sms-operation-function
+              (lambda (number body _done)
+                (setq calls (1+ calls) sent (list number body))
+                "pending: synthetic send"))
+        (cl-letf (((symbol-function 'emacsos-sms--show)
+                   (lambda () (ert-fail "Conversation must not show confirmation or status UI"))))
+          (let ((buffer (emacsos-sms-chat-open "+12025550123")))
+            (with-current-buffer buffer
+              (goto-char (point-max))
+              (insert "exact keyboard draft")
+              (should (eq (key-binding (kbd "C-<return>")) #'emacsos-conversation-send))
+              (call-interactively (key-binding (kbd "C-<return>")))
+              (should (= calls 1))
+              (should (equal sent '("+12025550123" "exact keyboard draft")))
+              (should (eq emacsos-sms--state 'sending))
+              (should-not emacsos-sms--confirm-id)
+              (should (equal (emacsos-sms-chat--draft) ""))
+              (should (eq test-sms-chat--window-buffer buffer))
+              (call-interactively (key-binding (kbd "C-<return>")))
+              (should (= calls 1)))))))))
 
 (ert-deftest emacsos-sms-chat-recipient-rows-share-layout-and-preserve-selection ()
   (test-sms-chat--with-state
@@ -751,3 +761,81 @@
         (call-interactively (key-binding (kbd "RET"))))
       (should (equal (buffer-name test-sms-chat--window-buffer)
                      (emacsos-sms-chat--conversation-buffer-name number))))))
+
+(ert-deftest emacsos-sms-chat-direct-send-blocks-active-and-unknown-repeat ()
+  (test-sms-chat--with-state
+    (let ((calls 0) completion)
+      (setq emacsos-sms-operation-function
+            (lambda (_number _body done)
+              (setq calls (1+ calls) completion done)
+              "pending: synthetic send"))
+      (with-current-buffer (emacsos-sms-chat-open "+12025550123")
+        (goto-char (point-max)) (insert "first")
+        (should (eq (emacsos-sms-chat-send) 'sending))
+        (should (equal (emacsos-sms-chat--draft) ""))
+        (goto-char (point-max)) (insert "new draft")
+        (should (string-prefix-p "error: message send already" (emacsos-sms-chat-send)))
+        (should (= calls 1))
+        (funcall completion "unknown:time-limit")
+        (should (eq emacsos-sms--state 'unknown))
+        (should (string-prefix-p "error: dismiss unknown" (emacsos-sms-chat-send)))
+        (should (= calls 1))
+        (should (equal (emacsos-sms-chat--draft) "new draft"))
+        (should (= (length emacsos-sms-chat--records) 1))
+        (should (eq (emacsos-sms-chat-record-state (car emacsos-sms-chat--records)) 'unknown))
+        (emacsos-sms-chat-acknowledge)
+        (should-not emacsos-sms--state)
+        (should (= calls 1))
+        (should (equal (emacsos-sms-chat--draft) "new draft"))))))
+
+(ert-deftest emacsos-sms-chat-direct-send-preserves-terminal-outcomes ()
+  (dolist (case '(("sent" . sent) ("not-sent:send-failed" . failed)
+                  ("unknown:time-limit" . unknown)))
+    (test-sms-chat--with-state
+      (let ((calls 0))
+        (setq emacsos-sms-operation-function
+              (lambda (_number _body _done) (setq calls (1+ calls)) (car case)))
+        (cl-letf (((symbol-function 'emacsos-sms--show)
+                   (lambda () (ert-fail "Direct send must stay in conversation"))))
+          (let ((buffer (emacsos-sms-chat-open "+12025550123")))
+            (with-current-buffer buffer
+              (goto-char (point-max)) (insert "exact outcome body")
+              (should (eq (emacsos-sms-chat-send) (cdr case)))
+              (should (= calls 1))
+              (should (eq test-sms-chat--window-buffer buffer))
+              (should (equal (emacsos-sms-chat--draft) ""))
+              (let ((record (car emacsos-sms-chat--records)))
+                (should (eq (emacsos-sms-chat-record-state record) (cdr case)))
+                (should (equal (emacsos-sms-chat-record-body record) "exact outcome body")))
+              (should (= (hash-table-count emacsos-sms-chat--contexts) 0)))))))))
+
+(ert-deftest emacsos-sms-chat-direct-send-rejects-invalid-body-without-dispatch ()
+  (dolist (body (list "" (concat "text" (string 0))
+                     (make-string (1+ emacsos-sms--max-body-bytes) ?a)))
+    (test-sms-chat--with-state
+      (let ((calls 0))
+        (setq emacsos-sms-operation-function
+              (lambda (&rest _) (setq calls (1+ calls)) "sent"))
+        (with-current-buffer (emacsos-sms-chat-open "+12025550123")
+          (goto-char (point-max)) (insert body)
+          (emacsos-sms-chat-send)
+          (should (= calls 0))
+          (should (equal (emacsos-sms-chat--draft) body))
+          (should-not emacsos-sms-chat--records)
+          (should-not emacsos-sms--state))))))
+
+(ert-deftest emacsos-sms-chat-direct-send-keeps-server-proposal-protected ()
+  (test-sms-chat--with-state
+    (let ((calls 0))
+      (setq emacsos-sms--state 'proposed
+            emacsos-sms--context "assist-sms:pending-server-proposal"
+            emacsos-sms--body "server draft"
+            emacsos-sms-operation-function (lambda (&rest _) (setq calls (1+ calls)) "sent"))
+      (with-current-buffer (emacsos-sms-chat-open "+12025550123")
+        (goto-char (point-max)) (insert "local draft")
+        (should (string-prefix-p "error: reject the current server SMS" (emacsos-sms-chat-send)))
+        (should (= calls 0))
+        (should (eq emacsos-sms--state 'proposed))
+        (should (equal emacsos-sms--body "server draft"))
+        (should (equal (emacsos-sms-chat--draft) "local draft"))
+        (should-not emacsos-sms-chat--records)))))

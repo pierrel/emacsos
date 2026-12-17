@@ -16,11 +16,13 @@ history, and =a= acknowledges unknown delivery status in the current conversatio
 The existing =C-c e m= catalog command remains available. Conversation and catalog
 buffers have no utility-row override: the existing external-keyboard layout
 removes the control window and reclaims its space, just as it does for Assist.
-C-Return already uses the shared conversation action registry in ordinary and
-OS command modes. It stages the exact draft through the existing SMS primitive;
-the ordinary local confirmation still precedes any send. The SMS prefix uses the existing global native keymap, while C-Return retains
-its shared action dispatcher. The confirmation screen keeps its authorization
-controls; removing browsing/composing controls does not authorize a send.
+C-Return uses the shared conversation action registry in ordinary and OS command
+modes. It sends the current recipient's exact draft once without showing a
+confirmation screen. Shared preparation preserves number/body validation and
+in-flight/unknown guards; the existing send lifecycle clears only the dispatched
+draft and records its outcome. A fresh user send action is required after a
+failed or acknowledged unknown outcome; nothing is resent automatically.
+The separately staged SMS API and call confirmation remain unchanged.
 
 * Comparison and design
 
@@ -49,17 +51,23 @@ Load it in an isolated HOME or virtual phone and use ordinary commands:
 - =M-x emacsos-parity-preview-recipients=: native SMS catalog with two recipients.
 
 Compare wrapping, gray outgoing text and inset, separators and full-width
-composer. Enter and edit a draft; C-Return must stage it in the existing SMS
-review screen. Leave it unsent. Use =C-c m l= for recipients and navigate rows
+composer. Enter and edit a draft; C-Return must dispatch it once, stay in the
+conversation and show its outcome. The fixture's recording platform stub cannot
+send a real SMS. Inspect =emacsos-parity-preview--dispatches= for exact number/body
+and count. Set =emacsos-parity-preview--sms-result= to ="unknown:time-limit"= in
+test setup to verify another send is blocked without a second dispatch.
+Use =C-c m l= for recipients and navigate rows
 using Enter and touch. =C-c m n= opens a new conversation, and =C-c m r= refreshes.
 Neither ordinary SMS surface should create a bottom control window.
 =emacsos-parity-preview-unknown= adds a fictional unknown outcome; =C-c m a=
 acknowledges it without a send.
-The fixture does not provide SMS hardware or a connected Assist server.
+The fixture never invokes SMS hardware or a connected Assist server.
 
 ERT covers literal hostile-looking body text, raw copying, shared envelope and
-composer properties, untouched exact drafts, C-Return staging in both keymap
-contexts, row activation and recipient selection after new model strings arrive.
+composer properties, untouched invalid/rejected drafts, C-Return dispatch in both
+keymap contexts, row activation and recipient selection after new model strings
+arrive. Direct-send coverage pins one dispatch, pending/unknown duplicate guards,
+terminal outcomes and protection of separately staged server proposals.
 Tests also cover the global SMS prefix, removal of the external-keyboard control
 window for both SMS modes, and unknown acknowledgment through the prefix.
 Existing SMS lifecycle tests cover confirmation, unknown outcomes and refresh.

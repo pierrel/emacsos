@@ -4,6 +4,15 @@
 ;; emacsos-parity-preview-recipients; ordinary editing and C-Return still apply.
 (require 'phone-sms-chat)
 (require 'assist-web)
+(defvar emacsos-parity-preview--dispatches nil)
+(defvar emacsos-parity-preview--sms-result "sent")
+(setq emacsos-parity-preview--dispatches nil
+      emacsos-sms-operation-function
+      (lambda (number body _completion)
+        (push (list :number (copy-sequence number) :body (copy-sequence body))
+              emacsos-parity-preview--dispatches)
+        emacsos-parity-preview--sms-result))
+;; This fixture records dispatches but never uses the modem or network.
 (defconst emacsos-parity-preview--messages
   '("Meet at the library after lunch? There is room for everyone by the window."
     "Yes, I will bring the notes and meet you there at two."
