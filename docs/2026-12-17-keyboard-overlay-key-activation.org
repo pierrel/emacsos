@@ -15,8 +15,8 @@ under that rectangle, use Normal and baseline collapse, or Hide. The keyboard
 does not infer focused fields or security-sensitive input. Existing focus is
 retained, including the usual masking in secret prompts.
 
-The reading handle keeps its92-by-30 logical-pixel target but paints a58-by-12
-rounded, mildly translucent surround around the46-by-4 white mark. Transparent
+The reading handle keeps its 92-by-30 logical-pixel target but paints a 58-by-12
+rounded, mildly translucent surround around the 46-by-4 white mark. Transparent
 target space stays usable without a full-width dark strip.
 
 * Native lifecycle
