@@ -841,23 +841,18 @@ Refresh a missing or stale PID only from one exact isolated keyboard process."
     (message "Restarting the phone UI; transient buffers will close...")
     (signal-process parent 'SIGTERM)))
 
-(defvar emacsos-pinephone-keyboard-read-overlay nil
-  "Intended overlay mode after the last successful enqueue.")
-
-(defun emacsos-pinephone-toggle-keyboard-read-overlay ()
-  "Toggle the experimental reading overlay; UI restart restores the default.
-Drag the handle down for faint keys that stay translucent while typing.
-Tap the handle to explicitly restore solid typing without entering a character."
+(defun emacsos-pinephone-solid-keyboard ()
+  "Restore solid typing using an absolute keyboard-mode request.
+Hold the white keyboard bar to change transparency; tap and slide keep their
+existing hide/show behavior.  This reset does not infer the bar's current mode."
   (interactive)
   (let ((default-directory "/"))
     (unless (zerop
              (call-process "/usr/local/bin/wvkbd-emacsos" nil nil nil
                            "--read-overlay"
                            (number-to-string (emacsos-pinephone-keyboard-control-pid))
-                           (if emacsos-pinephone-keyboard-read-overlay "off" "on")))
-      (user-error "Keyboard overlay change could not be queued")))
-  (setq emacsos-pinephone-keyboard-read-overlay
-        (not emacsos-pinephone-keyboard-read-overlay))
+                           "off"))
+      (user-error "Solid keyboard request could not be queued")))
   (when (fboundp 'emacsos-pinephone-controls--render-if-shown)
     (emacsos-pinephone-controls--render-if-shown)))
 
@@ -1232,8 +1227,7 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
          "Keys" (emacsos-pinephone-controls--status 'keyboard)
          (list (list (if emacsos-pinephone-keyboard-hidden "Show" "Hide")
                      #'emacsos-pinephone-toggle-keyboard nil)
-               (list (if emacsos-pinephone-keyboard-read-overlay "Normal" "Overlay")
-                     #'emacsos-pinephone-toggle-keyboard-read-overlay nil)) 2)
+               (list "Solid" #'emacsos-pinephone-solid-keyboard nil)) 2)
         (emacsos--btn (emacsos--center "Done" 12)
                      #'emacsos-pinephone-controls-done nil
                      emacsos--btn-label-scale)

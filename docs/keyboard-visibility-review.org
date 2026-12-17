@@ -2,15 +2,19 @@
 
 * Current behavior
 
-Controls offers Overlay/Normal beside the existing Hide/Show action. The
-experiment is off after a UI restart. Overlay enables it; dragging the typing
-handle down enters the faint overlay. Keys stay faint and application space
-stays unreserved during ordinary typing and feedback. A tap types once on
-release without an activation tap. Tapping the handle explicitly restores
-solid typing without a character.
-Key fills and feedback stay translucent; legends and icons retain their normal
-opacity for contrast, including on a white content page.
-Normal disables the experiment and returns a reading keyboard to typing.
+Hold the white bar still for about 400 ms to switch between solid typing and
+the continuous faint overlay. The hold takes effect before release and consumes
+that release, without typing or triggering hide/show. Movement past the existing
+slide threshold disarms the hold and keeps the existing tap-and-slide behavior:
+drag the top handle down to collapse, then tap or slide the collapsed handle up
+to restore. No new visibility state is added.
+
+The keyboard starts solid after a UI restart. A hold also works on an already
+collapsed bar without revealing an absent grid; its next restore uses the selected
+palette. Controls keeps Hide/Show and offers an absolute Solid reset. It does not
+claim to display the native bar's current palette. Key input stays faint and
+unreserved in the overlay, with normal legend/icon opacity and existing gesture
+output on release. Tapping the faint handle retains its explicit solid restore.
 
 Reading uses a faint, input-active grid with no reserved application space.
 The separate handle is a centered 92-by-30 logical-pixel layer surface with
@@ -22,10 +26,10 @@ handle still covers some content; existing baseline collapse removes the grid
 and leaves its bottom handle for unobstructed reading.
 
 Controls validates the exact supervised keyboard and invokes that installed
-binary with =--read-overlay PID on|off=. Its short sender mode queues explicit
-0/1 payloads on one realtime signal, preserving the order of rapid commands
-and making duplicates idempotent. A failed enqueue leaves the UI state unchanged.
-Successful enqueue records the intended state; it does not acknowledge rendering.
+binary with =--read-overlay PID off= for Solid, regardless of prior bar actions.
+The existing sender still supports explicit 0/1 payloads on one realtime signal,
+preserving command order and duplicate idempotence. A failed enqueue reports an
+error; successful enqueue is not a rendering acknowledgment.
 The old experimental SIGWINCH/SIGURG controls are retired in this successor.
 Deploy the matching bootstrap and keyboard together. Ordinary Hide/Show is unchanged.
 The keyboard event loop owns mode and input cancellation. Layer-shell owns
@@ -58,9 +62,13 @@ repeated show requests wait for configuration before drawing. The deployment
 checker verifies the standalone manifest against both root-helper pins.
 The native signal regression queues both order directions and duplicate modes
 before reading any command, then checks every payload and resulting state.
-The bootstrap tests verify fixed sender arguments and unchanged state after
-failed enqueue. Both native contexts must exercise rapid Overlay/Normal changes
-with the actual keyboard paused, followed by normal typing and baseline fallback.
+The bootstrap tests verify that every Solid request uses fixed local off
+arguments and reports enqueue failure. The native hold tests cover the 400 ms
+boundary, one palette action, matching release ownership across configuration,
+overlapping key rejection, movement and cancel, and an absent grid staying hidden.
+Existing tap/slide regressions remain unchanged. Both native contexts must show
+stationary holds in both directions, no release tap, existing slides and collapsed
+taps, normal typing and the absolute Solid fallback.
 Native successor checks must
 confirm first-key output exactly once while the grid stays faint and unreserved,
 outside-keyboard content interaction and explicit restoration from the handle,
