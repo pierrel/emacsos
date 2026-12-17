@@ -612,10 +612,95 @@ every agent-config load."
 
 (defun emacsos-pinephone-call-audio (active)
   "Select call audio when ACTIVE, serializing and coalescing transitions."
+  (when emacsos-pinephone-call-microphone-process
+    (let ((process emacsos-pinephone-call-microphone-process))
+      (setq emacsos-pinephone-call-microphone-process nil)
+      (when (process-live-p process) (delete-process process))))
   (setq emacsos-pinephone-call-audio-desired (and active t))
   (unless emacsos-pinephone-call-audio-process
     (emacsos-pinephone-call-audio-start
      emacsos-pinephone-call-audio-desired)))
+
+(defvar emacsos-pinephone-call-microphone-process nil
+  "The one outstanding native call-microphone adjustment process.")
+
+(defun emacsos-pinephone-call-microphone-run (arguments label callback)
+  "Run bounded ARGUMENTS for LABEL, passing output to CALLBACK on success.
+No capture stream or microphone recording is started."
+  (let ((default-directory "/")
+        (buffer (generate-new-buffer " *call-microphone*")) process)
+    (condition-case err
+        (progn
+          (setq process
+                (make-process
+                 :name "call-microphone" :buffer buffer :noquery t
+                 :connection-type 'pipe :coding 'binary
+                 :command (append '("/usr/bin/timeout" "-s" "TERM" "-k" "1" "3")
+                                  arguments)
+                 :sentinel
+                 (lambda (finished _event)
+                   (when (memq (process-status finished) '(exit signal))
+                     (let ((output (if (buffer-live-p buffer)
+                                       (with-current-buffer buffer (buffer-string)) "")))
+                       (when (buffer-live-p buffer) (kill-buffer buffer))
+                       (when (eq finished emacsos-pinephone-call-microphone-process)
+                         (setq emacsos-pinephone-call-microphone-process nil)
+                         (if (zerop (process-exit-status finished))
+                             (when callback (funcall callback output))
+                           (message "Call microphone: %s failed (outcome unconfirmed)." label))))))))
+          (setq emacsos-pinephone-call-microphone-process process))
+      (error
+       (when (eq process emacsos-pinephone-call-microphone-process)
+         (setq emacsos-pinephone-call-microphone-process nil))
+       (when (and process (process-live-p process)) (delete-process process))
+       (when (buffer-live-p buffer) (kill-buffer buffer))
+       (message "Call microphone: %s could not finish: %s" label (error-message-string err))))))
+
+(defun emacsos-pinephone-call-microphone-change (direction)
+  "Move the active native call ADC capture by one hardware step in DIRECTION.
+Preserve mute, playback and routing.  This runs only on explicit request;
+native route state owns persistence.  Other native input profiles share the ADC."
+  (cond
+   ((or (not emacsos-pinephone-call-audio-desired)
+        emacsos-pinephone-call-audio-process)
+    (message "Call microphone adjustment is available during a call."))
+   (emacsos-pinephone-call-microphone-process
+    (message "Call microphone is adjusting."))
+   (t
+    (emacsos-pinephone-call-microphone-run
+     '("/usr/bin/wpctl" "inspect" "@DEFAULT_AUDIO_SOURCE@") "input lookup"
+     (lambda (output)
+       (let ((id (and (string-match "^id \\([0-9]+\\)," output)
+                      (match-string 1 output)))
+             (route (and (string-match
+                          "node.name = \"alsa_input.platform-sound\\.Voice_Call__\\(Mic\\|Headset\\)__source\"" output)
+                         (match-string 1 output))))
+         (if (not (and id route))
+             (message "Call microphone: the selected input is not a supported call route.")
+           (emacsos-pinephone-call-microphone-run
+            (list "/usr/bin/wpctl" "get-volume" id) "mute lookup"
+            (lambda (volume)
+              (if (string-match-p "MUTED" volume)
+                  (message "Call microphone is muted; gain and mute were preserved.")
+                (emacsos-pinephone-call-microphone-run
+                 (list "/usr/bin/amixer" "-c" "PinePhone" "sset" "ADC"
+                       "capture" (if (> direction 0) "1+" "1-"))
+                 "hardware adjustment"
+                 (lambda (result)
+                   (message "Call %s microphone: %s" route
+                            (if (string-match "Capture [0-9]+ \\[[0-9]+%\\] \\[\\([^]]+\\)\\]" result)
+                                (match-string 1 result)
+                              "ADC step selected; native dB unavailable"))))))))))))))
+
+(defun emacsos-call-microphone-up ()
+  "Raise native call microphone capture gain by one 0.75 dB hardware step."
+  (interactive)
+  (emacsos-pinephone-call-microphone-change 1))
+
+(defun emacsos-call-microphone-down ()
+  "Lower native call microphone capture gain by one 0.75 dB hardware step."
+  (interactive)
+  (emacsos-pinephone-call-microphone-change -1))
 
 (defvar emacsos-pinephone-wake-process nil
   "The one outstanding fixed display-wake helper, if any.")

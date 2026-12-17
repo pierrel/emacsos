@@ -1765,6 +1765,90 @@
                      '(:system nil nil "org.freedesktop.DBus.Properties" "PropertiesChanged"
                                emacsos-pinephone-sms-properties-changed))))))
 
+
+(defmacro emacsos-test-with-call-microphone (&rest body)
+  "Run BODY with a synthetic active call, without device access."
+  `(let ((emacsos-pinephone-call-audio-desired t)
+         (emacsos-pinephone-call-audio-process nil)
+         (emacsos-pinephone-call-microphone-process nil)) ,@body))
+
+(ert-deftest emacsos-call-microphone-native-capture-step ()
+  "Mic and Headset adjust only ADC capture, with native dB feedback."
+  (emacsos-test-with-call-microphone
+   (dolist (route '("Mic" "Headset"))
+     (dolist (direction '(1 -1))
+       (let (commands status)
+         (cl-letf (((symbol-function 'message)
+                    (lambda (format-string &rest args)
+                      (setq status (apply #'format format-string args))))
+                   ((symbol-function 'emacsos-pinephone-call-microphone-run)
+                    (lambda (arguments _label callback)
+                      (push arguments commands)
+                      (funcall callback
+                               (cond ((member "inspect" arguments)
+                                      (format "id 51, type PipeWire:Interface:Node\n node.name = \"alsa_input.platform-sound.Voice_Call__%s__source\"\n" route))
+                                     ((member "get-volume" arguments) "Volume: 0.40")
+                                     (t "Front Left: Capture 159 [83%] [-0.75dB] [on]"))))))
+           (emacsos-pinephone-call-microphone-change direction))
+         (should (equal (nreverse commands)
+                        (list '("/usr/bin/wpctl" "inspect" "@DEFAULT_AUDIO_SOURCE@")
+                              '("/usr/bin/wpctl" "get-volume" "51")
+                              (list "/usr/bin/amixer" "-c" "PinePhone" "sset" "ADC"
+                                    "capture" (if (> direction 0) "1+" "1-")))))
+         (should (equal status (format "Call %s microphone: -0.75dB" route))))))))
+
+(ert-deftest emacsos-call-microphone-idle-transition-busy-no-effect ()
+  (emacsos-test-with-call-microphone
+   (cl-letf (((symbol-function 'emacsos-pinephone-call-microphone-run)
+              (lambda (&rest _) (ert-fail "Unexpected device command"))))
+     (let ((emacsos-pinephone-call-audio-desired nil)) (emacsos-call-microphone-up))
+     (let ((emacsos-pinephone-call-audio-process 'routing)) (emacsos-call-microphone-down))
+     (let ((emacsos-pinephone-call-microphone-process 'adjusting)) (emacsos-call-microphone-up)))))
+
+(ert-deftest emacsos-call-microphone-unrelated-muted-and-malformed-no-write ()
+  (emacsos-test-with-call-microphone
+   (dolist (case '(media wrong-card missing-id muted))
+     (let (commands)
+       (cl-letf (((symbol-function 'emacsos-pinephone-call-microphone-run)
+                  (lambda (arguments _label callback)
+                    (push arguments commands)
+                    (should-not (member "sset" arguments))
+                    (funcall callback
+                             (if (member "inspect" arguments)
+                                 (format "%s node.name = \"alsa_input.%s.%s__Mic__source\"\n"
+                                         (if (eq case 'missing-id) "" "id 51, type Node\n")
+                                         (if (eq case 'wrong-card) "usb-audio" "platform-sound")
+                                         (if (eq case 'media) "HiFi" "Voice_Call"))
+                               "Volume: 0.40 [MUTED]")))))
+         (emacsos-call-microphone-up))
+       (should (= (if (eq case 'muted) 2 1) (length commands)))))))
+
+(ert-deftest emacsos-call-microphone-real-runner-cleanup-and-cancel ()
+  "Real child completion/failure/call transition release resources and gate callbacks."
+  (emacsos-test-with-call-microphone
+   (dolist (success '(t nil))
+     (let ((default-directory "/nonexistent-emacsos-caller-directory/") result)
+       (emacsos-pinephone-call-microphone-run
+        (if success '("/bin/printf" "native result") '("/bin/false"))
+        "synthetic check" (lambda (output) (setq result output)))
+       (let ((process emacsos-pinephone-call-microphone-process))
+         (with-timeout (5 (ert-fail "Runner stalled"))
+           (while emacsos-pinephone-call-microphone-process
+             (accept-process-output process 0.1)))
+         (should-not (buffer-live-p (process-buffer process))))
+       (if success (should (equal result "native result")) (should-not result))))
+   (let (called)
+     (emacsos-pinephone-call-microphone-run
+      '("/bin/sleep" "10") "synthetic pending" (lambda (_) (setq called t)))
+     (let ((process emacsos-pinephone-call-microphone-process))
+       (cl-letf (((symbol-function 'emacsos-pinephone-call-audio-start)
+                  (lambda (_) (should-not (process-live-p process)))))
+         (emacsos-pinephone-call-audio nil))
+       (accept-process-output process 0.1)
+       (should-not emacsos-pinephone-call-microphone-process)
+       (should-not (buffer-live-p (process-buffer process)))
+       (should-not called)))))
+
 (ert-run-tests-batch-and-exit)
 
 ;;; test-pinephone-openrc-init.el ends here

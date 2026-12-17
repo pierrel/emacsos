@@ -1,0 +1,118 @@
+#+title: PinePhone call audio: distro comparison and bounded tuning
+#+date: 2026-12-17
+
+* Problem and scope
+
+Pierre reported poor outdoor call audio and asked how phone-ready Linux
+systems configure it, then for applicable improvements he can test. This study
+concerns the original PinePhone with its A64 codec and EG25-G modem, not the
+PinePhone Pro. It covers call routing, gain, noise and echo. It proposes no
+replacement phone UI, firmware update or unmeasured acoustic improvement.
+
+The existing microphone fallback and user-selected listening volume remain
+intact. A useful first improvement is explicit native microphone adjustment
+for controlled comparisons, without installing another signal-processing path.
+
+* What the sources establish
+
+| Source | Relevant contract | Comparison with this implementation |
+|--------+-------------------+-------------------------------------|
+| [[https://raw.githubusercontent.com/alsa-project/alsa-ucm-conf/master/ucm2/Allwinner/A64/PinePhone/VoiceCall.conf][Upstream PinePhone VoiceCall UCM]] | Enables the codec's AIF2 modem playback and ADC-to-modem capture; both built-in and headset input use ADC Capture Volume. Output mixers are Earpiece, Headphone and Line Out. | The existing callaudiocli transition selects this native call profile. Microphone changes must affect the hardware ADC, rather than just a host recording stream. |
+| [[https://github.com/torvalds/linux/blob/master/sound/soc/sunxi/sun8i-codec.c][Linux A64 codec driver]] | ADC Capture Volume has raw range 0–192, a 0.75 dB step and raw 160 at 0 dB. | Use one native capture step, report its actual dB and leave bounds to ALSA. Raising above 0 dB is an explicit user choice, not a new default. |
+| [[https://raw.githubusercontent.com/alsa-project/alsa-ucm-conf/master/ucm2/Allwinner/A64/PinePhone/PinePhone.conf][Upstream PinePhone boot routing]] | Separates CPU AIF1 and modem AIF2 routes and initializes native playback/capture controls. | Startup already delegates routing to installed UCM. Replacing its complete settings would overwrite unrelated working controls. |
+| [[https://xnux.eu/devices/feature/audio-pp.html][PinePhone audio hardware and kernel maintainer explanation]] | AIF1 connects CPU playback/recording; AIF2 connects the modem directly to the codec. Amplifier and microphone wiring differ by output/input. The speaker amplifier can clip at high gain. | Ordinary carrier audio bypasses a CPU filter. Advice for one mixer cannot be copied to every output or to PinePhone Pro. Exact gain choices need physical comparison. |
+| [[https://wiki.debian.org/Mobian/AudioPhoneCallsDebuggingHints][Mobian call-audio debugging]] | Start with upstream UCM, isolate components, preserve configurations that work, and compare targeted controls rather than random mixer changes. | Retain the accepted native microphone default and route state; capture a bounded, non-audio baseline before experimenting. Access failure does not establish a missing package or bad setting. |
+| [[https://pkgs.alpinelinux.org/package/v3.25/community/aarch64/sxmo-utils][SXMO 1.19.0 Alpine package]] / [[https://dl-cdn.alpinelinux.org/alpine/v3.25/community/aarch64/sxmo-utils-1.19.0-r0.apk][official APK scripts]] | Exposes native input/output level, mute and route controls separately. Its modem script skips callaudiod on PipeWire, assuming newer native policy. | Listening volume already has a separate live implementation. Explicit call microphone commands are the missing small tuning primitive; a whole audio settings UI is unnecessary. |
+| [[https://gitlab.com/mobian1/eg25-manager/-/raw/master/data/pine64,pinephone-1.2.toml][Mobian eg25-manager PinePhone configuration]] | Configures the modem PCM interface through QDAI. | Keep the installed modem/kernel clock agreement. Do not raise sample rate on only one side or copy USB-audio settings into the hardware PCM route. |
+| [[https://postmarketos.org/blog/2025/08/17/callaudiod-wireplumber-project/][postmarketOS call-audio project]] and [[https://raw.githubusercontent.com/PipeWire/wireplumber/master/NEWS.rst][WirePlumber release history]] | Native ModemManager-driven profile selection reached WirePlumber 0.5.11; routing replacement and speaker/mute behavior are separate concerns. | The previously measured runtime was 0.5.10. A stack upgrade or second routing owner is not justified by the current evidence. Confirm installed versions before considering migration. |
+| [[https://postmarketos.org/edge/2024/07/03/pinephone-audio-breakages/][Historical postmarketOS profile breakage]] | PipeWire 1.2 changed profile shapes, leaving ordinary playback functional while old callaudiod failed to select call audio. | This is a routing failure example, not evidence that a currently audible call needs a historical downgrade. |
+| [[https://pipewire.pages.freedesktop.org/pipewire/page_module_echo_cancel.html][PipeWire echo cancellation module]] | Creates virtual capture/playback nodes and associated host streams. | Loading it alone cannot process the direct ADC/AIF2 carrier path. Rerouting the complete call through the CPU would be a different design. |
+| [[https://forums.quectel.com/uploads/short-url/cBnrTmjnCg7OGnqRsk8dIpbHuVX.pdf][Quectel EG25-family AT manual v2.0, sections 12.6, 12.8 and 12.22.10]] | Documents modem audio modes, echo parameters and a query/set command for native noise suppression. The latter changes volatile modem state. | This is the relevant DSP domain, but documented capability is not proof of the phone's firmware support or current state. No automatic command is justified without that evidence. |
+| [[https://raw.githubusercontent.com/the-modem-distro/pinephone_modem_sdk/scarthgap/docs/SETTINGS.md][Modem firmware project settings]] | Separates original PinePhone recommendations from Pro-only input-boost advice; some higher gains may cause echo. | Do not import the Pro's IN1 Boost setting or globally raise AIF2 gain in search of better outdoor sound. |
+
+Sources were inspected on 2026-12-17. Upstream SXMO hosting was inaccessible, so the current official Alpine
+1.19.0-r0 APK was read without installing or executing it. Its SHA-256 is
+=32ff83ae37dda0a43f7ceba077ba3206da96a75ba4b9332f53dd03825ac66c1b=.
+The audio script offers separate microphone level controls. The modem script
+skips callaudiod on PipeWire with a comment naming WirePlumber 0.5.11; copying
+that skip into a 0.5.10 stack would remove the existing routing owner.
+Branch-tip sources can change. Their
+configuration contracts are evidence; subjective recommendations are not a
+measurement of this phone.
+
+* Actual local evidence and limits
+
+The existing [[file:2026-11-28-native-microphone-default.org][microphone-default record]] reports a real call with ADC
+capture at +24 dB, followed by a native adjustment to 0 dB and improved clarity
+reported by Pierre. Its WirePlumber fallback applies only without saved route
+volume; native saved choices remain authoritative. That evidence does not
+establish the cause of the latest outdoor problem.
+
+The current source starts PipeWire, WirePlumber and pipewire-pulse, then uses
+bounded asynchronous callaudiocli transitions. There is no CPU call-audio DSP.
+The separately live listening-volume commands adjust output hardware, not the
+microphone. This effort does not replace that branch or its baseline.
+
+A new bounded read-only physical capture could not connect over SSH. Therefore
+current package versions, exact installed UCM contents and modem DSP state
+remain unavailable. No test call, recording, tone, modem query or mutation was
+performed for this study. The November measurements are historical observations,
+not a fresh active-call snapshot.
+
+* Smallest applicable implementation
+
+Add two explicit phone-only commands: =emacsos-call-microphone-up= and
+=emacsos-call-microphone-down=. Each checks that call routing is active and stable,
+identifies a native Voice Call Mic or Headset source, preserves mute, and moves
+only the ADC capture hardware by one native step. Report the resulting native
+dB value. Bounds come from ALSA, not an invented global loudness target.
+
+No command runs at startup or on call activation. WirePlumber retains ownership
+of native saved route volumes. Call routing cancels an outstanding adjustment;
+idle or unrelated sources refuse it. There is no microphone preview tone,
+recording, noise-suppression promise or change to listening-volume controls.
+
+This follows the distro practice of exposing native input gain separately. It
+lets Pierre compare lower gain, reduced clipping/background level and speech
+intelligibility without conflating them with echo cancellation. Whether it
+improves a particular call remains an acoustic acceptance question.
+
+* Repeatable listening comparison
+
+Only Pierre initiates calls. Use a consenting familiar listener, with no
+recording required. Keep the output route, listening level, phone position and
+remote phone unchanged. First compare quiet indoor speech at the current
+microphone gain. Note which person hears noise, distortion, echo or low speech.
+The operator first supplies a read-only snapshot of the starting native raw value
+and dB. Lower the microphone one native step and confirm its displayed dB
+actually changed before repeating the same sentence. Only if that down-step
+occurred, restore one step upward and verify the exact starting raw value/dB.
+At the native minimum a down command can be a no-op, so an unconditional up
+command would change the baseline. Do not infer noise suppression from lower overall volume.
+
+Repeat outdoors with the same positioning and listener. Distinguish wind from
+steady background sound and clipping from missing syllables. For echo, the
+listener reports whether their own speech returns; a quieter microphone or
+output may reduce acoustic coupling but does not prove an echo canceller is
+configured. A wired headset is a separate comparison, with its own native saved
+route state. Stop changing settings if speech becomes less intelligible.
+
+The operator captures only the agreed non-audio route/gain snapshot and owns deployment.
+No raw private audio, phone numbers or full modem logs are needed for the report.
+Native DSP experiments require a supported read-only firmware/capability/current
+state result first, plus a bounded restore path. Unexplained QEEC indices and
+blind FNS writes remain excluded.
+
+* Validation boundaries
+
+Automated checks must cover both supported source names, muted/idle/transition
+refusal, one playback-independent capture step, failure cleanup and cancellation.
+The isolated and composed virtual phone must exercise the real M-x input flow;
+its synthetic native controls cannot establish codec/modem acoustic behavior.
+Physical gain, native route persistence and the indoor/outdoor comparison remain
+separate acceptance evidence.
+
+* Historical supersessions
+
+None. The existing microphone-default record and listening-volume behavior
+remain valid; this adds explicit user-controlled input tuning and research.

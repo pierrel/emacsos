@@ -113,6 +113,8 @@ opens the exact row at point.
 |--------+-----------------------------------|
 | Stage a call for confirmation | =emacsos-call= |
 | Answer the ringing call | =emacsos-answer= |
+| Raise call microphone one native step (PinePhone/OpenRC) | =emacsos-call-microphone-up= |
+| Lower call microphone one native step (PinePhone/OpenRC) | =emacsos-call-microphone-down= |
 | Hang up | =emacsos-hang-up= |
 | Open phone controls | =emacsos-controls-show= |
 | Set cellular data explicitly | =(emacsos-net-set-cell t)= or =(emacsos-net-set-cell nil)= |
@@ -195,3 +197,13 @@ alternate-screen history.
 
 When the custom modifier-swipe keyboard is active, swipe upward from a character
 for =Control+character= and downward for =Meta+character=.
+
+Call microphone commands work only on an active native Mic or Headset call
+source. They adjust the shared ADC capture gain by 0.75 dB, preserve mute and
+report native dB; they do not record, play feedback or change noise suppression.
+Use a read-only pre-test snapshot for the starting dB. Confirm a down-step
+actually changed it before using the inverse step to restore the exact baseline;
+a down command at the native minimum can be a no-op. Native
+route sharing can also carry the selected gain into media recording. Higher
+gain can make clipping and background noise worse. Installation and call
+activation preserve the existing accepted default and saved route choices.
