@@ -194,17 +194,17 @@ its buffer.")
   '((((class color) (background light)) :foreground "#555555")
     (((class color) (background dark)) :foreground "#b0b0b0")
     (t :inherit shadow))
-  "Slightly grayer text for human messages in Assist conversation streams."
+  "Slightly grayer text for outgoing messages in conversation streams."
   :group 'emacsos)
 
 (defface emacsos-chat-message-separator-face
   '((t :inherit shadow :underline t :extend t :height 0.35))
-  "Thin visual boundary between Assist messages."
+  "Thin visual boundary between conversation messages."
   :group 'emacsos)
 
 (defface emacsos-chat-input-separator-face
   '((t :inherit emacsos-chat-message-separator-face :overline t :height 0.5))
-  "Distinct visual boundary above the full-width Assist typing area."
+  "Distinct visual boundary above the full-width conversation typing area."
   :group 'emacsos)
 
 (defconst emacsos-conversation--human-inset
@@ -928,6 +928,69 @@ characters remain unchanged."
           (remove-text-properties (point-min) (point-max)
                                   '(emacsos--chat-verbatim nil emacsos--chat-render-start nil)))))))
 
+(defface emacsos-conversation-metadata-face
+  '((((class color) (background light)) :slant italic :foreground "#555555")
+    (((class color) (background dark)) :slant italic :foreground "#b0b0b0")
+    (t :inherit shadow :slant italic))
+  "Gray italic metadata below a conversation catalog title.")
+
+(defun emacsos-conversation--fit-list-line (text width)
+  "Fit TEXT into WIDTH frame columns, measuring proportional phone text."
+  (if (and (bound-and-true-p emacsos-proportional-button-labels)
+           (display-graphic-p))
+      (emacsos--fit-pixel-width text (* width (frame-char-width)))
+    (truncate-string-to-width text width nil nil "…")))
+
+(defun emacsos-conversation--list-row-position (property identity)
+  "Return the first row whose PROPERTY equals IDENTITY."
+  (let ((position (point-min)))
+    (while (and (< position (point-max))
+                (not (equal (get-text-property position property) identity)))
+      (setq position (next-single-property-change position property nil (point-max))))
+    (and (< position (point-max)) position)))
+
+(defun emacsos-conversation--insert-list-row (title metadata properties &optional face suffix)
+  "Insert a touch-sized TITLE and METADATA row carrying backend PROPERTIES.
+FACE styles metadata; SUFFIX follows it without that face."
+  (let ((start (point)) metadata-start)
+    (insert title "\n")
+    (setq metadata-start (point))
+    (insert metadata)
+    (add-text-properties metadata-start (point)
+                         (list 'face (or face 'emacsos-conversation-metadata-face)))
+    (insert (or suffix "") "\n\n")
+    (add-text-properties start (point)
+                         (append properties '(mouse-face highlight rear-nonsticky t)))))
+
+(defun emacsos-conversation--present-envelope (prefix-start body-start end role)
+  "Style ROLE's message envelope without interpreting or changing its body.
+Hide the source prefix and apply the shared boundary and outgoing inset."
+  (with-silent-modifications
+    (put-text-property prefix-start body-start 'display "")
+    (when (> prefix-start (point-min))
+      (emacsos-conversation--separator (1- prefix-start)))
+    (when (eq role 'user)
+      (put-text-property prefix-start end 'line-prefix emacsos-conversation--human-inset)
+      (emacsos--chat-add-face body-start end 'emacsos-chat-user-message-face)
+      (let ((position prefix-start))
+        (while (< position end)
+          (let* ((next (next-single-property-change position 'wrap-prefix nil end))
+                 (prefix (get-text-property position 'wrap-prefix)))
+            (put-text-property position next 'wrap-prefix
+                               (concat emacsos-conversation--human-inset
+                                       (if (stringp prefix) prefix "")))
+            (setq position next)))))))
+
+(defun emacsos-conversation--present-input (beg end)
+  "Style the protected newline and prompt prefix in BEG..END."
+  (add-text-properties beg end
+                       '(read-only t field prompt front-sticky t rear-nonsticky t))
+  (with-silent-modifications
+    (emacsos-conversation--separator beg t)
+    (put-text-property (1+ beg) end 'display "")
+    (remove-text-properties beg end
+                            '(line-prefix nil wrap-prefix nil font-lock-face nil))))
+
 (defun emacsos--chat-present-message (prefix-start body-start end role)
   "Present one ROLE message without changing PREFIX-START..END source text.
 
@@ -951,20 +1014,8 @@ Presentation is best-effort and never interrupts chat lifecycle code."
         (emacsos--chat-present-markdown-1 body-start end)
         (when (derived-mode-p 'emacsos-assist-web-mode)
           (with-silent-modifications
-            (put-text-property prefix-start body-start 'display "")
-            (when (> prefix-start (point-min))
-              (emacsos-conversation--separator (1- prefix-start)))
+            (emacsos-conversation--present-envelope prefix-start body-start end role)
             (when (eq role 'user)
-              (put-text-property prefix-start end 'line-prefix emacsos-conversation--human-inset)
-              (emacsos--chat-add-face body-start end 'emacsos-chat-user-message-face)
-              (let ((position prefix-start))
-                (while (< position end)
-                  (let* ((next (next-single-property-change position 'wrap-prefix nil end))
-                         (prefix (get-text-property position 'wrap-prefix)))
-                    (put-text-property position next 'wrap-prefix
-                                       (concat emacsos-conversation--human-inset
-                                               (if (stringp prefix) prefix "")))
-                    (setq position next))))
               ;; Attachment objects keep their existing full-width native views.
               (let ((position body-start))
                 (while (< position end)
@@ -1042,8 +1093,8 @@ and preserves point in the editable draft."
 (defun emacsos-conversation-insert-inert-message (role body)
   "Insert one read-only ROLE-prefixed BODY without interpreting its text.
 ROLE is `user' or `assistant'.  BODY is already the caller's display form;
-unlike the Assist presenter, this primitive never parses Markdown or installs
-object keymaps.  Return the exclusive end position."
+the shared envelope hides the prefix, while the body never parses Markdown
+or installs object keymaps.  Return the exclusive end position."
   (unless (memq role '(user assistant))
     (error "Unknown conversation role: %S" role))
   (let* ((prefix (if (eq role 'user) "you> " "bot> "))
@@ -1055,6 +1106,7 @@ object keymaps.  Return the exclusive end position."
      `(font-lock-face ,(if (eq role 'user)
                            'emacsos-chat-user-role-face
                          'emacsos-chat-assistant-role-face)))
+    (emacsos-conversation--present-envelope start prefix-end (point) role)
     (add-text-properties start (point)
                          '(read-only t front-sticky t rear-nonsticky t))
     (point)))

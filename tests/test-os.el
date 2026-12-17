@@ -70,7 +70,13 @@
 
 (ert-deftest test-os-global-command-prefix-owns-portable-actions ()
   (should emacsos-command-mode)
-  (dolist (binding '(("C-c a l" . emacsos-command-list-threads)
+  (dolist (binding '(("C-c m l" . emacsos-sms-chat-catalog)
+                     ("C-c m t" . emacsos-sms-chat-open)
+                     ("C-c m n" . emacsos-sms-chat-open)
+                     ("C-c m r" . emacsos-sms-chat-refresh)
+                     ("C-c m g" . emacsos-sms-chat-refresh)
+                     ("C-c m a" . emacsos-sms-chat-acknowledge)
+                     ("C-c a l" . emacsos-command-list-threads)
                      ("C-c a t" . emacsos-command-open-thread)
                      ("C-c a n" . emacsos-command-new-thread)
                      ("C-c a h" . emacsos-assist-web-git-status)
@@ -410,7 +416,7 @@ is already in progress, even if the plane differs."
     (unwind-protect
         (cl-letf (((symbol-function 'emacsos--top-keyboard-plane) (lambda () nil))
                   ((symbol-function 'emacsos--top-keyboard-utility-row)
-                   (lambda () (lambda () (insert "SMS-CONTROLS\n"))))
+                   (lambda () (lambda () (insert "CUSTOM-CONTROLS\n"))))
                   ((symbol-function 'emacsos--render-keyboard)
                    (lambda () (cl-incf text-rows)))
                   ((symbol-function 'emacsos--render-action-row)
@@ -419,7 +425,7 @@ is already in progress, even if the plane differs."
           (should (= text-rows 0))
           (should (get-buffer-window "*keyboard*"))
           (with-current-buffer "*keyboard*"
-            (should (equal (buffer-string) "SMS-CONTROLS\n"))))
+            (should (equal (buffer-string) "CUSTOM-CONTROLS\n"))))
       (when (get-buffer-window "*keyboard*")
         (delete-window (get-buffer-window "*keyboard*")))
       (when (get-buffer "*keyboard*") (kill-buffer "*keyboard*")))))
@@ -1106,3 +1112,24 @@ digit surviving the filter."
 
 (provide 'test-os)
 ;;; test-os.el ends here
+
+(ert-deftest test-os-sms-modes-reclaim-external-keyboard-control-window ()
+  "SMS content uses the same unsplit layout as Assist; safety planes remain."
+  (save-window-excursion
+    (let ((emacsos-use-internal-keyboard nil)
+          (emacsos--target-window (selected-window))
+          (buffer (generate-new-buffer " *sms-layout-test*")))
+      (unwind-protect
+          (dolist (mode '(emacsos-sms-chat-mode emacsos-sms-chat-catalog-mode))
+            (set-window-buffer emacsos--target-window buffer)
+            (with-current-buffer buffer
+              (fundamental-mode)
+              (setq-local emacsos--keyboard-plane (lambda () (insert "SAFETY"))))
+            (emacsos--render-page)
+            (should (get-buffer-window "*keyboard*"))
+            (with-current-buffer buffer (funcall mode))
+            (emacsos--render-page)
+            (should-not (get-buffer-window "*keyboard*"))
+            (should (= (length (window-list)) 1)))
+        (when (get-buffer "*keyboard*") (kill-buffer "*keyboard*"))
+        (kill-buffer buffer)))))

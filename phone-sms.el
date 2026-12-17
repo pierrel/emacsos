@@ -1,9 +1,9 @@
-;;; phone-sms.el --- confirmed outbound SMS primitives -*- lexical-binding: t; -*-
+;;; phone-sms.el --- SMS lifecycle and staged approval -*- lexical-binding: t; -*-
 
-;; `emacsos-send-message' stages one exact number/body proposal.  The ordinary
-;; UI path requires two consecutive local Send taps before its platform
-;; transport runs.  Recipient lookup and intent interpretation belong to the
-;; agent's sms skill, not this deterministic layer.
+;; `emacsos-send-message' stages an exact number/body proposal for two local
+;; Send taps.  Native conversation C-Return is final send intent and shares the
+;; same validation and transport lifecycle without that proposal UI.  Recipient
+;; lookup and intent interpretation belong to the agent's sms skill.
 
 (require 'subr-x)
 (require 'phone-notifications)
@@ -292,15 +292,16 @@ from proposal authorization and transport.")
         (message "SMS status unknown; do not resend"))
       (emacsos-sms--notify 'terminal))))
 
-(defun emacsos-sms--start-send ()
-  "Consume confirmation and start the exact current proposal once."
+(defun emacsos-sms--start-send (&optional background)
+  "Start the exact current proposal once after the caller's send intent.
+BACKGROUND keeps the conversation visible instead of showing the SMS status UI."
   (let ((proposal-id emacsos-sms--proposal-id)
         (number emacsos-sms--number)
         (body emacsos-sms--body))
     (emacsos-sms--clear-confirm)
     (setq emacsos-sms--state 'sending
           emacsos-sms--detail nil)
-    (emacsos-sms--show)
+    (unless background (emacsos-sms--show))
     (emacsos-sms--notify 'sending)
     (let* ((finish (lambda (status)
                      (emacsos-sms--finished proposal-id status)))
@@ -398,16 +399,9 @@ from proposal authorization and transport.")
     (emacsos-sms--notify 'acknowledged)
     (emacsos-sms--dismiss)))
 
-;;;###autoload
-(defun emacsos-send-message (number body &optional context)
-  "Stage an exact outbound SMS to NUMBER containing BODY; never send it.
-Interactively prompt for both values, then show the immutable local proposal.
-CONTEXT correlates lifecycle events.  The reserved assist-sms: string prefix
-also binds server approval acknowledgment, cancellation, and journal identity.
-Other strings, symbols, integers, or nil retain ordinary local behavior; the
-two-argument API and result are unchanged."
-  (interactive (list (read-string "SMS number (+E164): ")
-                     (read-string "Message: ")))
+(defun emacsos-sms--prepare (number body context)
+  "Validate and prepare exact NUMBER, BODY and CONTEXT without displaying UI.
+Return an error string on rejection, or nil after the staged lifecycle event."
   ;; Any restage attempt invalidates an existing arm before validation.
   (when (eq emacsos-sms--state 'proposed) (emacsos-sms--clear-confirm t))
   (let ((result
@@ -441,13 +435,25 @@ two-argument API and result are unchanged."
                  emacsos-sms--context (emacsos-sms--copy-field context)
                  emacsos-sms--detail nil)
            (emacsos-sms--notify 'staged)
-           (if (emacsos-sms--show)
-               "confirmation-required: confirm on phone"
-             (emacsos-sms--dismiss)
-             "error: SMS UI unavailable")))))
-    (when (string-prefix-p "error:" result)
-      (message "%s" result))
+           nil))))
+    (when result (message "%s" result))
     result))
+
+;;;###autoload
+(defun emacsos-send-message (number body &optional context)
+  "Stage an exact outbound SMS to NUMBER containing BODY; never send it.
+Interactively prompt for both values, then show the immutable local proposal.
+CONTEXT correlates lifecycle events.  The reserved assist-sms: string prefix
+also binds server approval acknowledgment, cancellation, and journal identity.
+Other strings, symbols, integers, or nil retain ordinary local behavior; the
+two-argument API and result are unchanged."
+  (interactive (list (read-string "SMS number (+E164): ")
+                     (read-string "Message: ")))
+  (or (emacsos-sms--prepare number body context)
+      (if (emacsos-sms--show)
+          "confirmation-required: confirm on phone"
+        (emacsos-sms--dismiss)
+        (message "error: SMS UI unavailable"))))
 
 (defun emacsos-sms--post-command-disarm ()
   "Disarm Send after the first arming command or any unrelated command."

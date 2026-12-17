@@ -9,7 +9,7 @@ digraph Device {
   edge [fontname="DejaVu Sans", fontsize=11, color="#49647d",
         arrowsize=0.7];
 
-  E10 [label="E10  Phone SMS UI\nlocal two-tap send + server draft review"];
+  E10 [label="E10  Phone SMS UI\nC-Return send + staged draft review"];
   E11 [label="E11  Fixed SMS helper\nroot process · exact send/collect"];
   E12 [label="E12  ModemManager\nSMS and call D-Bus", fillcolor="#f3f3f3"];
   E13 [label="E13  SMS journal\nroot-private SQLite receipts", fillcolor="#fff4d7"];
