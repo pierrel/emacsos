@@ -473,7 +473,7 @@
               (emacsos-sms-chat--history-finished process "failed"))
             (should-not emacsos-sms-chat--refresh)
             (should (eq old (car emacsos-sms-chat--records)))
-            (should (equal emacsos-sms-chat--refresh-state "Local history unavailable; retry with C-c m r")))
+            (should (equal emacsos-sms-chat--refresh-state "History unavailable; C-c m r")))
         (set-process-sentinel process #'ignore) (delete-process process)
         (when (buffer-live-p buffer) (kill-buffer buffer))))))
 

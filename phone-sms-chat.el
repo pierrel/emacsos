@@ -559,7 +559,7 @@ When QUIET is non-nil, leave rerendering to the caller."
                                         :array-type 'list :false-object nil :null-object nil))
                    (process-get process 'revision))))
             (error
-             (setq emacsos-sms-chat--refresh-state "Local history unavailable; retry with C-c m r")
+             (setq emacsos-sms-chat--refresh-state "History unavailable; C-c m r")
              (emacsos-sms-chat--rerender-all)))
         (when (buffer-live-p buffer) (kill-buffer buffer)))
       (when emacsos-sms-chat--refresh-again
@@ -599,7 +599,7 @@ When QUIET is non-nil, leave rerendering to the caller."
             (run-at-time 5 nil (lambda () (when (process-live-p process) (delete-process process)))))
         (error
          (setq emacsos-sms-chat--refresh nil
-               emacsos-sms-chat--refresh-state "Local history unavailable; retry with C-c m r")
+               emacsos-sms-chat--refresh-state "History unavailable; C-c m r")
          (when (process-live-p process) (delete-process process))
          (when (buffer-live-p buffer) (kill-buffer buffer)))))))
 
