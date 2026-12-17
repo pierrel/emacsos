@@ -33,7 +33,11 @@ full-width activation target. Earlier dated observations remain historical.
 
 The focused lifecycle suite checks reading width/anchor/reservation, restored
 full-width typing and baseline geometry, empty grid input, modifier cleanup,
-and real Cairo alpha after fractional scaling. Native successor checks must
+and real Cairo alpha after fractional scaling. Queued normal grid events are
+ignored outside expanded typing while the separate handle remains usable;
+repeated show requests wait for configuration before drawing. The deployment
+checker verifies the standalone manifest against both root-helper pins.
+Native successor checks must
 confirm content touch-through beside the narrow handle and restoration from
 its center, in isolated and exact current-live compositions before publication.
 Physical touch comfort and microphone behavior remain separate acceptance.
