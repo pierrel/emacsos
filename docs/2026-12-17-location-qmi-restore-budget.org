@@ -1,0 +1,56 @@
+#+title: QMI location restoration reply budget
+#+date: 2026-12-17
+
+* Provider contract and bounded correction
+
+The phone's Quectel modem uses a QMI control port. In pinned
+[[https://raw.githubusercontent.com/linux-mobile-broadband/ModemManager/1.24.2/src/mm-shared-qmi.c][ModemManager1.24.2]], =stop_gps_engine= allows10seconds for either a PDS
+disable or LOC stop transaction. The
+[[https://raw.githubusercontent.com/linux-mobile-broadband/ModemManager/1.24.2/src/plugins/quectel/mm-shared-quectel.c][Quectel adapter]] delegates GPS sources already provided by its parent.
+Its own AT-command budget is not the QMI stop budget.
+
+The collector's8-second restoration deadline could abandon a valid reply inside
+that provider window. Restoration now permits11seconds, including a small reply
+dispatch margin. Enable remains30seconds, acquisition remains60seconds after
+enable acknowledgement, and each location read remains bounded by2seconds and
+the remaining acquisition window. Explicit reconciliation uses the same
+restoration budget.
+
+Native sleep admission independently retains its12-second overall cleanup
+budget. Read/restore work may exceed the remaining native budget; native entry
+then preserves the fault and follows the existing sleep-first policy. Neither
+the longer client wait nor a local timeout establishes remote cancellation or
+hardware shutdown. There is no retry, automatic rearm or new recovery path.
+
+* Recovery and acceptance boundary
+
+A separate QMI transport failure can make the provider unavailable regardless
+of this deadline. This correction does not repair that failure or establish a
+real GPS fix. A persistent current-boot fault remains ineligible for the fixed
+reconciliation command, even after provider availability returns.
+
+For supported recovery after an operator-selected reboot, preserve the fault
+and its originating boot. Verify the new boot, provider availability, no active
+call or competing location client, and stop the collector through ordinary
+service controls. Then use the existing privileged reconciliation procedure.
+It must observe an earlier-boot fault and complete actual enable/restoration
+acknowledgements before removing the latch. Do not clear the latch manually.
+Restart ordinary collection only after checking its result. Real reception,
+private dated observations, cached Send, suspend/resume and battery acceptance
+remain physical checks.
+
+* Validation
+
+The causal regression runs actual capture and adapter methods with a controlled
+D-Bus endpoint and virtual time. Stop acknowledgements at9and10seconds fault
+under the old8-second budget and complete under the new budget. Existing
+unanswered-restoration, owner-replacement, late-acknowledgement fault retention
+and native12-second cleanup controls remain applicable. Synthetic replies do
+not establish physical receiver health.
+
+* Historical supersessions
+
+Directly supersedes only the restoration8-second client budget in
+=2026-12-16-finite-location-lifecycle.org=, section Evidence and timing, and
+=2026-12-16-location-fault-reconciliation.org=, section Privileged operator
+procedure. Their other ownership, uncertainty and recovery restrictions remain.

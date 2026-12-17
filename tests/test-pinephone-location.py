@@ -97,7 +97,7 @@ class Location(unittest.TestCase):
         provider = Provider()
         self.m.reconcile('boot2', lambda: 900, lambda: provider)
         self.assertEqual(fault_boot, 'boot1')
-        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         self.assertFalse(self.m.disabled())
         self.assertEqual(self.m.read_record(self.state.path)['boot'], 'boot2')
 
@@ -122,7 +122,7 @@ class Location(unittest.TestCase):
         provider.on_setup = setup
         self.now[0] = 900
         self.m.reconcile('boot2', lambda: self.now[0], lambda: provider)
-        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         self.assertFalse(self.m.disabled())
         value = self.m.read_record(self.state.path)
         self.assertEqual((value['boot'], value['phase'], value['reconciled_from_boot']),
@@ -142,7 +142,7 @@ class Location(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             self.m.reconcile('boot2', lambda: 900, lambda: provider)
         self.assertTrue(self.m.disabled())
-        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         with self.assertRaises(ValueError):
             self.m.reconcile('boot2', lambda: 1200,
                              lambda: self.fail('same-boot retry reached provider'))
@@ -330,9 +330,34 @@ class Location(unittest.TestCase):
 
     def test_fix_is_returned_only_after_confirmed_restore(self):
         fix, provider = self.capture()
-        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         self.assertIsNotNone(fix)
         self.assertEqual(json.loads(self.state.path.read_text())['phase'], 'off')
+
+    def test_qmi_stop_ack_within_provider_window_is_not_abandoned(self):
+        for delay in (9, 10):
+            for label, budget in (('old', 8), ('current', self.m.RESTORE_SECONDS)):
+                with self.subTest(delay=delay, budget=label):
+                    self.m.DIRECTORY = self.root / f'{label}-{delay}'
+                    self.state = self.m.Admission(self.m.DIRECTORY, 'boot1', lambda: self.now[0])
+                    def setup(sources, signals, timeout):
+                        if sources == 1:
+                            self.now[0] += min(delay, timeout)
+                            if timeout < delay:
+                                raise TimeoutError('synthetic QMI stop reply not yet delivered')
+                    provider = self.adapter(setup, lambda **_: {4: nmea()})
+                    with patch.object(self.m, 'RESTORE_SECONDS', budget):
+                        if label == 'old':
+                            with self.assertRaises(TimeoutError):
+                                self.capture(provider)
+                            self.assertTrue(self.m.disabled())
+                            self.assertEqual(self.m.read_record(self.state.path)['phase'], 'enabling')
+                        else:
+                            fix, _ = self.capture(provider)
+                            self.assertIsNotNone(fix)
+                            self.assertFalse(self.m.disabled())
+                            self.assertEqual(self.m.read_record(self.state.path)['phase'], 'off')
+                            self.assertEqual(self.now[0], 300 + delay)
 
     def test_foreign_gps_is_not_owned(self):
         fix, provider = self.capture(Provider(1 | 16))
@@ -391,7 +416,7 @@ class Location(unittest.TestCase):
         fix, provider = self.capture(provider)
         self.assertIsNone(fix)
         self.assertEqual(self.now[0], 389)
-        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         self.assertFalse(self.m.disabled())
 
     def test_result_dispatched_after_capture_deadline_is_discarded(self):
@@ -403,7 +428,7 @@ class Location(unittest.TestCase):
         provider.location = delayed
         fix, _ = self.capture(provider)
         self.assertIsNone(fix)
-        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         self.assertFalse(self.m.disabled())
 
     def test_pause_during_enable_never_waits_for_fix(self):
@@ -412,7 +437,7 @@ class Location(unittest.TestCase):
         provider.on_location = lambda: self.fail('cancelled acquisition read a fix')
         fix, _ = self.capture(provider)
         self.assertIsNone(fix)
-        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         self.assertEqual(self.now[0], 300)
 
     def test_timed_out_enable_stays_faulted_after_restore_ack_and_late_effect(self):
@@ -423,7 +448,7 @@ class Location(unittest.TestCase):
                 raise TimeoutError('synthetic still-pending remote enable')
         provider.on_setup = setup
         with self.assertRaises(TimeoutError): self.capture(provider)
-        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         self.assertTrue(self.m.disabled())
         self.assertEqual(json.loads(self.state.path.read_text())['phase'], 'enabling')
         # A subsequently completing remote enable cannot authorize another local burst.
@@ -439,7 +464,7 @@ class Location(unittest.TestCase):
                 raise TimeoutError('synthetic unanswered restore')
         provider.on_setup = setup
         with self.assertRaises(TimeoutError): self.capture(provider)
-        self.assertEqual(self.now[0], 308)
+        self.assertEqual(self.now[0], 311)
         self.assertTrue(self.m.disabled())
 
     def test_generation_replacement_faults_and_discards_fix(self):
@@ -491,7 +516,7 @@ class Location(unittest.TestCase):
         def stop(): raise SystemExit(0)
         provider.on_location = stop
         with self.assertRaises(SystemExit): self.capture(provider)
-        self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         self.assertEqual(json.loads(self.state.path.read_text())['phase'], 'off')
 
 
@@ -613,7 +638,7 @@ class Location(unittest.TestCase):
                     self.m.time, 'monotonic', side_effect=lambda: self.now[0]):
                 fix = self.m.burst()
             self.assertIsNotNone(fix)
-            self.assertEqual(provider.calls, [(5, 30), (1, 8)])
+            self.assertEqual(provider.calls, [(5, 30), (1, 11)])
 
 
     def test_unowned_legacy_pause_inode_does_not_pause(self):

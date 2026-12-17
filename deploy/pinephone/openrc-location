@@ -161,7 +161,8 @@ def rmc_fix(sentence):
 
 ACQUISITION_SECONDS = 60
 ENABLE_SECONDS = 30
-RESTORE_SECONDS = 8
+# The QMI stop transaction itself allows 10 seconds; leave reply dispatch time.
+RESTORE_SECONDS = 11
 
 
 def capture(provider, state, clock, pause, sleep):

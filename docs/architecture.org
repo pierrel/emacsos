@@ -230,7 +230,9 @@ least300awake seconds between attempts and successful records across restarts.
 A new boot conservatively waits300awake seconds. Managed NMEA RMC provides the
 original UTC observation date. After acknowledged enable, fix waiting has a
 60-second engineering budget, not an acquisition guarantee. Enable, read and
-baseline-restoration client budgets are30,2and8seconds. The current unique
+baseline-restoration client budgets are30,2and11seconds. The restoration budget
+allows the QMI stop transaction's10-second response window plus reply dispatch
+time; it is not a guarantee of remote completion or transport recovery. The current unique
 ModemManager owner and prior cellular-location baseline are preserved; public
 location signals remain disabled. Publication and notification run as the phone
 user only after GNSS ownership is released, with a separate bounded lifetime.
@@ -262,6 +264,8 @@ migrates to the current boot without a modem operation.
 This is operational reconciliation, not an absolute hardware-off guarantee.
 See [[file:2026-12-16-location-fault-reconciliation.org][the operator procedure and physical-evidence boundary]] and
 [[file:2026-12-16-preserve-location-fault-boot.org][startup fault provenance]].
+The [[file:2026-12-17-location-qmi-restore-budget.org][QMI restoration budget amendment]]
+describes the client deadline and the unchanged post-reboot recovery boundary.
 
 Private state is preserved by install/update. Mock lifecycle checks and virtual
 UI checks do not establish physical GNSS, energy use or kernel sleep/resume.
