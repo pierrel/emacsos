@@ -83,7 +83,7 @@ Only Pierre initiates calls. Use a consenting familiar listener, with no
 recording required. Keep the output route, listening level, phone position and
 remote phone unchanged. First compare quiet indoor speech at the current
 microphone gain. Note which person hears noise, distortion, echo or low speech.
-Root first supplies a read-only snapshot of the starting native raw value
+The operator first supplies a read-only snapshot of the starting native raw value
 and dB. Lower the microphone one native step and confirm its displayed dB
 actually changed before repeating the same sentence. Only if that down-step
 occurred, restore one step upward and verify the exact starting raw value/dB.
@@ -97,7 +97,7 @@ output may reduce acoustic coupling but does not prove an echo canceller is
 configured. A wired headset is a separate comparison, with its own native saved
 route state. Stop changing settings if speech becomes less intelligible.
 
-Root captures only the agreed non-audio route/gain snapshot and owns deployment.
+The operator captures only the agreed non-audio route/gain snapshot and owns deployment.
 No raw private audio, phone numbers or full modem logs are needed for the report.
 Native DSP experiments require a supported read-only firmware/capability/current
 state result first, plus a bounded restore path. Unexplained QEEC indices and
