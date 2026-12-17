@@ -51,9 +51,9 @@ chat with =M-x emacsos--chat-show-top-buffer=.
 | Open one SMS conversation | =emacsos-sms-chat-open= |
 | Refresh SMS history | =emacsos-sms-chat-refresh= |
 
-The global =C-c a= Assist prefix and =C-c e= EmacsOS prefix work in every
-buffer.  On the touchscreen, swipe up from =c= on the keyboard, then tap =a=
-or =e=, to type either prefix.
+The global =C-c a= Assist, =C-c m= SMS and =C-c e= EmacsOS prefixes work in
+every buffer. On the touchscreen, swipe up from =c= on the keyboard, then tap
+=a=, =m= or =e= to select the prefix.
 
 | Key | Action |
 |-----+--------|
@@ -64,12 +64,24 @@ or =e=, to type either prefix.
 | =C-c a g= | Refresh canonical thread and Git, or catalog |
 | =C-c a d= | Magit diff or status for current thread |
 | =C-c a f= | New .assist file |
+| =C-c m l= | Browse SMS recipients |
+| =C-c m t= | Open an SMS recipient by number |
+| =C-c m n= | Start an SMS conversation by number |
+| =C-c m r= | Refresh SMS recipient list and local history |
+| =C-c m g= | Refresh SMS conversation and local history |
+| =C-c m a= | Acknowledge unknown delivery status in the current SMS conversation |
 | =C-c e c= | Ordinary chat |
 | =C-c e d= | Stage call |
 | =C-c e m= | Open SMS conversations |
 | =C-c e s= | Stage SMS |
 | =C-c e w= | Network controls |
 | =C-c e h= | This command reference |
+
+SMS conversations and recipient lists have no bottom utility controls. With an
+external keyboard their content uses the full editing area, like Assist.
+=C-<return>= stages the exact draft for the existing local confirmation screen;
+the two Send actions still precede a send. =C-c m a= acknowledges an unknown
+outcome without resending. The confirmation screen retains its safety controls.
 
 ** PinePhone/OpenRC-only bindings
 
@@ -161,10 +173,10 @@ requires =Disable → restart UI → erase= and a second tap in its confirmation
 buffer.  Restart closes transient buffers and refuses while a file-visiting
 buffer has unsaved edits.
 
-An SMS conversation uses the compositor text keyboard with QUIT, Refresh, and
-Send or ACK in its Emacs utility row.  Send still opens the separate two-tap
-confirmation screen; ACK clears an indeterminate local send status.  Other
-ordinary chat, editing, and Assist buffers have no separate Emacs control pane.
+SMS conversations and recipient lists use the compositor text keyboard without
+a separate Emacs control pane, like ordinary chat, editing and Assist buffers.
+Use the =C-c m= commands above; the separate SMS confirmation screen retains
+its authorization controls.
 
 * Files and terminals
 

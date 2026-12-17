@@ -53,3 +53,14 @@
     (if (fboundp 'emacsos--target)
         (set-window-buffer (emacsos--target) buffer)
       (switch-to-buffer buffer))))
+
+(defun emacsos-parity-preview-unknown ()
+  "Add a fictional unknown outcome for testing C-c m a without transport."
+  (interactive)
+  (setq emacsos-sms-chat--records
+        (append emacsos-sms-chat--records
+                (list (make-emacsos-sms-chat-record
+                       :id "preview-unknown" :number "+12025550123"
+                       :body "Delivery not confirmed; do not resend."
+                       :direction 'outgoing :state 'unknown :origin 'local))))
+  (emacsos-sms-chat-open "+12025550123"))

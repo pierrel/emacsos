@@ -10,11 +10,17 @@ status text and unknown-send warnings remain visible.
 The recipient catalog uses the shared fitted two-line row: a contact label (or
 number) above the exact number in gray italic metadata. The complete row accepts
 touch and Enter, =g= refreshes and selection survives redraw by recipient value.
-The existing SMS catalog command and utility row retain discovery and New.
+The native =C-c m= SMS prefix mirrors meaningful Assist counterparts: =l= lists
+recipients, =t= opens and =n= starts a conversation, =r= / =g= refresh local SMS
+history, and =a= acknowledges unknown delivery status in the current conversation.
+The existing =C-c e m= catalog command remains available. Conversation and catalog
+buffers have no utility-row override: the existing external-keyboard layout
+removes the control window and reclaims its space, just as it does for Assist.
 C-Return already uses the shared conversation action registry in ordinary and
 OS command modes. It stages the exact draft through the existing SMS primitive;
-the ordinary local confirmation still precedes any send. No second keymap table
-or transport path was introduced.
+the ordinary local confirmation still precedes any send. The SMS prefix uses the existing global native keymap, while C-Return retains
+its shared action dispatcher. The confirmation screen keeps its authorization
+controls; removing browsing/composing controls does not authorize a send.
 
 * Comparison and design
 
@@ -44,12 +50,18 @@ Load it in an isolated HOME or virtual phone and use ordinary commands:
 
 Compare wrapping, gray outgoing text and inset, separators and full-width
 composer. Enter and edit a draft; C-Return must stage it in the existing SMS
-review screen. Leave it unsent. Navigate recipient rows using Enter and touch.
+review screen. Leave it unsent. Use =C-c m l= for recipients and navigate rows
+using Enter and touch. =C-c m n= opens a new conversation, and =C-c m r= refreshes.
+Neither ordinary SMS surface should create a bottom control window.
+=emacsos-parity-preview-unknown= adds a fictional unknown outcome; =C-c m a=
+acknowledges it without a send.
 The fixture does not provide SMS hardware or a connected Assist server.
 
 ERT covers literal hostile-looking body text, raw copying, shared envelope and
 composer properties, untouched exact drafts, C-Return staging in both keymap
 contexts, row activation and recipient selection after new model strings arrive.
+Tests also cover the global SMS prefix, removal of the external-keyboard control
+window for both SMS modes, and unknown acknowledgment through the prefix.
 Existing SMS lifecycle tests cover confirmation, unknown outcomes and refresh.
 No model eval was added. Native virtual-phone validation must cover isolated and composed sources
 separately; unit assertions do not establish visual acceptance.

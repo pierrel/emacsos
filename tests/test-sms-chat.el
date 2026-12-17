@@ -5,8 +5,6 @@
 (require 'phone-sms-chat)
 
 (defvar test-sms-chat--window-buffer nil)
-(defvar emacsos--btn-gap 1)
-(defvar emacsos--btn-label-scale 1)
 
 (defmacro test-sms-chat--with-state (&rest body)
   "Run BODY with isolated SMS conversation and process state."
@@ -254,64 +252,40 @@
       (should (equal (buffer-name test-sms-chat--window-buffer)
                      "*SMS conversation: +14155550123*")))))
 
-(ert-deftest emacsos-sms-chat-utility-rows-are-target-aware-and-touchable ()
-  (test-sms-chat--with-state
-    (let ((conversation (emacsos-sms-chat-open "+14155550123"))
-          (emacsos--btn-gap 1)
-          (emacsos--btn-label-scale 1))
-      (cl-letf (((symbol-function 'emacsos--center)
-                 (lambda (label _width) label))
-                ((symbol-function 'emacsos--btn)
-                 (lambda (label &rest _) (insert label)))
-                ((symbol-function 'emacsos--unit-width)
-                 (lambda (width gap units gaps)
-                   (max 1 (/ (- width (* gaps gap)) units)))))
-        (emacsos-sms-chat--admit
-         (make-emacsos-sms-chat-record
-          :id 1 :number "+14155550123" :body "maybe"
-          :direction 'outgoing :state 'unknown :origin 'local))
-        (setq test-sms-chat--window-buffer conversation)
-        (with-temp-buffer
-          (emacsos-sms-chat--utility-row)
-          (let ((text (buffer-string)))
-            (should (string-match-p "QUIT" text))
-            (should (string-match-p "Refresh" text))
-            (should (string-match-p "ACK" text))
-            (should-not (string-match-p "Send" text))))
-        (with-temp-buffer
-          (emacsos-sms-chat--catalog-utility-row)
-          (let ((text (buffer-string)))
-            (should (string-match-p "QUIT" text))
-            (should (string-match-p "Refresh" text))
-            (should (string-match-p "New" text))))))))
-
-(ert-deftest emacsos-sms-chat-state-redraw-refreshes-ack-utility-action ()
+(ert-deftest emacsos-sms-chat-prefix-keeps-unknown-acknowledgment-reachable ()
+  (require 'os)
   (test-sms-chat--with-state
     (let* ((conversation (emacsos-sms-chat-open "+14155550123"))
-           (record
-            (make-emacsos-sms-chat-record
-             :id 1 :number "+14155550123" :body "maybe"
-             :direction 'outgoing :state 'unknown :origin 'local))
-           rows)
-      (setq emacsos-sms-chat--records (list record)
-            test-sms-chat--window-buffer conversation)
-      (cl-letf (((symbol-function 'emacsos--center)
-                 (lambda (label _width) label))
-                ((symbol-function 'emacsos--btn)
-                 (lambda (label &rest _) (insert label)))
-                ((symbol-function 'emacsos--unit-width)
-                 (lambda (&rest _) 5))
-                ((symbol-function 'emacsos--render-page)
-                 (lambda ()
-                   (with-temp-buffer
-                     (emacsos-sms-chat--utility-row)
-                     (push (buffer-string) rows)))))
-        (emacsos-sms-chat--rerender-all)
-        (with-current-buffer conversation
-          (emacsos-sms-chat-acknowledge))
-        (setq rows (nreverse rows))
-        (should (string-match-p "ACK" (car rows)))
-        (should (string-match-p "Send" (cadr rows)))))))
+           (record (make-emacsos-sms-chat-record
+                    :id 1 :number "+14155550123" :body "maybe"
+                    :direction 'outgoing :state 'unknown :origin 'local)))
+      (setq emacsos-sms-chat--records (list record))
+      (with-current-buffer conversation
+        (emacsos-sms-chat--render)
+        (should (emacsos-sms-chat--unknown-record))
+        (should-not emacsos--keyboard-utility-row)
+        (should (eq (key-binding (kbd "C-c m a")) #'emacsos-sms-chat-acknowledge))
+        (call-interactively (key-binding (kbd "C-c m a")))
+        (should (emacsos-sms-chat-record-acknowledged record))
+        (should-not (emacsos-sms-chat--unknown-record))
+        (should (eq (emacsos-sms-chat-record-state record) 'unknown))
+        (should (string-match-p "unknown, acknowledged" (buffer-string)))))))
+
+(ert-deftest emacsos-sms-chat-prefix-list-and-open-use-native-entry-points ()
+  (require 'os)
+  (test-sms-chat--with-state
+    (let ((conversation (emacsos-sms-chat-open "+14155550123")))
+      (with-current-buffer conversation
+        (call-interactively (key-binding (kbd "C-c m l"))))
+      (with-current-buffer test-sms-chat--window-buffer
+        (should (derived-mode-p 'emacsos-sms-chat-catalog-mode))
+        (should-not emacsos--keyboard-utility-row)
+        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "+14155550124"))
+                  ((symbol-function 'completing-read) (lambda (&rest _) "+14155550124")))
+          (call-interactively (key-binding (kbd "C-c m n")))))
+      (with-current-buffer test-sms-chat--window-buffer
+        (should (derived-mode-p 'emacsos-sms-chat-mode))
+        (should (equal emacsos-sms-chat--number "+14155550124"))))))
 
 (ert-deftest emacsos-sms-chat-direct-send-cannot-open-a-synthetic-object ()
   (test-sms-chat--with-state
@@ -499,7 +473,7 @@
               (emacsos-sms-chat--history-finished process "failed"))
             (should-not emacsos-sms-chat--refresh)
             (should (eq old (car emacsos-sms-chat--records)))
-            (should (equal emacsos-sms-chat--refresh-state "Local history unavailable; tap Refresh")))
+            (should (equal emacsos-sms-chat--refresh-state "Local history unavailable; retry with C-c m r")))
         (set-process-sentinel process #'ignore) (delete-process process)
         (when (buffer-live-p buffer) (kill-buffer buffer))))))
 

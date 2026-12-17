@@ -9,16 +9,8 @@
 (require 'phone-sms)
 (require 'phone-call)
 
-(declare-function emacsos--btn "os")
-(declare-function emacsos--center "os")
 (declare-function emacsos--render-page "os")
 (declare-function emacsos--target "os")
-(declare-function emacsos--tap-quit "os")
-(declare-function emacsos--unit-width "os")
-(declare-function emacsos--run-command "os")
-(defvar emacsos--btn-gap)
-(defvar emacsos--btn-label-scale)
-(defvar emacsos--keyboard-utility-row)
 
 (defvar emacsos-contacts-file nil
   "Local contacts YAML path, or nil to keep number-only SMS display.")
@@ -371,48 +363,10 @@ When QUIET is non-nil, leave rerendering to the caller."
               (emacsos-sms-chat--rerender-all))
             result)))))))
 
-(defun emacsos-sms-chat--render-utility-row (final-label final-command)
-  "Render QUIT, Refresh, and FINAL-LABEL invoking FINAL-COMMAND."
-  (let* ((window (get-buffer-window (current-buffer)))
-         (width (if window (window-body-width window) 20))
-         (unit (emacsos--unit-width width emacsos--btn-gap 3 2)))
-    (emacsos--btn (emacsos--center "QUIT" unit)
-                 #'emacsos--tap-quit nil emacsos--btn-label-scale)
-    (insert " ")
-    (put-text-property (1- (point)) (point) 'display
-                       `(space :width ,emacsos--btn-gap))
-    (emacsos--btn (emacsos--center "Refresh" unit)
-                 #'emacsos--run-command #'emacsos-sms-chat-refresh
-                 emacsos--btn-label-scale)
-    (insert " ")
-    (put-text-property (1- (point)) (point) 'display
-                       `(space :width ,emacsos--btn-gap))
-    (emacsos--btn (emacsos--center final-label unit)
-                 #'emacsos--run-command final-command
-                 emacsos--btn-label-scale "dodger blue")
-    (insert "\n")))
-
-(defun emacsos-sms-chat--utility-row ()
-  "Render QUIT, Refresh, and Send or ACK for an SMS conversation."
-  (let* ((target (and (fboundp 'emacsos--target) (emacsos--target)))
-         (target-buffer (and target (window-buffer target)))
-         (ack (and (buffer-live-p target-buffer)
-                   (with-current-buffer target-buffer
-                     (and (derived-mode-p 'emacsos-sms-chat-mode)
-                          (emacsos-sms-chat--unknown-record))))))
-    (emacsos-sms-chat--render-utility-row
-     (if ack "ACK" "Send")
-     (if ack #'emacsos-sms-chat-acknowledge #'emacsos-sms-chat-send))))
-
-(defun emacsos-sms-chat--catalog-utility-row ()
-  "Render QUIT, Refresh, and New for the SMS catalog."
-  (emacsos-sms-chat--render-utility-row "New" #'emacsos-sms-chat-open))
-
 (define-derived-mode emacsos-sms-chat-mode fundamental-mode "SMS"
   "Major mode for one native SMS conversation."
   (emacsos--chat-enable-presentation)
   (emacsos-typography-apply)
-  (setq-local emacsos--keyboard-utility-row #'emacsos-sms-chat--utility-row)
   (emacsos-conversation-install-actions
    '((send . emacsos-sms-chat-send)
      (refresh . emacsos-sms-chat-refresh))))
@@ -486,7 +440,7 @@ When QUIET is non-nil, leave rerendering to the caller."
              (list 'emacsos-sms-number number
                    'keymap emacsos-sms-chat--recipient-map
                    'help-echo "Open this SMS conversation")))
-        (insert "No messages yet. Tap Refresh.\n")))
+        (insert "No messages yet. Refresh with C-c m r.\n")))
     (goto-char
      (or (and selected (emacsos-conversation--list-row-position 'emacsos-sms-number selected))
          (text-property-not-all (point-min) (point-max) 'emacsos-sms-number nil)
@@ -497,8 +451,7 @@ When QUIET is non-nil, leave rerendering to the caller."
   "Major mode for the bounded SMS conversation catalog."
   (emacsos-typography-apply)
   (setq-local truncate-lines t
-              bidi-paragraph-direction 'left-to-right
-              emacsos--keyboard-utility-row #'emacsos-sms-chat--catalog-utility-row)
+              bidi-paragraph-direction 'left-to-right)
   (local-set-key (kbd "RET") #'emacsos-sms-chat-list-activate)
   (local-set-key (kbd "g") #'emacsos-sms-chat-refresh))
 
@@ -606,7 +559,7 @@ When QUIET is non-nil, leave rerendering to the caller."
                                         :array-type 'list :false-object nil :null-object nil))
                    (process-get process 'revision))))
             (error
-             (setq emacsos-sms-chat--refresh-state "Local history unavailable; tap Refresh")
+             (setq emacsos-sms-chat--refresh-state "Local history unavailable; retry with C-c m r")
              (emacsos-sms-chat--rerender-all)))
         (when (buffer-live-p buffer) (kill-buffer buffer)))
       (when emacsos-sms-chat--refresh-again
@@ -646,7 +599,7 @@ When QUIET is non-nil, leave rerendering to the caller."
             (run-at-time 5 nil (lambda () (when (process-live-p process) (delete-process process)))))
         (error
          (setq emacsos-sms-chat--refresh nil
-               emacsos-sms-chat--refresh-state "Local history unavailable; tap Refresh")
+               emacsos-sms-chat--refresh-state "Local history unavailable; retry with C-c m r")
          (when (process-live-p process) (delete-process process))
          (when (buffer-live-p buffer) (kill-buffer buffer)))))))
 
