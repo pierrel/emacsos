@@ -837,6 +837,21 @@ Refresh a missing or stale PID only from one exact isolated keyboard process."
     (message "Restarting the phone UI; transient buffers will close...")
     (signal-process parent 'SIGTERM)))
 
+(defvar emacsos-pinephone-keyboard-read-overlay nil
+  "Non-nil after this Emacs instance enabled the experimental reading overlay.")
+
+(defun emacsos-pinephone-toggle-keyboard-read-overlay ()
+  "Toggle the experimental reading overlay; UI restart restores the default.
+Drag the keyboard handle down to read through faint keys. Tap the handle to
+restore opaque typing; content taps never activate the keyboard."
+  (interactive)
+  (emacsos-pinephone-signal-keyboard
+   (if emacsos-pinephone-keyboard-read-overlay 'SIGURG 'SIGWINCH))
+  (setq emacsos-pinephone-keyboard-read-overlay
+        (not emacsos-pinephone-keyboard-read-overlay))
+  (when (fboundp 'emacsos-pinephone-controls--render-if-shown)
+    (emacsos-pinephone-controls--render-if-shown)))
+
 (defun emacsos-pinephone-toggle-keyboard ()
   "Hide the compositor keyboard, or show it again when it is hidden."
   (interactive)
@@ -1207,7 +1222,9 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
         (emacsos-pinephone-controls--insert-row
          "Keys" (emacsos-pinephone-controls--status 'keyboard)
          (list (list (if emacsos-pinephone-keyboard-hidden "Show" "Hide")
-                     #'emacsos-pinephone-toggle-keyboard nil)))
+                     #'emacsos-pinephone-toggle-keyboard nil)
+               (list (if emacsos-pinephone-keyboard-read-overlay "Normal" "Overlay")
+                     #'emacsos-pinephone-toggle-keyboard-read-overlay nil)) 2)
         (emacsos--btn (emacsos--center "Done" 12)
                      #'emacsos-pinephone-controls-done nil
                      emacsos--btn-label-scale)
