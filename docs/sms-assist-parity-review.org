@@ -1,0 +1,55 @@
+#+title: SMS and Assist presentation parity
+
+SMS conversations use the same message envelope, outgoing inset and face,
+message separators, input separator, raw-copy filter and prose typography as
+Assist. The SMS body remains literal: Markdown, links and render fences do not
+become active objects. Source role prefixes remain available to raw copying;
+the display hides them just as Assist does. Contact labels, exact phone numbers,
+status text and unknown-send warnings remain visible.
+
+The recipient catalog uses the shared fitted two-line row: a contact label (or
+number) above the exact number in gray italic metadata. The complete row accepts
+touch and Enter, =g= refreshes and selection survives redraw by recipient value.
+The existing SMS catalog command and utility row retain discovery and New.
+C-Return already uses the shared conversation action registry in ordinary and
+OS command modes. It stages the exact draft through the existing SMS primitive;
+the ordinary local confirmation still precedes any send. No second keymap table
+or transport path was introduced.
+
+* Comparison and design
+
+Previously SMS displayed =you>= / =bot>= prefixes and a visible =>= composer;
+Assist hid prefixes and used separators plus outgoing indentation and gray text.
+SMS catalog entries were underlined single-line buttons; Assist used two-line
+rows with secondary metadata and row-sized touch targets.
+
+Shared presentation lives in =chat.el=. Assist retains Markdown interpretation
+and attachment handling in its own presenter; SMS calls only the inert message
+inserter and envelope. Backend-specific row identity and activation stay in each
+catalog. Reusing the Assist renderer directly would interpret SMS bodies, so
+only the common presentation primitives were extracted.
+
+The architecture's E7 Assist client and E10 SMS UI retain their state, authority,
+transport and data-flow boundaries. This is presentation reuse within the phone
+client; the component diagrams need no new component or connection.
+
+* Synthetic verification
+
+=previews/sms-assist-parity/preview.el= uses only fictional contacts and messages.
+Load it in an isolated HOME or virtual phone and use ordinary commands:
+
+- =M-x emacsos-parity-preview-sms=: native SMS conversation.
+- =M-x emacsos-parity-preview-assist=: same prose through Assist's renderer.
+- =M-x emacsos-parity-preview-recipients=: native SMS catalog with two recipients.
+
+Compare wrapping, gray outgoing text and inset, separators and full-width
+composer. Enter and edit a draft; C-Return must stage it in the existing SMS
+review screen. Leave it unsent. Navigate recipient rows using Enter and touch.
+The fixture does not provide SMS hardware or a connected Assist server.
+
+ERT covers literal hostile-looking body text, raw copying, shared envelope and
+composer properties, untouched exact drafts, C-Return staging in both keymap
+contexts, row activation and recipient selection after new model strings arrive.
+Existing SMS lifecycle tests cover confirmation, unknown outcomes and refresh.
+No model eval was added. Native virtual-phone validation of isolated and composed
+sources remains pending; unit assertions do not establish visual acceptance.

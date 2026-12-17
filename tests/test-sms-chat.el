@@ -240,7 +240,7 @@
       (emacsos-sms-chat-catalog)
       (should-not (get-buffer "*SMS conversations*")))))
 
-(ert-deftest emacsos-sms-chat-catalog-button-opens-its-conversation ()
+(ert-deftest emacsos-sms-chat-catalog-row-opens-its-conversation ()
   (test-sms-chat--with-state
     (emacsos-sms-chat--admit
      (make-emacsos-sms-chat-record
@@ -250,7 +250,7 @@
       (with-current-buffer catalog
         (goto-char (point-min))
         (search-forward "+14155550123")
-        (button-activate (button-at (1- (point)))))
+        (call-interactively (key-binding (kbd "RET"))))
       (should (equal (buffer-name test-sms-chat--window-buffer)
                      "*SMS conversation: +14155550123*")))))
 
@@ -677,3 +677,89 @@
         (emacsos-sms-chat--rerender-all)
         (should (equal emacsos-sms--proposal-id identity))
         (should (equal emacsos-sms--number "+12025550123"))))))
+
+(ert-deftest emacsos-sms-chat-shares-assist-envelope-with-literal-body ()
+  (test-sms-chat--with-state
+    (let ((body "Literal **text** [link](https://example.invalid)\nnext line")
+          (emacsos-contacts--labels (make-hash-table :test #'equal)))
+      (puthash "+12025550123" "Alex Example" emacsos-contacts--labels)
+      (setq emacsos-sms-chat--records
+            (list (make-emacsos-sms-chat-record
+                   :number "+12025550123" :body "Incoming" :direction 'incoming)
+                  (make-emacsos-sms-chat-record
+                   :number "+12025550123" :body body :direction 'outgoing
+                   :state 'unknown)))
+      (with-current-buffer (emacsos-sms-chat-open "+12025550123")
+        (should (equal filter-buffer-substring-function #'emacsos--chat-copy-raw))
+        (should emacsos-typography--cookies)
+        (goto-char (point-min))
+        (should (search-forward "Alex Example (+12025550123)" nil t))
+        (search-forward "bot> ")
+        (should (equal (get-text-property (- (point) 5) 'display) ""))
+        (should-not (get-text-property (point) 'line-prefix))
+        (search-forward "you> ")
+        (let ((start (point)))
+          (should (equal (get-text-property (- start 5) 'display) ""))
+          (should (eq (get-text-property (- start 6) 'face)
+                      'emacsos-chat-message-separator-face))
+          (should (equal (get-text-property start 'line-prefix)
+                         emacsos-conversation--human-inset))
+          (should (equal (get-text-property start 'wrap-prefix)
+                         emacsos-conversation--human-inset))
+          (should (memq 'emacsos-chat-user-message-face
+                        (get-text-property start 'font-lock-face)))
+          (should (equal (filter-buffer-substring start (+ start (length body))) body))
+          (should-not (text-property-not-all start (+ start (length body))
+                                             'emacsos-conversation-object nil))
+          (should-not (text-property-not-all start (+ start (length body))
+                                             'keymap nil)))
+        (should (search-forward "[unknown; do not resend]" nil t))
+        (let ((start (marker-position emacsos-sms-chat--draft-marker)))
+          (should (eq (get-text-property (- start 3) 'face)
+                      'emacsos-chat-input-separator-face))
+          (should (equal (get-text-property (- start 2) 'display) ""))
+          (goto-char start)
+          (insert "full width draft")
+          (should-not (get-text-property start 'line-prefix))
+          (should-not (get-text-property start 'wrap-prefix))
+          (should-not (get-text-property start 'read-only))
+          (should-not (get-text-property start 'display))
+          (should (equal (emacsos-sms-chat--draft) "full width draft")))))))
+
+(ert-deftest emacsos-sms-chat-control-return-stages-through-shared-actions ()
+  (require 'os)
+  (dolist (command-mode '(nil t))
+    (test-sms-chat--with-state
+      (let ((emacsos-command-mode command-mode))
+        (with-current-buffer (emacsos-sms-chat-open "+12025550123")
+          (goto-char (point-max))
+          (insert "exact keyboard draft")
+          (should (eq (key-binding (kbd "C-<return>")) #'emacsos-conversation-send))
+          (call-interactively (key-binding (kbd "C-<return>")))
+          (should (eq emacsos-sms--state 'proposed))
+          (should (equal emacsos-sms--body "exact keyboard draft"))
+          (should (equal emacsos-sms--number "+12025550123"))
+          (should (equal (emacsos-sms-chat--draft) "exact keyboard draft")))))))
+
+(ert-deftest emacsos-sms-chat-recipient-rows-share-layout-and-preserve-selection ()
+  (test-sms-chat--with-state
+    (let ((emacsos-contacts--labels (make-hash-table :test #'equal)))
+      (puthash "+12025550123" "Alex Example" emacsos-contacts--labels)
+      (setq emacsos-sms-chat--records
+            (list (make-emacsos-sms-chat-record :number "+12025550123" :body "one")
+                  (make-emacsos-sms-chat-record :number "+12025550124" :body "two")))
+      (with-current-buffer (emacsos-sms-chat-catalog)
+        (goto-char (emacsos-conversation--list-row-position
+                    'emacsos-sms-number "+12025550123"))
+        (should (looking-at "Alex Example\n"))
+        (forward-line 1)
+        (should (eq (get-text-property (point) 'face) 'emacsos-conversation-metadata-face))
+        (should (eq (lookup-key (get-text-property (point) 'keymap) [mouse-1])
+                    #'emacsos-sms-chat-list-activate))
+        (should (eq (key-binding (kbd "g")) #'emacsos-sms-chat-refresh))
+        ;; Fresh model strings must restore by value, not Lisp object identity.
+        (setf (emacsos-sms-chat-record-number (car emacsos-sms-chat--records))
+              (copy-sequence "+12025550123"))
+        (emacsos-sms-chat--render-catalog)
+        (should (equal (get-text-property (point) 'emacsos-sms-number) "+12025550123"))
+        (should (looking-at "Alex Example\n"))))))

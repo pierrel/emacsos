@@ -295,12 +295,11 @@ When QUIET is non-nil, leave rerendering to the caller."
                'user 'assistant)
            (concat (emacsos-sms-chat--display-body
                     (emacsos-sms-chat-record-body record))
-                   (emacsos-sms-chat--status-suffix record)
-                   "\n\n")))
+                   (emacsos-sms-chat--status-suffix record)))
+          (insert "\n\n"))
         (let ((prompt-start (point)))
-          (insert "> ")
-          (add-text-properties prompt-start (point)
-                               '(read-only t front-sticky t rear-nonsticky t)))
+          (insert "\n> ")
+          (emacsos-conversation--present-input prompt-start (point)))
         (setq emacsos-sms-chat--draft-marker (copy-marker (point) nil))
         (add-text-properties
          (point-min) emacsos-sms-chat--draft-marker
@@ -411,10 +410,9 @@ When QUIET is non-nil, leave rerendering to the caller."
 
 (define-derived-mode emacsos-sms-chat-mode fundamental-mode "SMS"
   "Major mode for one native SMS conversation."
-  (visual-line-mode 1)
-  (setq-local truncate-lines nil
-              word-wrap t
-              emacsos--keyboard-utility-row #'emacsos-sms-chat--utility-row)
+  (emacsos--chat-enable-presentation)
+  (emacsos-typography-apply)
+  (setq-local emacsos--keyboard-utility-row #'emacsos-sms-chat--utility-row)
   (emacsos-conversation-install-actions
    '((send . emacsos-sms-chat-send)
      (refresh . emacsos-sms-chat-refresh))))
@@ -448,15 +446,26 @@ When QUIET is non-nil, leave rerendering to the caller."
           (setq numbers (append numbers (list number))))))
     numbers))
 
-(defun emacsos-sms-chat--open-button (button)
-  "Open the validated SMS number stored on BUTTON."
-  (let ((number (button-get button 'emacsos-sms-number)))
-    (when (emacsos-sms-chat--valid-correspondent-p number)
-      (emacsos-sms-chat-open number))))
+(defun emacsos-sms-chat-list-activate (&optional event)
+  "Open the exact SMS recipient row at point or mouse EVENT."
+  (interactive (list last-input-event))
+  (when (mouse-event-p event) (mouse-set-point event))
+  (when-let ((number (get-text-property (point) 'emacsos-sms-number)))
+    (emacsos-sms-chat-open number)))
+
+(defvar emacsos-sms-chat--recipient-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map [mouse-1] #'emacsos-sms-chat-list-activate)
+    (define-key map (kbd "RET") #'emacsos-sms-chat-list-activate)
+    map)
+  "Mouse and keyboard activation for a recipient row.")
 
 (defun emacsos-sms-chat--render-catalog ()
   "Render the SMS conversation catalog from bounded local state."
-  (let ((inhibit-read-only t))
+  (let ((inhibit-read-only t)
+        (selected (get-text-property (point) 'emacsos-sms-number))
+        (width (window-body-width (or (get-buffer-window (current-buffer))
+                                      (selected-window)))))
     (erase-buffer)
     (insert "SMS conversations\n")
     (when emacsos-contacts--notice (insert emacsos-contacts--notice "\n"))
@@ -466,20 +475,32 @@ When QUIET is non-nil, leave rerendering to the caller."
     (let ((numbers (emacsos-sms-chat--catalog-numbers)))
       (if numbers
           (dolist (number numbers)
-            (insert-text-button (if (string-empty-p number) "[no sender]"
-                                (emacsos-sms-chat--display-correspondent number))
-                                'follow-link t
-                                'emacsos-sms-number number
-                                'action #'emacsos-sms-chat--open-button)
-            (insert "\n\n"))
+            (emacsos-conversation--insert-list-row
+             (emacsos-conversation--fit-list-line
+              (if-let ((label (gethash number emacsos-contacts--labels)))
+                  (string-replace "\n" "\\u{000A}" (emacsos-sms-chat--display-body label))
+                (if (string-empty-p number) "[no sender]"
+                  (emacsos-sms-chat--display-correspondent number))) width)
+             (emacsos-conversation--fit-list-line
+              (emacsos-sms-chat--display-body number) width)
+             (list 'emacsos-sms-number number
+                   'keymap emacsos-sms-chat--recipient-map
+                   'help-echo "Open this SMS conversation")))
         (insert "No messages yet. Tap Refresh.\n")))
-    (goto-char (point-min))
+    (goto-char
+     (or (and selected (emacsos-conversation--list-row-position 'emacsos-sms-number selected))
+         (text-property-not-all (point-min) (point-max) 'emacsos-sms-number nil)
+         (point-min)))
     (setq buffer-read-only t)))
 
 (define-derived-mode emacsos-sms-chat-catalog-mode special-mode "SMS-Catalog"
   "Major mode for the bounded SMS conversation catalog."
-  (setq-local emacsos--keyboard-utility-row
-              #'emacsos-sms-chat--catalog-utility-row))
+  (emacsos-typography-apply)
+  (setq-local truncate-lines t
+              bidi-paragraph-direction 'left-to-right
+              emacsos--keyboard-utility-row #'emacsos-sms-chat--catalog-utility-row)
+  (local-set-key (kbd "RET") #'emacsos-sms-chat-list-activate)
+  (local-set-key (kbd "g") #'emacsos-sms-chat-refresh))
 
 (defun emacsos-sms-chat-catalog ()
   "Open the native SMS conversation catalog."
