@@ -1,0 +1,29 @@
+#+title: Keyboard overlay: keep repeated-letter swipe feedback translucent
+#+date: 2026-12-17
+
+* Correction
+
+The faint palette alone does not bound repeated swipe painting. The existing
+renderer blends a swipe over the current key fill, so revisiting a letter during
+a word such as banana can compound its opacity. Ordinary key fills already use
+replacement painting; this correction concerns only glide trace highlights.
+
+While the reading palette is active, trace painting checks the existing earlier
+trace-key pointers and skips keys already painted. The same small helper serves
+the initial complete trace and incremental trace updates. After a layout clear,
+the complete trace reconstructs each distinct key once. No new state, renderer,
+input lifecycle or decoding rule is added. Normal palette painting is unchanged;
+the complete repeated-letter trace still reaches the existing decoder.
+
+The real-Cairo lifecycle regression follows banana through incremental touch
+motions, checks that revisiting a key preserves its first highlight pixel, and
+checks the same result after complete trace reconstruction. A translucent normal
+control retains the existing accumulation. Native validation must capture a
+repeated-letter trace in isolated and current-live compositions before delivery.
+
+* Historical supersessions
+
+This qualifies the Correction section of
+=2026-12-17-keyboard-overlay-legend-contrast.org=: fading swipe colors alone does
+not prevent repeated blends from becoming opaque. Unique-key trace painting now
+bounds that feedback; original legend alpha and the accepted handle are unchanged.
