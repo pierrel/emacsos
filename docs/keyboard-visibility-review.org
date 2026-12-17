@@ -48,6 +48,8 @@ The focused lifecycle suite checks reading width/anchor/reservation, restored
 full-width typing and baseline geometry, active Reading-key input, modifier cleanup,
 and real Cairo alpha after fractional scaling. Queued normal grid events are
 accepted in the faint overlay through ordinary contact ownership.
+Unchanged grid configuration preserves held-key and gesture feedback; real
+geometry changes redraw with the current palette and cancel the old contact.
 Overlapping handle contacts and unmatched motion/release cannot initiate typing;
 repeated show requests wait for configuration before drawing. The deployment
 checker verifies the standalone manifest against both root-helper pins.
