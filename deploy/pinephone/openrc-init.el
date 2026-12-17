@@ -627,7 +627,8 @@ every agent-config load."
 (defun emacsos-pinephone-call-microphone-run (arguments label callback)
   "Run bounded ARGUMENTS for LABEL, passing output to CALLBACK on success.
 No capture stream or microphone recording is started."
-  (let ((buffer (generate-new-buffer " *call-microphone*")) process)
+  (let ((default-directory "/")
+        (buffer (generate-new-buffer " *call-microphone*")) process)
     (condition-case err
         (progn
           (setq process
