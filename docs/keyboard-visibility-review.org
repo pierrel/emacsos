@@ -1,0 +1,39 @@
+#+title: Keyboard visibility experiment: current review guide
+
+* Current behavior
+
+Controls offers Overlay/Normal beside the existing Hide/Show action. The
+experiment is off after a UI restart. Overlay enables it; dragging the typing
+handle down enters reading. Tapping the reading handle restores opaque typing.
+Normal disables the experiment and returns a reading keyboard to typing.
+
+Reading uses a faint, input-empty grid with no reserved application space.
+The separate handle is a centered 92-by-30 logical-pixel layer surface with
+matching input bounds. Content beside that surface stays touchable. Typing
+and baseline collapse retain their full-width handle. The small reading
+handle still covers some content; existing baseline collapse removes the grid
+and leaves its bottom handle for unobstructed reading.
+
+Controls validates the exact supervised keyboard and sends SIGWINCH/SIGURG.
+The keyboard event loop owns mode and input cancellation. Layer-shell owns
+placement and hit testing; the ordinary virtual keyboard emits typing input.
+Emacs remains maximized, so the reserved typing layout keeps its minibuffer
+visible. Stock hide/show/toggle signals and the existing modifier/swipe paths
+are unchanged. There is no field detection, inactivity timer or new text sink.
+
+* Evidence and remaining gates
+
+The [[file:2026-12-17-keyboard-visibility-experiment.org][initial comparison]] explains the alternatives. The
+[[file:2026-12-17-keyboard-visibility-native-preview.org][first native preview]] records exact sources and its limitations.
+A subsequent isolated 40-line fixture demonstrated readable text throughout
+the faint grid and confirmed that the original full-width reading band hid a
+complete line. That observation justified narrowing both the visible handle
+and its actual input surface; changing only its paint would leave an invisible
+full-width activation target. Earlier dated observations remain historical.
+
+The focused lifecycle suite checks reading width/anchor/reservation, restored
+full-width typing and baseline geometry, empty grid input, modifier cleanup,
+and real Cairo alpha after fractional scaling. Native successor checks must
+confirm content touch-through beside the narrow handle and restoration from
+its center, in isolated and exact current-live compositions before publication.
+Physical touch comfort and microphone behavior remain separate acceptance.
