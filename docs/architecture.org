@@ -88,6 +88,9 @@ actions.
   source, conversation markers and the read-only transcript boundary; editable
   source is revealed locally until point leaves the table. No server change or
   alternate viewer buffer participates.
+  Table mode temporarily uses buffer-local native empty boxes for missing
+  graphical glyphs so their advances match character columns; text-terminal
+  behavior and the prior buffer setting are restored on cleanup.
   Copied Org link labels use native text buttons whose source markers retain
   Org's existing link opener; no source keymaps are copied into display strings.
   E7 owns the shared catalog's startup claim and releases it on an interrupted

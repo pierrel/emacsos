@@ -69,6 +69,8 @@
   "Source markers of folded tables or rows awaiting visible presentation.")
 (defvar-local emacsos-tables--edited nil
   "Start markers of wrapped tables an edit touched, to open after the command.")
+(defvar-local emacsos-tables--glyphless-original nil
+  "Original (LOCAL-P . VALUE) of native missing-glyph display, while enabled.")
 (defvar-local emacsos-tables--pre-point nil
   "Point before the current command, to notice line motion past a table.")
 
@@ -822,7 +824,9 @@ Opening is left to `post-command-hook' to keep redraws out of edits."
   "Present Org and registered Markdown tables inline without changing source.
 Wide columns shrink and cells wrap over the unchanged source. When a grid
 cannot fit, cells stack vertically. RET, TAB or typing reveals editable
-source until point leaves; read-only tables remain styled."
+source until point leaves; read-only tables remain styled. Missing graphical
+glyphs use native width-preserving empty boxes throughout this buffer;
+disabling the mode restores its previous missing-glyph display setting."
   :lighter nil
   (emacsos-tables--clear)
   (emacsos-tables--release-revealed)
@@ -846,8 +850,23 @@ source until point leaves; read-only tables remain styled."
       (if emacsos-tables-mode
           (add-hook hook fn nil t)
         (remove-hook hook fn t))))
+  (when emacsos-tables--glyphless-original
+    (if (car emacsos-tables--glyphless-original)
+        (setq glyphless-char-display (cdr emacsos-tables--glyphless-original))
+      (kill-local-variable 'glyphless-char-display))
+    (setq emacsos-tables--glyphless-original nil))
   (if emacsos-tables-mode
-      (emacsos-tables--schedule)
+      (progn
+        ;; Hex-code boxes have digit-based widths, not character-column widths.
+        (setq emacsos-tables--glyphless-original
+              (cons (local-variable-p 'glyphless-char-display)
+                    glyphless-char-display))
+        (setq-local glyphless-char-display (copy-sequence glyphless-char-display))
+        (let ((method (char-table-extra-slot glyphless-char-display 0)))
+          (set-char-table-extra-slot
+           glyphless-char-display 0
+           (cons 'empty-box (if (consp method) (cdr method) method))))
+        (emacsos-tables--schedule))
     (dolist (window (get-buffer-window-list nil nil t))
       (emacsos-tables--update-sticky window))))
 

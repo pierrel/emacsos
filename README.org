@@ -419,6 +419,10 @@ metrics. Phone installation includes the font. On desktop, install it with the
 system font manager; if absent, Emacs substitutes another font and rule joins
 depend on that font. The table face can be customized through
 =emacsos-tables-fixed-pitch=. Editable source keeps its existing font.
+While table presentation is enabled, characters missing from installed fonts
+use native empty boxes throughout that buffer. These preserve character-column
+width, including in prose and raw editing; source and copy remain unchanged.
+Disabling presentation restores the previous missing-character display.
 Presentation changes do not install packages or fonts at runtime.
 
 =make install-desktop= installs the nine Assist client and bundled presentation files to

@@ -27,6 +27,43 @@
       (should (equal before (buffer-substring-no-properties 1 (point-max))))
       (should (equal undo buffer-undo-list)))))
 
+(ert-deftest inline-native-missing-glyph-columns-and-default-restoration ()
+  "Native boxes retain character widths without changing source or defaults."
+  (inline-test-buffer
+    (insert inline-test-source)
+    (let* ((original glyphless-char-display)
+           (method (char-table-extra-slot original 0))
+           (text (buffer-string)))
+      (should-not (local-variable-p 'glyphless-char-display))
+      (emacsos-tables-mode 1)
+      (should (local-variable-p 'glyphless-char-display))
+      (should-not (eq original glyphless-char-display))
+      (should (equal (char-table-extra-slot glyphless-char-display 0)
+                     (cons 'empty-box (if (consp method) (cdr method) method))))
+      (should (equal (char-table-extra-slot original 0) method))
+      (should (equal text (buffer-string)))
+      (emacsos-tables-mode -1)
+      (should-not (local-variable-p 'glyphless-char-display))
+      (should (eq original glyphless-char-display)))))
+
+(ert-deftest inline-native-missing-glyph-restores-local-setting-on-mode-change ()
+  "Repeated enabling preserves a caller's local setting and terminal method."
+  (inline-test-buffer
+    (let ((original (copy-sequence glyphless-char-display)))
+      (set-char-table-extra-slot original 0 '(hex-code . thin-space))
+      (setq-local glyphless-char-display original)
+      (emacsos-tables-mode 1)
+      (emacsos-tables-mode 1)
+      (should (equal (char-table-extra-slot glyphless-char-display 0)
+                     '(empty-box . thin-space)))
+      (emacsos-tables-mode -1)
+      (should (local-variable-p 'glyphless-char-display))
+      (should (eq original glyphless-char-display))
+      (emacsos-tables-mode 1)
+      (run-hooks 'change-major-mode-hook)
+      (should-not emacsos-tables-mode)
+      (should (eq original glyphless-char-display)))))
+
 (ert-deftest inline-two-windows-reflow-tab-and-logical-rows ()
   (inline-test-buffer
     (insert inline-test-source "after\n")
