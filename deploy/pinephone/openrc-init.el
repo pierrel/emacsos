@@ -796,8 +796,8 @@ every agent-config load."
         (let ((pids (split-string (buffer-string) "\n" t)))
           (and (= (length pids) 1) (car pids)))))))
 
-(defun emacsos-pinephone-signal-keyboard (signal)
-  "Send SIGNAL to this session's supervised wvkbd process.
+(defun emacsos-pinephone-keyboard-control-pid ()
+  "Return this session's validated supervised wvkbd PID.
 Refresh a missing or stale PID only from one exact isolated keyboard process."
   (let ((pid emacsos-pinephone-wvkbd-pid))
     (unless (emacsos-pinephone-valid-wvkbd-pid-p pid)
@@ -805,7 +805,11 @@ Refresh a missing or stale PID only from one exact isolated keyboard process."
       (unless (emacsos-pinephone-valid-wvkbd-pid-p pid)
         (user-error "Keyboard control is unavailable"))
       (setq emacsos-pinephone-wvkbd-pid pid))
-    (signal-process (string-to-number pid) signal)))
+    (string-to-number pid)))
+
+(defun emacsos-pinephone-signal-keyboard (signal)
+  "Send SIGNAL to this session's supervised wvkbd process."
+  (signal-process (emacsos-pinephone-keyboard-control-pid) signal))
 
 (defun emacsos-pinephone--ui-session-parent-p (pid)
   "Return non-nil when PID is this user's exact OpenRC UI session shell."
@@ -836,6 +840,21 @@ Refresh a missing or stale PID only from one exact isolated keyboard process."
       (user-error "The supervised UI session is unavailable"))
     (message "Restarting the phone UI; transient buffers will close...")
     (signal-process parent 'SIGTERM)))
+
+(defun emacsos-pinephone-solid-keyboard ()
+  "Restore solid typing using an absolute keyboard-mode request.
+Hold the white keyboard bar to change transparency; tap and slide keep their
+existing hide/show behavior.  This reset does not infer the bar's current mode."
+  (interactive)
+  (let ((default-directory "/"))
+    (unless (zerop
+             (call-process "/usr/local/bin/wvkbd-emacsos" nil nil nil
+                           "--read-overlay"
+                           (number-to-string (emacsos-pinephone-keyboard-control-pid))
+                           "off"))
+      (user-error "Solid keyboard request could not be queued")))
+  (when (fboundp 'emacsos-pinephone-controls--render-if-shown)
+    (emacsos-pinephone-controls--render-if-shown)))
 
 (defun emacsos-pinephone-toggle-keyboard ()
   "Hide the compositor keyboard, or show it again when it is hidden."
@@ -1207,7 +1226,8 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
         (emacsos-pinephone-controls--insert-row
          "Keys" (emacsos-pinephone-controls--status 'keyboard)
          (list (list (if emacsos-pinephone-keyboard-hidden "Show" "Hide")
-                     #'emacsos-pinephone-toggle-keyboard nil)))
+                     #'emacsos-pinephone-toggle-keyboard nil)
+               (list "Solid" #'emacsos-pinephone-solid-keyboard nil)) 2)
         (emacsos--btn (emacsos--center "Done" 12)
                      #'emacsos-pinephone-controls-done nil
                      emacsos--btn-label-scale)
