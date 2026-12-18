@@ -14,7 +14,9 @@ collapsed bar without revealing an absent grid; its next restore uses the select
 palette. Controls keeps Hide/Show and offers an absolute Solid reset. It does not
 claim to display the native bar's current palette. Key input stays faint and
 unreserved in the overlay, with normal legend/icon opacity and existing gesture
-output on release. Tapping the faint handle retains its explicit solid restore.
+output on release. Downward slides hide either visible palette; a tap on a visible
+grid's bar does nothing. The bottom bar's tap or upward slide restores the selected
+palette. Holds, rather than ordinary taps, select transparency.
 
 Reading uses a faint, input-active grid with no reserved application space.
 The separate handle is a centered 92-by-30 logical-pixel layer surface with
@@ -22,8 +24,9 @@ matching input bounds. Only a small rounded translucent surround is painted
 around the white bar; the rest of that target is transparent. Content outside
 the keyboard and handle remains touchable and scrollable. Typing
 and baseline collapse retain their full-width handle. The small reading
-handle still covers some content; existing baseline collapse removes the grid
-and leaves its bottom handle for unobstructed reading.
+handle still covers some content; a downward slide removes the translucent grid
+and leaves its small bottom handle for unobstructed reading. Solid collapse
+continues to remove the solid grid.
 
 Controls validates the exact supervised keyboard and invokes that installed
 binary with =--read-overlay PID off= for Solid, regardless of prior bar actions.
@@ -66,7 +69,8 @@ The bootstrap tests verify that every Solid request uses fixed local off
 arguments and reports enqueue failure. The native hold tests cover the 400 ms
 boundary, one palette action, matching release ownership across configuration,
 overlapping key rejection, movement and cancel, and an absent grid staying hidden.
-Existing tap/slide regressions remain unchanged. Both native contexts must show
+Tap/slide regressions cover both visible palettes, including translucent touch
+and pointer dismissal, retained palette and bottom-tap restoration. Both native contexts must show
 stationary holds in both directions, no release tap, existing slides and collapsed
 taps, normal typing and the absolute Solid fallback.
 Native successor checks must
