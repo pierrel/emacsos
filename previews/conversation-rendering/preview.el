@@ -17,7 +17,7 @@
   (switch-to-buffer (get-buffer-create "*Native render preview*"))
   (emacsos--chat-enable-presentation)
   (emacsos-typography-apply)
-  (insert "bot> # Native rendering\nWrapped conversation prose stays readable on narrow windows. Open the table, scroll horizontally, then tap Back or use C-c b.\n\n")
+  (insert "bot> # Native rendering\nWrapped conversation prose stays readable on narrow windows. Tables reflow inline; Tab reveals editable source, and moving out restores presentation.\n\n")
   (insert "```render\ntype: file\npath: /workspace/example.png\n```\n[Local notes](/user/notes.md:2)\n\n")
   (insert "| Item | kcal | P | C | F |\n|------|------|---|---|---|\n| 1 slice bread + Kite Hill cream cheese + nutritional yeast | 236 | 10g | 27g | 9g |\n| ½ chocolate croissant | 110 | 2.5g | 14g | 6g |\n| ½ small coffee cake | 125 | 2g | 17.5g | 5.5g |\n| **Total** | **470** | **15g** | **59g** | **20g** |\n\n")
   (insert "```render\ntype: file\npath: /tmp/server-only.png\n```\n```render\ntype: map\npin: 1,2 Map stays source\n```\n")

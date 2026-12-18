@@ -19,6 +19,7 @@
 (require 'subr-x)
 (require 'font-lock)
 (require 'emacsos-typography)
+(require 'emacsos-tables)
 (require 'json)
 (require 'jka-compr)
 (require 'mouse)
@@ -289,7 +290,6 @@ its buffer.")
   (let ((object (get-text-property (point) 'emacsos-conversation-object))
         (url (get-text-property (point) 'emacsos-conversation-url)))
     (pcase object
-      (`(table ,source) (emacsos-conversation--table-view source))
       (`(file ,path ,lines)
        (condition-case problem
            (if-let ((file (emacsos-conversation--local-file path)))
@@ -413,7 +413,7 @@ remain owned by the backend; this small kernel owns only discovery and binding."
     (define-key map [mouse-1] #'emacsos-conversation--open-object)
     (define-key map (kbd "RET") #'emacsos-conversation--open-object)
     map)
-  "Explicit native file/table actions, also usable in ordinary Markdown buffers.")
+  "Explicit native file actions, also usable in ordinary Markdown buffers.")
 
 (defvar emacsos-conversation--image-work-budget nil
   "Dynamically shared PNG byte/image-count allowance for one presentation pass.")
@@ -422,7 +422,7 @@ remain owned by the backend; this small kernel owns only discovery and binding."
   "Dynamically shared local image results for one presentation pass.")
 
 (defvar-local emacsos-conversation--return-marker nil
-  "Conversation location to return to from an isolated table or image view.")
+  "Conversation location to return to from an isolated image view.")
 
 (defun emacsos-conversation--workspace-file (path)
   "Resolve PATH inside this conversation's existing local workspace.
@@ -539,7 +539,7 @@ Each image has at most 4,194,304 source pixels; scaling does not reduce that cap
                      (plist-get (cdr display) :data) (not (memq display seen)))
             (push display seen)
             (image-flush display t)))
-	(setq position (next-single-property-change position 'display nil end))))))
+	(setq position (next-property-change position nil end))))))
 
 (defun emacsos-conversation--flush-image-view ()
   "Release the native snapshot display without clearing unrelated image caches."
@@ -612,26 +612,22 @@ Each image has at most 4,194,304 source pixels; scaling does not reduce that cap
   (when display (put-text-property beg end 'display display)))
 
 (defun emacsos-conversation--tables (beg end)
-  "Associate complete Markdown tables in BEG..END with an isolated view."
+  "Present complete Markdown tables in BEG..END inline."
   (save-excursion
     (goto-char beg)
     (while (< (point) end)
       (if (not (looking-at "[ \t]*|[^\n]+|[ \t]*$"))
           (forward-line 1)
-        (let ((start (match-beginning 0)) (header (match-string-no-properties 0)))
+        (let ((start (point)))
           (forward-line 1)
           (when (and (< (point) end)
                      (not (get-text-property start 'emacsos--chat-verbatim))
-                     (looking-at "[ \t]*|[ \t]*:?-+[ \t]*:?\\(?:[ \t]*|[ \t]*:?-+[ \t]*:?\\)+[ \t]*|?[ \t]*$"))
+                     (looking-at "[ \t]*|[ \t]*:?-+[ \t]*:?\\(?:[ \t]*|[ \t]*:?-+[ \t]*:?\\)*[ \t]*|?[ \t]*$"))
             (forward-line 1)
             (while (and (< (point) end) (looking-at "[ \t]*|[^\n]+|[ \t]*$"))
               (forward-line 1))
-            (let* ((finish (min end (point)))
-                   (source (buffer-substring-no-properties start finish))
-                   (label (propertize (concat "[Table: " (string-trim header) " · Open to scroll]\n")
-                                      'face 'fixed-pitch)))
-              (put-text-property start finish 'emacsos--chat-verbatim t)
-              (emacsos-conversation--object start finish (list 'table source) label))))))))
+            (put-text-property start (point) 'emacsos--chat-verbatim t)
+            (emacsos-tables-register start (if (>= (point) end) end (point)))))))))
 
 (defun emacsos-conversation--file-display (path remaining)
   "Return bounded local image or accurate file-link display for PATH."
@@ -702,7 +698,7 @@ Source, draft, queue markers and table presentation remain untouched."
                     (put-text-property start finish 'emacsos-conversation-file-render t)))))))))))
 
 (defun emacsos-conversation-table-back ()
-  "Release the table or image snapshot, returning to its source if still live."
+  "Release the image snapshot, returning to its source if still live."
   (interactive)
   (emacsos-conversation--table-window)
   (when (markerp emacsos-conversation--return-marker)
@@ -718,18 +714,6 @@ Source, draft, queue markers and table presentation remain untouched."
              (windowp (posn-window (event-start last-input-event))))
     (select-window (posn-window (event-start last-input-event)))))
 
-(defun emacsos-conversation-table-scroll-left ()
-  "Scroll the isolated table left, keeping its header controls visible."
-  (interactive)
-  (emacsos-conversation--table-window)
-  (set-window-hscroll nil (max 0 (- (window-hscroll) 12))))
-
-(defun emacsos-conversation-table-scroll-right ()
-  "Scroll the isolated table right, keeping its header controls visible."
-  (interactive)
-  (emacsos-conversation--table-window)
-  (set-window-hscroll nil (+ (window-hscroll) 12)))
-
 (defun emacsos-conversation--table-control (label command)
   "Return a 40-pixel touch header LABEL that invokes COMMAND."
   (let* ((map (make-sparse-keymap))
@@ -738,50 +722,13 @@ Source, draft, queue markers and table presentation remain untouched."
     (define-key map [header-line mouse-1] command)
     (concat edge (propertize label 'local-map map 'mouse-face 'highlight) edge)))
 
-(defun emacsos-conversation--table-view (source)
-  "Open aligned table SOURCE in its own horizontally scrollable window."
-  (let ((origin (copy-marker (point)))
-        (view (generate-new-buffer "*Assist table*")))
-    (with-current-buffer view
-      (special-mode)
-      (use-local-map (copy-keymap (current-local-map)))
-      (setq-local emacsos-conversation--return-marker origin
-                  truncate-lines t word-wrap nil auto-hscroll-mode nil
-                  header-line-format
-                  (list (emacsos-conversation--table-control " Back " #'emacsos-conversation-table-back)
-                        (emacsos-conversation--table-control " Left " #'emacsos-conversation-table-scroll-left)
-                        (emacsos-conversation--table-control " Right " #'emacsos-conversation-table-scroll-right)))
-      (face-remap-add-relative 'default 'fixed-pitch)
-      (local-set-key (kbd "C-c b") #'emacsos-conversation-table-back)
-      (local-set-key (kbd "<left>") #'emacsos-conversation-table-scroll-left)
-      (local-set-key (kbd "<right>") #'emacsos-conversation-table-scroll-right)
-      (let* ((inhibit-read-only t)
-             (rows (mapcar (lambda (line) (mapcar #'string-trim
-                                     (split-string (string-remove-suffix "|" (substring (string-trim line) 1)) "|")))
-                           (split-string source "\n" t)))
-             (widths (make-vector (apply #'max (mapcar #'length rows)) 0)))
-        (dolist (row rows)
-          (cl-loop for cell in row for col from 0 do
-                   (aset widths col (max (aref widths col) (string-width cell)))))
-        (if (> (+ (string-bytes source)
-                  (* (length rows) (+ 3 (* 3 (length widths)) (apply #'+ (append widths nil)))))
-               emacsos--chat-presentation-max-bytes)
-            (insert "Table exceeds alignment limit; showing source.\n\n" source)
-          (dolist (row rows)
-            (insert "| ")
-            (cl-loop for col below (length widths) for cell = (or (pop row) "") do
-                     (insert cell (make-string (- (aref widths col) (string-width cell)) ?\s) " | "))
-            (insert "\n"))))
-      (goto-char (point-min)))
-    (switch-to-buffer view)))
-
 (defun emacsos--chat-present-markdown-1 (beg end)
   "Apply the flat native Markdown presentation to BEG..END.
 
 The caller supplies one message body.  The grammar is intentionally small:
 triple-backtick fences; logical-line headings, lists, and quotes; then
 pipe tables; single-line non-nested code, links, bold, and italic.  Complete
-file render fences and tables gain native views.  Stored and copied source
+file render fences gain native views; tables stay inline.  Stored and copied source
 characters remain unchanged."
   (when (and (<= beg end)
              (<= (- (position-bytes end) (position-bytes beg))
@@ -789,6 +736,7 @@ characters remain unchanged."
     (with-silent-modifications
       (save-excursion
         (emacsos-conversation--flush-images beg end)
+        (emacsos-tables-forget beg end)
         (remove-text-properties beg end
                                 '(font-lock-face nil wrap-prefix nil
 						 emacsos--chat-verbatim nil
@@ -850,7 +798,7 @@ characters remain unchanged."
                                       ?\s)))))
               (forward-line 1)))
 
-          (emacsos-conversation--tables (point-min) (point-max))
+          (emacsos-conversation--tables (point-min) end)
           (emacsos-conversation--render-files (point-min) (point-max))
 
           ;; Inline code wins: later passes skip ranges marked verbatim.
@@ -948,7 +896,10 @@ Presentation is best-effort and never interrupts chat lifecycle code."
              'emacsos-chat-assistant-role-face)))
         (with-silent-modifications
           (remove-text-properties prefix-start end '(line-prefix nil wrap-prefix nil)))
-        (emacsos--chat-present-markdown-1 body-start end)
+        (let ((boundary (copy-marker end nil)))
+          (unwind-protect
+              (emacsos--chat-present-markdown-1 body-start boundary)
+            (set-marker boundary nil)))
         (when (derived-mode-p 'emacsos-assist-web-mode)
           (with-silent-modifications
             (put-text-property prefix-start body-start 'display "")
@@ -968,16 +919,25 @@ Presentation is best-effort and never interrupts chat lifecycle code."
               ;; Attachment objects keep their existing full-width native views.
               (let ((position body-start))
                 (while (< position end)
-                  (let* ((next (next-single-property-change position 'display nil end))
-                         (display (get-text-property position 'display))
-                         (object (get-text-property position 'emacsos-conversation-object)))
+                  (let* ((next (next-property-change position nil end))
+                         (display (get-text-property position 'display)))
                     (when (or (eq (car-safe display) 'image)
-                              (eq (car-safe object) 'table)
                               (get-text-property position 'emacsos-conversation-file-render))
                       (remove-text-properties
                        (save-excursion (goto-char position) (line-beginning-position)) next
                        '(line-prefix nil wrap-prefix nil)))
-                    (setq position next))))))))
+                    (setq position next))))
+              ;; Table bounds can end inside an otherwise uniform prose span.
+              ;; A first-line table also owns its hidden role prefix.
+              (dolist (table (emacsos-tables--tables))
+                (let ((start (max prefix-start
+                                  (save-excursion
+                                    (goto-char (car table))
+                                    (line-beginning-position))))
+                      (limit (min end (cdr table))))
+                  (when (< start limit)
+                    (remove-text-properties start limit
+                                            '(line-prefix nil wrap-prefix nil)))))))))
     (error
      (message "chat: couldn't present Markdown: %s"
               (error-message-string error))
@@ -990,6 +950,7 @@ Presentation is best-effort and never interrupts chat lifecycle code."
                 emacsos--chat-presentation-max-bytes)
         (with-silent-modifications
           (emacsos-conversation--flush-images beg end)
+        (emacsos-tables-forget beg end)
           (remove-text-properties beg end '(display nil)))
         (save-excursion
           (goto-char beg)

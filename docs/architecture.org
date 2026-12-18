@@ -32,6 +32,12 @@ actions.
   contracts are documented in the README's native adapter boundary. This phone-only
   setup is not loaded by the ordinary desktop shell. It also sets only native
   buffer completion to recent-use ordering and case-insensitive name matching.
+  Native buffer display actions reuse the phone's content window, including
+  Help and minibuffer completions, and retain native quit/return history.
+  The keyboard input plane remains separate from content windows.
+  Presented table rows own their newline geometry and use a separate fixed-pitch
+  face, so prose font metrics do not separate their border glyphs. Editable
+  source and its text properties remain unchanged.
 - *E2 Local chat client.* [[file:../chat.el][chat.el]] sends =POST /chat= and
   renders bounded NDJSON token/status events without blocking the UI.
   [[file:../emacsos-assist.el][emacsos-assist.el]] also supports file-backed
@@ -76,6 +82,19 @@ actions.
   canonical history replaces provisional text; unchanged history avoids
   redraw/cache/draft writes while settled read receipts remain revision-fenced.
   These additions use the merged PR #89 editable-draft runtime.
+  Shared =chat.el= presentation registers complete Markdown tables with
+  =emacsos-tables.el=. Native Org uses the same overlay engine, alongside
+  bundled org-modern styling. Per-window row overlays and header lines preserve
+  source, conversation markers and the read-only transcript boundary; editable
+  source is revealed locally until point leaves the table. No server change or
+  alternate viewer buffer participates. Rendering is gated per window: graphical
+  views receive overlays; text-terminal views keep native table display and keys.
+  Native keymap filters limit table edit bindings to the selected window's copy.
+  Table mode temporarily uses buffer-local native empty boxes for missing
+  graphical glyphs so their advances match character columns; text-terminal
+  behavior and the prior buffer setting are restored on cleanup.
+  Copied Org link labels use native text buttons whose source markers retain
+  Org's existing link opener; no source keymaps are copied into display strings.
   E7 owns the shared catalog's startup claim and releases it on an interrupted
   launch; its existing bounded HTTP transport owns started-request completion
   and timeouts. Failed startup preserves the cached catalog and unrelated Run
