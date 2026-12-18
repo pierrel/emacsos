@@ -356,6 +356,13 @@ grep -F '/run/emacsos-openrc-proof' "$deploy_dir/openrc-install-root" >/dev/null
 grep -F 'apk add --simulate "$@"' "$deploy_dir/openrc-install-root" >/dev/null
 grep -F 'pinephone-callaudiod alsa-utils' \
     "$deploy_dir/openrc-runtime" >/dev/null
+(
+    . "$deploy_dir/openrc-runtime"
+    case " $runtime_packages " in
+        *' ttf-dejavu '*) ;;
+        *) printf '%s\n' 'connected table font missing from physical runtime packages' >&2; exit 1 ;;
+    esac
+)
 grep -F 'rc-update add eg25-manager default' \
     "$deploy_dir/openrc-install-root" >/dev/null
 grep -F 'rc-update add modemmanager default' \

@@ -315,6 +315,13 @@ Words longer than WIDTH are broken across lines."
     (when current (push current lines))
     (or (nreverse lines) (list ""))))
 
+(defface emacsos-tables-fixed-pitch
+  '((t :inherit fixed-pitch :family "DejaVu Sans Mono" :height 1.0))
+  "Font for connected table rules and consistently sized cell text.
+Install DejaVu Sans Mono for continuous rules; otherwise Emacs substitutes
+an available font.  This face affects presented copies, not editable source."
+  :group 'emacsos-tables)
+
 (defconst emacsos-tables--face
   '(:inherit (fixed-pitch org-table) :inverse-video nil :overline nil :underline nil
     :box nil :strike-through nil)
@@ -330,8 +337,11 @@ base also gives header padding the same metrics as source-row padding.")
           right))
 
 (defun emacsos-tables--styled (string)
-  "Return STRING in the wrapped-table face; cell faces such as links still win."
+  "Style STRING with stable font metrics, retaining cell colors and emphasis.
+Owned newlines ignore source font height and additional line spacing."
   (add-face-text-property 0 (length string) emacsos-tables--face t string)
+  (add-face-text-property 0 (length string) 'emacsos-tables-fixed-pitch nil string)
+  (put-text-property 0 (length string) 'line-height t string)
   string)
 
 (defun emacsos-tables--row-lines (row fitted margin)
@@ -458,7 +468,7 @@ bars cannot be reused."
 
 (defun emacsos-tables--available (window)
   "Return how many table characters fit across WINDOW."
-  (window-max-chars-per-line window 'fixed-pitch))
+  (window-max-chars-per-line window 'emacsos-tables-fixed-pitch))
 
 (defun emacsos-tables--overlays (&optional window beg end)
   "Return this mode's overlays, limited to WINDOW and BEG..END when given."
@@ -495,14 +505,21 @@ Omitted bounds include narrowed-away source, so cleanup leaves no hidden copies.
         ;; One identity per drawn table, so an edit can drop all its lines.
         (let ((table (list beg)))
           (pcase-dolist (`(,display ,before ,sticky) specs)
-            ;; Not front-advance and rear-advance, so the keymap is active with
-            ;; point at either end of the line, where Emacs places it.
-            (let ((ov (make-overlay (line-beginning-position) (line-end-position)
-                                    nil nil t)))
+            ;; Own the newline's font geometry without changing source properties.
+            ;; Insertion at the next row belongs to that row, not this copy.
+            (let* ((eol (line-end-position))
+                   (newline (eq (char-after eol) ?\n))
+                   (ov (make-overlay (line-beginning-position)
+                                     (if newline (1+ eol) eol)
+                                     nil nil (not newline))))
               (overlay-put ov 'emacsos-tables t)
               (overlay-put ov 'emacsos-tables-table table)
               (overlay-put ov 'window window)
-              (overlay-put ov 'display display)
+              (overlay-put ov 'display
+                           (if newline
+                               (concat display (emacsos-tables--styled "\n"))
+                             display))
+              (overlay-put ov 'line-height t)
               (when before (overlay-put ov 'before-string before))
               (when sticky (overlay-put ov 'emacsos-tables-sticky sticky))
               (overlay-put ov 'keymap emacsos-tables-copy-map)
@@ -635,8 +652,12 @@ search, reveal source so the match is visible. Read-only tables remain styled."
     (emacsos-tables--clear window (car bounds) (cdr bounds))))
 
 (defun emacsos-tables--copy-near-point (window)
-  "Return WINDOW's wrapped copy at point, including at its end, or nil."
-  (cl-find-if (lambda (ov) (<= (overlay-start ov) (point) (overlay-end ov)))
+  "Return WINDOW's copy containing point, or ending at an unterminated EOF."
+  (cl-find-if (lambda (ov)
+                (and (<= (overlay-start ov) (point))
+                     (or (< (point) (overlay-end ov))
+                         (and (= (point) (overlay-end ov) (point-max))
+                              (not (eq (char-before) ?\n))))))
               (emacsos-tables--overlays
                window (max (point-min) (1- (point))) (min (point-max) (1+ (point))))))
 
@@ -742,11 +763,15 @@ Opening is left to `post-command-hook' to keep redraws out of edits."
   (let ((tables nil))
     (dolist (ov (emacsos-tables--overlays
                  nil (max (point-min) (1- beg)) (min (point-max) (1+ end))))
-      (let ((table (overlay-get ov 'emacsos-tables-table)))
-        (unless (memq table tables)
-          (when (eq (overlay-get ov 'window) (selected-window))
-            (push (copy-marker (overlay-start ov)) emacsos-tables--edited))
-          (push table tables))))
+      ;; The preceding copy owns its newline, but not edits after that newline.
+      (when (or (> (overlay-end ov) beg)
+                (and (= (overlay-end ov) beg)
+                     (not (eq (char-before beg) ?\n))))
+        (let ((table (overlay-get ov 'emacsos-tables-table)))
+          (unless (memq table tables)
+            (when (eq (overlay-get ov 'window) (selected-window))
+              (push (copy-marker (overlay-start ov)) emacsos-tables--edited))
+            (push table tables)))))
     (when tables
       (dolist (ov (emacsos-tables--overlays))
         (when (memq (overlay-get ov 'emacsos-tables-table) tables)

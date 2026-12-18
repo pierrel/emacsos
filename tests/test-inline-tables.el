@@ -198,8 +198,58 @@
            (body (car (nth 2 layout)))
            (sticky (nth 2 (nth 2 layout))))
       (dolist (text (list body sticky))
-        (should (equal (plist-get (get-text-property 0 'face text) :inherit)
-                       '(fixed-pitch org-table)))))))
+        (should (eq (car (get-text-property 0 'face text))
+                    'emacsos-tables-fixed-pitch))))))
+
+(ert-deftest inline-row-newline-geometry-is-owned-and-cleaned-up ()
+  "Tall source newlines stay untouched while copies own their line geometry."
+  (inline-test-buffer
+    (insert inline-test-source "after\n")
+    (let* ((literal (buffer-string))
+           (newline (save-excursion (goto-char 1) (line-end-position))))
+      (put-text-property newline (1+ newline) 'line-height 1.8)
+      (emacsos--chat-present-markdown-1 1 (- (point-max) 6))
+      (emacsos-tables--refresh)
+      (should (equal (get-text-property newline 'line-height) 1.8))
+      (should (eq (get-char-property newline 'line-height) t))
+      (goto-char 1) (forward-line 2)
+      (should (= (overlay-start (emacsos-tables--copy-near-point (selected-window)))
+                 (line-beginning-position)))
+      (search-forward "after") (beginning-of-line)
+      (should-not (emacsos-tables--copy-near-point (selected-window)))
+      (emacsos-tables-mode -1)
+      (should (equal (get-char-property newline 'line-height) 1.8))
+      (should (equal literal (buffer-substring-no-properties 1 (point-max)))))))
+
+(ert-deftest inline-copy-boundary-distinguishes-table-eof-from-following-line ()
+  "EOF without newline remains a table corner; an empty following line does not."
+  (dolist (newline '(nil t))
+    (inline-test-buffer
+      (insert "| A |\n|---|\n| one |" (if newline "\n" ""))
+      (emacsos--chat-present-markdown-1 1 (point-max))
+      (emacsos-tables--refresh)
+      (goto-char (point-max))
+      (should (eq (not (null (emacsos-tables--copy-near-point (selected-window))))
+                  (not newline))))))
+
+(ert-deftest inline-prose-edits-after-table-keep-presentation ()
+  "Editing following prose must not reveal the preceding table."
+  (inline-test-buffer
+    (insert "| A |\n|---|\n| one |\nAfter\n")
+    (emacsos--chat-present-markdown-1 1 (- (point-max) 6))
+    (emacsos-tables--refresh)
+    (goto-char 1) (search-forward "After") (beginning-of-line)
+    (let ((this-command 'self-insert-command))
+      (insert "z")
+      (emacsos-tables--post-command))
+    (should-not emacsos-tables--revealed)
+    (should (= 3 (length (emacsos-tables--overlays))))
+    (beginning-of-line)
+    (let ((this-command 'delete-char))
+      (delete-char 1)
+      (emacsos-tables--post-command))
+    (should-not emacsos-tables--revealed)
+    (should (= 3 (length (emacsos-tables--overlays))))))
 
 (ert-deftest inline-markdown-tab-crosses-rows-and-skips-header-divider ()
   (inline-test-buffer

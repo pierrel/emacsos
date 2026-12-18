@@ -35,6 +35,9 @@ actions.
   Native buffer display actions reuse the phone's content window, including
   Help and minibuffer completions, and retain native quit/return history.
   The keyboard input plane remains separate from content windows.
+  Presented table rows own their newline geometry and use a separate fixed-pitch
+  face, so prose font metrics do not separate their border glyphs. Editable
+  source and its text properties remain unchanged.
 - *E2 Local chat client.* [[file:../chat.el][chat.el]] sends =POST /chat= and
   renders bounded NDJSON token/status events without blocking the UI.
   [[file:../emacsos-assist.el][emacsos-assist.el]] also supports file-backed
