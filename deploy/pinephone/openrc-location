@@ -118,8 +118,8 @@ NMEA = 4
 GPS = 2 | 4 | 16 | 32 | 64
 
 
-def rmc_fix(sentence):
-    """Return dated coordinates from a checksum-valid active RMC sentence."""
+def rmc_fix(sentence, earliest=None, latest=None):
+    """Return the first valid active RMC within the optional UTC observation bounds."""
     for line in sentence.splitlines():
         if not line.startswith(('$GPRMC,', '$GNRMC,')):
             continue
@@ -151,6 +151,9 @@ def rmc_fix(sentence):
             observed = datetime.datetime.strptime(
                 date + clock, '%d%m%y%H%M%S.%f' if '.' in clock else '%d%m%y%H%M%S').replace(
                 tzinfo=datetime.timezone.utc)
+            if ((earliest is not None and observed < earliest)
+                    or (latest is not None and observed > latest)):
+                continue
             return {'lat': coordinate(fields[3], fields[4], 2),
                     'lon': coordinate(fields[5], fields[6], 3),
                     'observed_at': observed.isoformat()}
@@ -178,15 +181,13 @@ def capture(provider, state, clock, pause, sleep):
         enabled = True
         deadline = clock() + ACQUISITION_SECONDS
         while not pause() and not disabled() and clock() < deadline:
-            fix = rmc_fix(provider.location(min(2, deadline - clock())))
+            fix = rmc_fix(provider.location(min(2, deadline - clock())), earliest,
+                          datetime.datetime.now(datetime.timezone.utc))
             if clock() >= deadline:
                 fix = None
                 break
             if fix:
-                observed = datetime.datetime.fromisoformat(fix['observed_at'])
-                if earliest <= observed <= datetime.datetime.now(datetime.timezone.utc):
-                    break
-                fix = None
+                break
             sleep(min(1, max(0, deadline - clock())))
     finally:
         try:

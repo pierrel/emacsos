@@ -228,7 +228,10 @@ One OpenRC-supervised root collector owns finite ModemManager bursts. Ordinary
 monotonic sleeping does not arm a wake alarm; root-private admission preserves at
 least300awake seconds between attempts and successful records across restarts.
 A new boot conservatively waits300awake seconds. Managed NMEA RMC provides the
-original UTC observation date. After acknowledged enable, fix waiting has a
+original UTC observation date. ModemManager can cache separate GP/GN RMC traces
+in one response; capture skips stale or future RMCs while scanning that response
+so an earlier cached trace cannot hide a valid observation from the current burst.
+After acknowledged enable, fix waiting has a
 60-second engineering budget, not an acquisition guarantee. Enable, read and
 baseline-restoration client budgets are30,2and11seconds. The restoration budget
 allows the QMI stop transaction's10-second response window plus reply dispatch

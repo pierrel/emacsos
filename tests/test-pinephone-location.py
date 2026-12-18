@@ -30,9 +30,9 @@ class Provider:
     def location(self, timeout): return self.on_location()
 
 
-def nmea():
-    now = datetime.datetime.now(datetime.timezone.utc)
-    body = now.strftime('GPRMC,%H%M%S,A,1230.000,N,03430.000,E,0,0,%d%m%y,,,A')
+def nmea(when=None, talker='GP'):
+    now = when or datetime.datetime.now(datetime.timezone.utc)
+    body = talker + now.strftime('RMC,%H%M%S,A,1230.000,N,03430.000,E,0,0,%d%m%y,,,A')
     checksum = 0
     for char in body:
         checksum ^= ord(char)
@@ -363,6 +363,37 @@ class Location(unittest.TestCase):
         fix, provider = self.capture(Provider(1 | 16))
         self.assertIsNone(fix)
         self.assertEqual(provider.calls, [])
+
+    def test_provider_cached_talkers_skip_outside_window_and_keep_fresh_fix(self):
+        for label, offset in (('stale', -600), ('future', 600)):
+            with self.subTest(label=label):
+                self.m.DIRECTORY = self.root / label
+                self.state = self.m.Admission(self.m.DIRECTORY, 'boot1', lambda: self.now[0])
+                outside = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=offset)
+                provider = self.adapter(lambda *_args, **_kwargs: None,
+                    lambda **_: {4: nmea(outside, 'GP') + '\r\n' + nmea(talker='GN')})
+                earliest = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+                fix, _ = self.capture(provider)
+                self.assertIsNotNone(fix)
+                self.assertGreaterEqual(datetime.datetime.fromisoformat(fix['observed_at']), earliest)
+                self.assertLessEqual(datetime.datetime.fromisoformat(fix['observed_at']),
+                                     datetime.datetime.now(datetime.timezone.utc))
+                self.assertFalse(self.m.disabled())
+                self.assertEqual(self.m.read_record(self.state.path)['phase'], 'off')
+
+    def test_only_outside_window_rmc_does_not_become_a_fix(self):
+        for label, offset in (('stale', -600), ('future', 600)):
+            with self.subTest(label=label):
+                self.m.DIRECTORY = self.root / label
+                self.state = self.m.Admission(self.m.DIRECTORY, 'boot1', lambda: self.now[0])
+                outside = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=offset)
+                provider = self.adapter(lambda *_args, **_kwargs: None,
+                                        lambda **_: {4: nmea(outside)})
+                fix, _ = self.capture(provider)
+                self.assertIsNone(fix)
+                self.assertEqual(self.now[0], 360)
+                self.assertFalse(self.m.disabled())
+                self.assertEqual(self.m.read_record(self.state.path)['phase'], 'off')
 
     def adapter(self, setup, location):
         """Exercise the actual adapter methods with a controlled D-Bus endpoint."""
