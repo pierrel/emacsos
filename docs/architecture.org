@@ -87,7 +87,9 @@ actions.
   bundled org-modern styling. Per-window row overlays and header lines preserve
   source, conversation markers and the read-only transcript boundary; editable
   source is revealed locally until point leaves the table. No server change or
-  alternate viewer buffer participates.
+  alternate viewer buffer participates. Rendering is gated per window: graphical
+  views receive overlays; text-terminal views keep native table display and keys.
+  Native keymap filters limit table edit bindings to the selected window's copy.
   Table mode temporarily uses buffer-local native empty boxes for missing
   graphical glyphs so their advances match character columns; text-terminal
   behavior and the prior buffer setting are restored on cleanup.

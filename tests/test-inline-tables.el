@@ -9,7 +9,11 @@
   `(save-window-excursion
      (let ((buffer (generate-new-buffer " *inline-test*")))
        (unwind-protect
-           (progn (switch-to-buffer buffer) ,@body)
+           ;; These layout units model graphical frames; native TTY cases
+           ;; override this frame-only stub explicitly below.
+           (cl-letf (((symbol-function 'display-graphic-p)
+                      (lambda (&optional display) (and (framep display) t))))
+             (switch-to-buffer buffer) ,@body)
          (when (buffer-live-p buffer) (kill-buffer buffer))))))
 
 (ert-deftest inline-layout-wraps-preserves-source-and-undo ()
@@ -26,6 +30,53 @@
             (should (<= (string-width line) width)))))
       (should (equal before (buffer-substring-no-properties 1 (point-max))))
       (should (equal undo buffer-undo-list)))))
+
+(ert-deftest inline-tty-keeps-native-org-tab-and-literal-presentation ()
+  (inline-test-buffer
+    (org-mode)
+    (insert "| A | B |\n|---+---|\n| x | y |\n")
+    (goto-char 3)
+    (let ((source (buffer-string)))
+      (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) nil)))
+        (emacsos-tables--refresh)
+        (should-not (emacsos-tables--overlays))
+        (should (eq (key-binding (kbd "TAB")) 'org-cycle))
+        (execute-kbd-macro (kbd "TAB"))
+        (should (= 7 (point)))
+        (should (equal source (buffer-string)))))))
+
+(ert-deftest inline-one-buffer-graphical-and-tty-windows ()
+  (dolist (org '(t nil))
+    (inline-test-buffer
+      (when org (org-mode))
+      (insert (if org "| A | B |\n|---+---|\n| x | y |\n" inline-test-source))
+      (goto-char 3)
+      (let ((native-tab (key-binding (kbd "TAB"))))
+        (unless org (emacsos--chat-present-markdown-1 1 (point-max)))
+        (let* ((gui (selected-window))
+               (tty (split-window-right))
+               (native-frame (symbol-function 'window-frame)))
+          (set-window-buffer tty (current-buffer))
+          (cl-letf (((symbol-function 'window-frame)
+                     (lambda (&optional window)
+                       (if (eq window tty) 'inline-test-tty
+                         (funcall native-frame window))))
+                    ((symbol-function 'display-graphic-p)
+                     (lambda (&optional display) (framep display))))
+            (emacsos-tables--refresh)
+            (should (= (if org 3 4) (length (emacsos-tables--overlays gui))))
+            (should-not (emacsos-tables--overlays tty))
+            (select-window tty) (goto-char 3)
+            (should (eq (key-binding (kbd "TAB")) native-tab))
+            (should-not (command-remapping 'org-self-insert-command))
+            (select-window gui) (goto-char 3)
+            (should (eq (key-binding (kbd "TAB")) 'emacsos-tables-edit))
+            (should (eq (command-remapping 'org-self-insert-command) 'emacsos-tables-edit))
+            (unless org
+              (emacsos-tables-edit)
+              (should (eq (key-binding (kbd "TAB")) 'emacsos-tables-next-cell))
+              (select-window tty) (goto-char 3)
+              (should (eq (key-binding (kbd "TAB")) native-tab)))))))))
 
 (ert-deftest inline-native-missing-glyph-columns-and-default-restoration ()
   "Native boxes retain character widths without changing source or defaults."

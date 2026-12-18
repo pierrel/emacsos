@@ -413,7 +413,8 @@ header. Each window uses its own width. When a grid cannot fit, its cells stack
 vertically. In editable tables, Tab reveals source in place; moving out restores
 presentation. Sent message tables remain read-only and styled. Stored text,
 copy, saving and export retain the literal source. Text terminals retain native
-Org styling. Org link labels in tables open through native Org handling.
+Org styling and Tab behavior, even when the same buffer also has a graphical
+view. Org link labels in graphical tables open through native Org handling.
 Presented tables use DejaVu Sans Mono for connected rules and matching cell
 metrics. Phone installation includes the font. On desktop, install it with the
 system font manager; if absent, Emacs substitutes another font and rule joins

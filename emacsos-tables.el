@@ -31,11 +31,19 @@
 (defvar emacsos-tables-mode)
 (defvar-local emacsos-tables--ranges nil)
 (defvar-local emacsos-tables--markdown-editing nil)
+(defvar-local emacsos-tables--revealed nil
+  "(WINDOW START END) markers of the table shown raw for editing, or nil.")
 (defvar emacsos-tables--edit-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "TAB") #'emacsos-tables-next-cell)
-    (define-key map [tab] #'emacsos-tables-next-cell)
-    map))
+  (let ((map (make-sparse-keymap))
+        (entry '(menu-item "" emacsos-tables-next-cell
+                 :filter (lambda (command)
+                           (and (eq (selected-window) (car emacsos-tables--revealed))
+                                (display-graphic-p (window-frame (selected-window)))
+                                command)))))
+    (define-key map (kbd "TAB") entry)
+    (define-key map [tab] entry)
+    map)
+  "Markdown cell motion in the graphical window showing editable source.")
 (add-to-list 'minor-mode-map-alist
              (cons 'emacsos-tables--markdown-editing emacsos-tables--edit-map))
 
@@ -63,8 +71,6 @@
   :type 'number)
 
 (defvar-local emacsos-tables--timer nil)
-(defvar-local emacsos-tables--revealed nil
-  "(WINDOW START END) markers of the table shown raw for editing, or nil.")
 (defvar-local emacsos-tables--hidden nil
   "Source markers of folded tables or rows awaiting visible presentation.")
 (defvar-local emacsos-tables--edited nil
@@ -494,10 +500,12 @@ Omitted bounds include narrowed-away source, so cleanup leaves no hidden copies.
     (font-lock-ensure beg end)))
 
 (defun emacsos-tables--render (window beg end)
-  "Draw the table from BEG to END inline at WINDOW width."
+  "Draw BEG..END inline at graphical WINDOW width; leave TTY source native."
   (emacsos-tables--clear window beg end)
-  (if (invisible-p beg)
-      (push (copy-marker beg) emacsos-tables--hidden)
+  (cond
+   ((not (display-graphic-p (window-frame window))) nil)
+   ((invisible-p beg) (push (copy-marker beg) emacsos-tables--hidden))
+   (t
     (emacsos-tables--fontify beg end)
     (when-let ((specs (emacsos-tables--layout
                        (emacsos-tables--parse beg end)
@@ -526,7 +534,7 @@ Omitted bounds include narrowed-away source, so cleanup leaves no hidden copies.
               (when sticky (overlay-put ov 'emacsos-tables-sticky sticky))
               (overlay-put ov 'keymap emacsos-tables-copy-map)
               (overlay-put ov 'evaporate t))
-            (forward-line 1)))))))
+            (forward-line 1))))))))
 
 (defun emacsos-tables--revealed-p (window beg)
   "Non-nil if the table starting at BEG is shown raw in WINDOW."
@@ -686,13 +694,18 @@ point leaves it."
     (message "Editing table; move out of it to wrap it again")))
 
 (defvar emacsos-tables-copy-map
-  (let ((map (make-sparse-keymap)))
+  (let ((map (make-sparse-keymap))
+        (entry '(menu-item "" emacsos-tables-edit
+                 :filter (lambda (command)
+                           (and (emacsos-tables--copy-near-point (selected-window))
+                                command)))))
+    ;; An overlay's window property scopes display, but not its keymap.
     (dolist (key '("RET" "<return>" "TAB" "<tab>"))
-      (define-key map (kbd key) #'emacsos-tables-edit))
-    (define-key map [remap self-insert-command] #'emacsos-tables-edit)
-    (define-key map [remap org-self-insert-command] #'emacsos-tables-edit)
+      (define-key map (kbd key) entry))
+    (define-key map [remap self-insert-command] entry)
+    (define-key map [remap org-self-insert-command] entry)
     map)
-  "Keys on a styled table: reveal editable source; keep read-only source styled.")
+  "Keys on the selected window's styled table; other views keep native keys.")
 
 (defcustom emacsos-tables-line-commands
   '((next-line . 1) (previous-line . -1))
