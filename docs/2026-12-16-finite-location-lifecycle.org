@@ -1,0 +1,72 @@
+#+title: Finite awake location collection
+#+date: 2026-12-16
+
+* Evidence and timing
+
+Quectel's [[https://www.quectel.com/content/uploads/2021/03/Quectel_EG25-G_Hardware_Design_V1.6.pdf#page=66][EG25-G Hardware Design V1.6]], section4.2/Table26, gives33seconds
+as typical autonomous cold-start TTFF under open sky. It is not a maximum or a
+promise of reception. The earlier20-second capture window was shorter than this
+published typical. The revised60-second fix-wait budget starts after enable is
+acknowledged; it is a deliberate finite budget, not a guaranteed fix time. No
+assistance-data download or modem reconfiguration is added.
+
+The installed [[https://raw.githubusercontent.com/linux-mobile-broadband/ModemManager/1.24.2/src/mm-iface-modem-location.c][ModemManager1.24.2 Location implementation]] starts Setup gathering
+without the modem operation lock or a caller cancellable, and updates Enabled
+before plugin completion. A client timeout/exit does not cancel the remote effect.
+The [[https://raw.githubusercontent.com/linux-mobile-broadband/ModemManager/1.24.2/src/plugins/quectel/mm-shared-quectel.c][Quectel helper]] has internal AT command timeouts, but can delegate sources to
+its QMI parent. Those command budgets exclude authorization/queueing and cannot
+be treated as an end-to-end Setup deadline. The helper therefore uses explicit
+local budgets: enable30seconds, location read at most2seconds within the remaining
+capture window, restoration8seconds. None establishes hardware-off certainty
+after an uncertain operation. API refresh defaults and cached NMEA sentences
+also do not establish a new fix; the accepted RMC must carry its own valid dated
+observation from the current burst.
+
+* Ownership and failure
+
+One OpenRC service owns the root collector and an exclusive process lock. Each
+burst holds the existing GNSS admission lock, persists admission before Setup,
+performs finite synchronous operations, and restores its captured cellular
+baseline in finally. Startup with unfinished state disables further acquisition.
+Native sleep admission independently pauses work and limits its cleanup wait to
+12seconds, preserving existing power/call/display policy. On uncertainty it
+persists a fault and allows sleep. Local process teardown and successful later
+restoration do not prove that a late enable cannot occur. That uncertainty stays
+sticky and requires supported reconciliation; automatic collection never clears
+it. This explicitly accepts possible hardware-on uncertainty in the fault case.
+
+Confirmed restoration releases GNSS ownership before any latest/history write or
+optional notification. These actions execute as the phone user with a separate
+bounded child lifetime. User-path publication/notification failures therefore
+cannot retain hardware ownership or the native-entry lock. The last good fix
+survives publication failure. OpenRC handles one owner and bounded local teardown;
+the former GLib callback state machine and UI-launched doas sampler are removed.
+Install/update stop the collector before replacing its code, and rollback restores
+the prior service file, enablement and running state. Private observation files
+are preserved.
+
+* Strictly optional message metadata
+
+Ordinary Send validates the text-only request first. It reads a bounded local,
+owned, private regular cache file without GPS/network acquisition. Missing,
+malformed, remote and special-file state is omitted. If the saved observation
+makes a valid text request too large, only location is dropped. Original
+observation time and existing request/replay identity remain unchanged.
+
+* Acceptance boundary
+
+Causal and virtual-phone controls establish software ownership, restart spacing,
+private-file behavior and ordinary message payloads. Linux freezes userspace
+processes during [[https://docs.kernel.org/power/freezing-of-tasks.html][system suspend]]; ordinary monotonic sleeping adds no wake alarm.
+These facts do not establish actual phone sleep residency, GNSS reception or
+battery consumption. A local software deadline is not a real-time kernel/storage
+guarantee. Physical acquisition, suspend/resume and battery acceptance belong to
+the operator. No valid physical position is established by an invalid RMC stream.
+
+* Historical supersessions
+
+Directly supersedes the phone-observation section of =docs/architecture.org= at
+commit47ac364:20-second capture, UI sampler and indefinitely retained callback
+ownership. The current architecture view now describes finite supervised
+ownership, post-ownership publication and explicit uncertainty. This note does
+not rewrite earlier dated records.

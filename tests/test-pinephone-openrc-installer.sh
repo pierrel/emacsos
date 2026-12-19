@@ -30,14 +30,14 @@ addgroup -S user
 adduser -S -D -H -h /home/user -s /bin/sh -G user user
 install -d -o user -g user -m 0700 /home/user /home/user/.cache \
     /home/user/.cache/emacsos-openrc-stage
-for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
-    openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
+for name in 99-emacsos-eg25-runtime-pm.rules openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
+    openrc-session openrc-session-power openrc-power-monitor openrc-location openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
     openrc-call-root openrc-sms-root openrc-network-root openrc-wifi-connect-root openrc-device-root openrc-doas.conf \
     openrc-chat-url openrc-assist-web-url \
     openrc-emacs-server.nft \
-    emacsos-ui.initd openrc-boot-mode waydroid-container.service \
+    emacsos-ui.initd emacsos-location.initd openrc-boot-mode waydroid-container.service \
     waydroid-container.conf \
     waydroid-container-wrapper; do
     install -o user -g user -m 0600 "/source/$name" \
@@ -99,6 +99,15 @@ printf '%s\n' '#!/bin/sh' \
     '  touch /tmp/modemmanager-running' \
     'elif [ "$1 $2" = "modemmanager stop" ]; then' \
     '  rm -f /tmp/modemmanager-running' \
+    'elif [ "$1 $2" = "emacsos-location status" ]; then' \
+    '  [ ! -e /tmp/location-stopping ] || exit 4' \
+    '  [ -e /tmp/emacsos-location-running ] && exit 0; exit 3' \
+    'elif [ "$1 $2" = "emacsos-location start" ]; then' \
+    '  if [ -e /tmp/fail-location-start-once ]; then rm -f /tmp/fail-location-start-once; exit 1; fi' \
+    '  touch /tmp/emacsos-location-running' \
+    'elif [ "$1 $2" = "emacsos-location stop" ]; then' \
+    '  [ ! -e /tmp/fail-location-stop ] || { touch /tmp/location-stopping; exit 1; }' \
+    '  rm -f /tmp/emacsos-location-running' \
     'elif [ "$1 $2" = "emacsos-ui status" ]; then' \
     '  [ -e /tmp/emacsos-ui-running ]; exit $?' \
     'elif [ "$1 $2" = "emacsos-ui start" ]; then' \
@@ -172,13 +181,15 @@ printf '%s\n' '#!/bin/sh' \
     '  "add seatd default") touch /tmp/seatd-enabled ;;' \
     '  "del seatd default") rm -f /tmp/seatd-enabled ;;' \
     '  "add emacsos-ui default") touch /tmp/emacsos-ui-enabled ;;' \
+    '  "add emacsos-location default") touch /tmp/emacsos-location-enabled ;;' \
+    '  "del emacsos-location default") [ -e /tmp/emacsos-location-enabled ] || exit 1; rm -f /tmp/emacsos-location-enabled ;;' \
     '  "del emacsos-ui default") rm -f /tmp/emacsos-ui-enabled ;;' \
     '  "add eg25-manager default") touch /tmp/eg25-manager-enabled ;;' \
     '  "del eg25-manager default") rm -f /tmp/eg25-manager-enabled ;;' \
     '  "add modemmanager default") touch /tmp/modemmanager-enabled ;;' \
     '  "del modemmanager default") rm -f /tmp/modemmanager-enabled ;;' \
     '  "show default ")' \
-    '    for service in seatd emacsos-ui eg25-manager modemmanager; do' \
+    '    for service in seatd emacsos-ui emacsos-location eg25-manager modemmanager; do' \
     '      [ ! -e "/tmp/$service-enabled" ] ||' \
     '        printf "%s\\n" " $service | default"' \
     '    done' \
@@ -291,7 +302,10 @@ printf '%s\n' '#!/bin/sh' \
     'esac' >/usr/bin/python3
 chmod 0755 /usr/bin/python3
 install -d -o root -g root -m 0750 /etc/doas.d
-install -d -o root -g root -m 0755 /etc/init.d /usr/local/sbin
+install -d -o root -g root -m 0755 /etc/init.d /usr/local/sbin /etc/udev/rules.d
+printf '%s\n' 'package-owned-rule' >/etc/udev/rules.d/80-modem-eg25.rules
+printf '%s\n' '#!/bin/sh' '[ "$*" = "control --reload-rules" ] || exit 1' 'echo reload >>/tmp/udev-reloads' 'if [ -s /tmp/fail-udev-reload-count ]; then n=$(cat /tmp/fail-udev-reload-count); if [ "$n" -gt 0 ]; then echo $((n - 1)) >/tmp/fail-udev-reload-count; exit 1; fi; fi'  'if [ -e /tmp/fail-udev-reload-once ]; then rm /tmp/fail-udev-reload-once; exit 1; fi' > /usr/bin/udevadm
+chmod 0755 /usr/bin/udevadm
 printf '%s\n' '#!/bin/sh' \
     'if [ -s /tmp/wvkbd-proof-case ]; then' \
     '  case $(cat /tmp/wvkbd-proof-case) in' \
@@ -336,6 +350,9 @@ if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=use
     exit 1
 fi
 grep -F 'native sleep dependency is not ready' /tmp/native-install-reject.out >/dev/null
+[ ! -e /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules ]
+[ "$(cat /etc/udev/rules.d/80-modem-eg25.rules)" = package-owned-rule ]
+[ ! -e /tmp/udev-reloads ]
 [ ! -e /etc/init.d/emacsos-ui ]
 ! grep -F 'rc-service emacsos-ui stop' /tmp/rc-service-log >/dev/null
 [ -x /usr/bin/python3 ] || { printf '%s\n' 'native preflight ran before Python bootstrap' >&2; exit 1; }
@@ -363,6 +380,8 @@ if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=use
     printf '%s\n' 'injected UI failure was accepted' >&2
     exit 1
 fi
+[ ! -e /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules ]
+[ -s /tmp/udev-reloads ]
 [ ! -e /etc/init.d/emacsos-ui ]
 [ ! -e /usr/local/share/emacsos-openrc ]
 [ ! -e /usr/local/sbin/emacsos-openrc-boot-mode ]
@@ -426,8 +445,8 @@ rm -f /tmp/fail-ui-stuck
 rc-service emacsos-ui stop >/dev/null
 rm -rf /var/lib/emacsos-openrc-state /usr/local/share/emacsos-openrc \
     /var/lib/emacsos-lab /etc/emacsos-openrc
-rm -f /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf \
-    /etc/init.d/emacsos-ui \
+rm -f /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf \
+    /etc/init.d/emacsos-ui /etc/init.d/emacsos-location \
     /etc/dbus-1/system.d/99-emacsos-waydroid.conf \
     /usr/local/share/dbus-1/system-services/id.waydro.Container.service \
     /usr/local/libexec/emacsos-waydroid-container \
@@ -520,6 +539,9 @@ fi
 [ -f /etc/dbus-1/system.d/99-emacsos-waydroid.conf ]
 [ -x /usr/local/libexec/emacsos-waydroid-container ]
 cmp -s /source/openrc-wireplumber.conf /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
+cmp -s /source/99-emacsos-eg25-runtime-pm.rules /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
+[ "$(stat -c '%U:%G:%a:%h:%F' /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules)" = 'root:root:644:1:regular file' ]
+[ "$(cat /etc/udev/rules.d/80-modem-eg25.rules)" = package-owned-rule ]
 cmp -s /source/openrc-doas.conf /etc/doas.d/95-emacsos-ui.conf
 [ "$(stat -c '%U:%G:%a:%h:%F' /etc/doas.d/95-emacsos-ui.conf)" = \
     'root:root:600:1:regular file' ]
@@ -674,12 +696,16 @@ if grep -F 'rc-service emacsos-ui stop' /tmp/rc-service-log >/dev/null; then
     exit 1
 fi
 
+printf '%s\n' prior-runtime-policy >/etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
+reloads_before=$(wc -l </tmp/udev-reloads)
 touch /tmp/fail-ui-once
 if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
     /bin/sh /tmp/openrc-update-root >/dev/null 2>&1; then
     printf '%s\n' 'injected legacy migration failure was accepted' >&2
     exit 1
 fi
+[ "$(cat /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules)" = prior-runtime-policy ]
+[ "$(wc -l </tmp/udev-reloads)" -ge "$((reloads_before + 2))" ]
 [ -x /usr/local/sbin/emacsos-openrc-suspend ]
 [ ! -e /etc/doas.d/95-emacsos-ui-suspend.conf ]
 [ -f /etc/doas.d/95-emacsos-ui.conf ]
@@ -752,9 +778,52 @@ cmp -s /source/openrc-session-power \
     /usr/local/share/emacsos-openrc/session-power
 grep -F 'ip saddr 198.51.100.10 tcp dport 8766' \
     /etc/nftables.d/49-emacsos-callback.nft >/dev/null
+cmp -s /source/99-emacsos-eg25-runtime-pm.rules /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
 [ ! -e /etc/nftables.d/95-emacsos-callback.nft ]
 [ -x /usr/local/sbin/emacsos-openrc-suspend ]
 [ ! -e /etc/doas.d/95-emacsos-ui-suspend.conf ]
+
+# A failed reload rolls a newly introduced rule back to absence and reloads
+# the restored configuration without touching the vendor policy.
+rm /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
+reloads_before=$(wc -l </tmp/udev-reloads)
+touch /tmp/fail-udev-reload-once
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-update-root >/tmp/update-udev-reject.out 2>&1; then
+    printf '%s\n' 'failed udev reload was accepted' >&2
+    exit 1
+fi
+[ ! -e /tmp/fail-udev-reload-once ]
+[ ! -e /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules ]
+[ "$(wc -l </tmp/udev-reloads)" -eq "$((reloads_before + 2))" ]
+[ "$(cat /etc/udev/rules.d/80-modem-eg25.rules)" = package-owned-rule ]
+[ -f /run/emacsos-ui/ready ]
+install -o root -g root -m 0644 /source/99-emacsos-eg25-runtime-pm.rules \
+    /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
+
+# Failure of both reloads retains recovery evidence after restoring all files.
+authority_before=$(sha256sum /etc/doas.d/95-emacsos-ui.conf)
+backups_before=$(find /var/tmp -maxdepth 1 -type d -name 'emacsos-openrc-backup.*' | wc -l)
+printf '%s\n' 2 >/tmp/fail-udev-reload-count
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-update-root >/tmp/update-udev-double-reject.out 2>&1; then
+    printf '%s\n' 'double failed udev reload was accepted' >&2
+    exit 1
+fi
+[ "$(cat /tmp/fail-udev-reload-count)" = 0 ]
+[ "$authority_before" = "$(sha256sum /etc/doas.d/95-emacsos-ui.conf)" ]
+cmp -s /source/99-emacsos-eg25-runtime-pm.rules \
+    /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
+[ -f /run/emacsos-ui/ready ]
+grep -F 'rollback udev reload failed' /tmp/update-udev-double-reject.out >/dev/null
+grep -F 'rollback backup retained at /var/tmp/emacsos-openrc-backup.' \
+    /tmp/update-udev-double-reject.out >/dev/null
+[ "$(find /var/tmp -maxdepth 1 -type d -name 'emacsos-openrc-backup.*' | wc -l)" -eq "$((backups_before + 1))" ]
+retained_backup=$(sed -n 's|^emacsos-openrc-update: rollback backup retained at \(/var/tmp/emacsos-openrc-backup\.[A-Za-z0-9]*\)$|\1|p' /tmp/update-udev-double-reject.out)
+[ -d "$retained_backup" ]
+cmp -s "$retained_backup/95-emacsos-ui.conf" /etc/doas.d/95-emacsos-ui.conf
+rm -rf -- "$retained_backup"
+rm /tmp/fail-udev-reload-count
 
 # A signal after same-directory mktemp but before installation must use the
 # updater's outer cleanup without stopping the UI or leaving a root temp.
@@ -1135,6 +1204,54 @@ grep -F 'rollback backup retained at /var/tmp/emacsos-openrc-backup.' \
 rm -rf /var/lib/emacsos-lab/EMACSOS-COMMANDS.org /var/tmp/emacsos-openrc-backup.*
 install -o emacsos-lab -g emacsos-lab -m 0600 /repo/EMACSOS-COMMANDS.org \
     /var/lib/emacsos-lab/EMACSOS-COMMANDS.org
+
+# Rollback restores a running service even when it was not in the default runlevel.
+rc-update del emacsos-location default
+touch /tmp/fail-location-start-once
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-update-root >/tmp/update-location-disabled.out 2>&1; then
+    printf '%s\n' 'disabled collector rollback failure was accepted' >&2
+    exit 1
+fi
+[ -e /tmp/emacsos-location-running ]
+[ ! -e /tmp/emacsos-location-enabled ]
+# First introduction failure removes the added service without deleting an absent link.
+rc-service emacsos-location stop
+mv /etc/init.d/emacsos-location /tmp/previous-location-service
+touch /tmp/fail-location-start-once
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-update-root >/tmp/update-location-introduction.out 2>&1; then
+    printf '%s\n' 'new collector introduction failure was accepted' >&2
+    exit 1
+fi
+[ ! -e /etc/init.d/emacsos-location ]
+[ ! -e /tmp/emacsos-location-running ]
+[ ! -e /tmp/emacsos-location-enabled ]
+mv /tmp/previous-location-service /etc/init.d/emacsos-location
+rc-service emacsos-location start
+rc-update add emacsos-location default
+
+# A failed new collector start restores the previous service and installed payload.
+location_before=$(sha256sum /usr/local/share/emacsos-openrc/location)
+touch /tmp/fail-location-start-once
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-update-root >/tmp/update-location-start.out 2>&1; then
+    printf '%s\n' 'failed collector start was accepted' >&2
+    exit 1
+fi
+grep -F 'updated location service did not start' /tmp/update-location-start.out >/dev/null
+[ "$location_before" = "$(sha256sum /usr/local/share/emacsos-openrc/location)" ]
+[ -e /tmp/emacsos-location-running ]
+[ -e /tmp/emacsos-location-enabled ]
+# A collector that cannot stop prevents payload mutation.
+touch /tmp/fail-location-stop
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-update-root >/tmp/update-location-stop.out 2>&1; then
+    printf '%s\n' 'active collector update was accepted' >&2
+    exit 1
+fi
+[ "$location_before" = "$(sha256sum /usr/local/share/emacsos-openrc/location)" ]
+rm -f /tmp/fail-location-stop /tmp/location-stopping
 
 printf '%s\n' old-session-stop >/usr/local/share/emacsos-openrc/session
 touch /tmp/fail-ui-once-and-leak

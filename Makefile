@@ -53,6 +53,7 @@ test-pinephone-scripts:
 	tests/test-pinephone-openrc-power.sh
 	tests/test-pinephone-native-dependency.sh
 	tests/test-pinephone-suspend-policy.sh
+	tests/test-pinephone-location.sh
 	python3 tests/test-pinephone-openrc-power-startup.py
 	python3 tests/test-pinephone-openrc-session.py
 	python3 tests/test-virtual-phone-operate.py

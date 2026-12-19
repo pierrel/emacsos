@@ -1380,6 +1380,49 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
   (advice-add 'calendar-end-of-month :override #'emacsos-pinephone-calendar-end-of-month)
   (add-hook 'calendar-mode-hook #'emacsos-pinephone-calendar-mode))
 
+(defvar emacsos-pinephone--location-fault-file
+  "/var/lib/emacsos-lab/.local/state/emacsos-location/disabled"
+  "Current private fault marker; recorded notification history is separate.")
+
+(defvar emacsos-pinephone--location-fault-recorded nil
+  "Identity of the current fault episode already added to notification history.")
+
+(defun emacsos-pinephone-location-status ()
+  "Show the persistent local tracking fault without acquiring a location."
+  (interactive)
+  (message (if (file-exists-p emacsos-pinephone--location-fault-file)
+               "Location tracking disabled: GPS shutdown unconfirmed; saved fix preserved"
+             "Location tracking has no recorded cleanup fault")))
+
+(defun emacsos-pinephone-location-fault-sync ()
+  "Record each fault episode once, preserving earlier notification history."
+  (if (not (file-exists-p emacsos-pinephone--location-fault-file))
+      (setq emacsos-pinephone--location-fault-recorded nil)
+    (let ((identity
+           (condition-case nil
+               (when (and (not (file-symlink-p emacsos-pinephone--location-fault-file))
+                          (file-regular-p emacsos-pinephone--location-fault-file)
+                          (<= (file-attribute-size
+                               (file-attributes emacsos-pinephone--location-fault-file)) 256))
+                 (with-temp-buffer
+                   (insert-file-contents emacsos-pinephone--location-fault-file nil 0 256)
+                   (let ((id (alist-get 'id (json-parse-buffer :object-type 'alist))))
+                     (skip-chars-forward " \t\r\n")
+                     (when (and (eobp) (stringp id)
+                                (string-match-p "\\`[0-9a-f]\\{32\\}\\'" id))
+                       (concat "cleanup-unconfirmed:" id)))))
+             (error nil))))
+      ;; A legacy or unreadable marker still reports the existing fault.
+      (setq identity (or identity "cleanup-unconfirmed"))
+      (unless (equal identity emacsos-pinephone--location-fault-recorded)
+        (condition-case nil
+            (progn
+              (emacsos-notifications--record
+               'location "Location tracking disabled: GPS shutdown unconfirmed; saved fix preserved"
+               "recorded" identity)
+              (setq emacsos-pinephone--location-fault-recorded identity))
+          (error nil))))))
+
 (defun emacsos-pinephone-initial-buffer ()
   "Prepare chat and return the native Assist list without changing caller windows."
   (emacsos--chat-buffer)
@@ -1421,7 +1464,9 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
                 (insert-file-contents url-file)
                 (string-trim (buffer-string)))
             "https://assist.invalid/api/v1/phone")))
-  (setq emacsos-assist-web-ca-file "/etc/emacsos-openrc/assist-web-ca.pem")
+  (setq emacsos-assist-web-ca-file "/etc/emacsos-openrc/assist-web-ca.pem"
+        emacsos-assist-web-location-file
+        "/var/lib/emacsos-lab/.local/state/emacsos-location/latest.json")
   (defvar emacsos-agent-file "/var/lib/emacsos-lab/.emacs.d/emacsos/agent.el"
     "Persistent agent configuration applied by Assist.")
   (require 'server)
@@ -1433,6 +1478,8 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
   (server-start)
   (require 'phone-assist-notifications)
   (emacsos-phone-notifications-start)
+  (emacsos-pinephone-location-fault-sync)
+  (run-at-time 30 30 #'emacsos-pinephone-location-fault-sync)
   (require 'os)
   (add-hook 'emacsos-call-sms-added-functions #'emacsos-pinephone-sms-added)
   (emacsos-pinephone-register-sms-completion)

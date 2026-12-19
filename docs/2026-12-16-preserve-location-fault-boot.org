@@ -1,0 +1,26 @@
+#+title: Preserve location fault provenance across startup
+#+date: 2026-12-16
+
+* Startup and explicit reconciliation
+
+A power loss can leave an unfinished lifecycle record before its disabled marker
+is published. Startup must latch that uncertainty without replacing the record's
+originating boot. Otherwise the explicit earlier-boot reconciliation command
+mistakes this old unfinished operation for a current-boot caller and refuses it.
+Only clean, unlatched state migrates to the new boot automatically.
+
+The causal control creates an unfinished old-boot record with no latch, runs
+startup on a new boot, and then performs explicit acknowledged enable/restore
+reconciliation through the controlled provider. The latch remains until that
+operation succeeds. A second control preserves an already latched old-boot
+record even when its phase is off. Existing clean new-boot spacing controls still
+require 300 awake seconds. These tests do not identify the original physical
+failure or establish a real fix, modem shutdown, sleep residency or battery use.
+
+* Historical supersessions
+
+Directly supplements the startup boundary of
+=2026-12-16-location-fault-reconciliation.org=, section Privileged operator
+procedure: startup preserves old fault provenance; only explicit admitted
+reconciliation consumes it. The earlier record and its hardware uncertainty
+limits remain unchanged.

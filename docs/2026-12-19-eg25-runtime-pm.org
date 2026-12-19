@@ -1,0 +1,39 @@
+#+title: EG25 USB runtime power policy
+#+date: 2026-12-19
+
+* Device policy
+
+The OpenRC installer and updater install
+=99-emacsos-eg25-runtime-pm.rules= in =/etc/udev/rules.d/= and reload udev
+rules. It matches only USB devices with vendor/product =2c7c:0125= on add or
+change and sets =power/control= to =on=. The package-owned
+=80-modem-eg25.rules= remains untouched. The updater backs up the local rule. When rollback establishes UI
+quiescence, it restores the previous contents, or removes the rule if absent,
+and reloads the rules. Otherwise it retains recovery files for operator
+recovery. A failed rollback reload also retains the backup after restoring files. Reloading rules alone does not change an already
+attached device. Applying a targeted change event and checking its current
+policy are operator deployment steps after any temporary policy owner exits.
+
+This addresses a demonstrated runtime-resume failure path: a private kernel
+trace recorded =hub_port_logical_disconnect= called from =usb_port_resume=,
+followed by USB disconnect, including a recurrence between GPS acquisitions.
+One controlled runtime-on ordinary acquisition subsequently restored its
+cellular-only baseline with the same USB attachment and no fault. These
+observations support the scoped policy; they do not establish reception or a
+saved GPS fix. A subsequent ordinary cycle also succeeded after restoring
+=auto=, so intermittent failure and reboot-related confounds remain.
+
+The [[https://www.kernel.org/doc/html/latest/driver-api/usb/power-management.html][kernel USB power contract]] defines =on= as resumed with autosuspend
+forbidden, while still allowing system suspend. The collector's awake cadence,
+GNSS ownership, call checks, and bounded native sleep cleanup are unchanged.
+Physical sleep/resume, battery cost, RF reception, genuine saved observations,
+and ordinary Assist consumption still require handset acceptance. A virtual
+phone can verify configuration installation, reload and rollback, plus its
+ordinary UI; it cannot demonstrate EG25 runtime behavior.
+
+* Historical supersessions
+
+This adds a USB transport policy to the implementation described in
+[[file:2026-12-17-location-qmi-restore-budget.org][2026-12-17-location-qmi-restore-budget.org]]. It does not change that
+amendment's restoration deadline or turn a deadline into proof of hardware
+shutdown.

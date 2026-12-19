@@ -5470,3 +5470,161 @@ server clears only flags for a view that is still current."
     (should-not contacted)
     (should (equal problem "Assist Web JSON text must be valid UTF-8"))
     (should-not (string-match-p "synthetic-private-token" problem))))
+
+(ert-deftest test-assist-web-saved-location-on-ordinary-send ()
+  "A synthetic old fix rides the normal send without refreshing its timestamp."
+  (let* ((emacsos-assist-web-location-file (make-temp-file "phone-fix"))
+         (emacsos-assist-web-cache-directory (make-temp-file "phone-send" t))
+         (emacsos--assist-active-surface nil)
+         (fix '((lat . 12.5) (lon . 34.5)
+                (observed_at . "2026-12-01T12:00:00+00:00")))
+         payload)
+    (unwind-protect
+        (progn
+          (with-temp-file emacsos-assist-web-location-file (insert (json-encode fix)))
+          (set-file-modes emacsos-assist-web-location-file #o600)
+          (with-temp-buffer
+            (emacsos-assist-web-mode)
+            (setq emacsos-assist-web--thread-id "thread-1")
+            (emacsos-assist-web--render test-assist-web--snapshot)
+            (emacsos-assist-web--replace-input "Where am I?")
+            (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                       (lambda (_method _path data _callback &rest _) (setq payload data))))
+              (emacsos-assist-web-send))
+            (should (equal (alist-get 'message payload) "Where am I?"))
+            (should (equal (alist-get 'location payload) fix)))
+          (delete-file emacsos-assist-web-location-file)
+          (should-not (emacsos-assist-web--saved-location)))
+      (when (file-exists-p emacsos-assist-web-location-file)
+        (delete-file emacsos-assist-web-location-file))
+      (delete-directory emacsos-assist-web-cache-directory t))))
+
+(ert-deftest test-assist-web-invalid-saved-location-is-ignored ()
+  (let ((emacsos-assist-web-location-file (make-temp-file "phone-fix")))
+    (unwind-protect
+        (dolist (stamp '("TbadZ" "2026-99-99T12:00:00Z"
+                         "2026-02-30T12:00:00Z" "2026-12-01T12:00:00"))
+          (with-temp-file emacsos-assist-web-location-file
+            (insert (json-encode `((lat . 12.5) (lon . 34.5) (observed_at . ,stamp)))))
+          (set-file-modes emacsos-assist-web-location-file #o600)
+          (should-not (emacsos-assist-web--saved-location)))
+      (delete-file emacsos-assist-web-location-file))))
+
+(ert-deftest test-assist-web-location-counted-in-message-size ()
+  (let ((text (make-string 21990 ?中))
+        (fix '((lat . 12.5) (lon . 34.5)
+               (observed_at . "2026-12-01T12:00:00+00:00"))))
+    (should (emacsos-assist-web--message-fits-p text "thread-1"))
+    (should-not (emacsos-assist-web--message-fits-p text "thread-1" fix))))
+
+(ert-deftest test-assist-web-remote-location-never-touches-filesystem ()
+  "Absolute or relative remote cache paths cannot initiate file access."
+  (dolist (case '(("/ssh:location-fixture.invalid:/tmp/fix.json" "/")
+                  ("fix.json" "/ssh:location-fixture.invalid:/tmp/")))
+    (let ((emacsos-assist-web-location-file (car case))
+          (default-directory (cadr case))
+          (reads 0))
+      (cl-letf (((symbol-function 'file-attributes)
+                 (lambda (&rest _) (cl-incf reads) (error "Remote access attempted"))))
+        (should-not (emacsos-assist-web--saved-location)))
+      (should (= reads 0)))))
+
+(ert-deftest test-assist-web-location-requires-one-complete-json-record ()
+  "Trailing JSON whitespace is valid; garbage and a second record are omitted."
+  (let* ((directory (make-temp-file "phone-fix" t))
+         (default-directory (file-name-as-directory directory))
+         (emacsos-assist-web-location-file "fix.json")
+        (fix '((lat . 12.5) (lon . 34.5) (observed_at . "2026-12-16T12:00:00Z"))))
+    (unwind-protect
+        (dolist (suffix '("\n \t\r\n" "garbage" " {}" "\nnull"))
+          (with-temp-file emacsos-assist-web-location-file
+            (insert (json-encode fix) suffix))
+          (set-file-modes emacsos-assist-web-location-file #o600)
+          (if (equal suffix "\n \t\r\n")
+              (should (equal (emacsos-assist-web--saved-location) fix))
+            (should-not (emacsos-assist-web--saved-location))))
+      (delete-directory directory t))))
+
+(ert-deftest test-assist-web-unchanged-retry-omits-new-cache-after-restore ()
+  "An unknown acceptance keeps its key and original observation after cache updates."
+  (let ((emacsos-assist-web-cache-directory (make-temp-file "location-retry" t))
+        (emacsos-assist-web-location-file (make-temp-file "location-fix"))
+        (emacsos--assist-active-surface nil)
+        payloads keys)
+    (unwind-protect
+        (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                   (lambda (_method _path data callback &rest _)
+                     (push data payloads)
+                     (push (plist-get emacsos-assist-web--http-draft :key) keys)
+                     (funcall callback nil "Acceptance unknown"))))
+          (with-temp-file emacsos-assist-web-location-file
+            (insert "{\"lat\":12.5,\"lon\":34.5,\"observed_at\":\"2026-12-16T12:00:00Z\"}"))
+          (set-file-modes emacsos-assist-web-location-file #o600)
+          (with-temp-buffer
+            (emacsos-assist-web-mode)
+            (setq emacsos-assist-web--thread-id "thread-1")
+            (emacsos-assist-web--render test-assist-web--snapshot)
+            (emacsos-assist-web--replace-input "Where am I?")
+            (emacsos-assist-web-send)
+            (should (alist-get 'location (car payloads))))
+          (with-temp-file emacsos-assist-web-location-file
+            (insert "{\"lat\":13.5,\"lon\":34.5,\"observed_at\":\"2026-12-16T12:05:00Z\"}"))
+          (set-file-modes emacsos-assist-web-location-file #o600)
+          (with-temp-buffer
+            (emacsos-assist-web-mode)
+            (setq emacsos-assist-web--thread-id "thread-1")
+            (emacsos-assist-web--write-prompt)
+            (emacsos-assist-web--restore-draft)
+            (should (equal (emacsos-assist-web--input) "Where am I?"))
+            (emacsos-assist-web-send)
+            (should-not (alist-get 'location (car payloads))))
+          (should (equal (car keys) (cadr keys))))
+      (delete-file emacsos-assist-web-location-file)
+      (delete-directory emacsos-assist-web-cache-directory t))))
+
+(ert-deftest test-assist-web-fifo-location-is-omitted-before-open ()
+  "An optional FIFO cache cannot block ordinary Send."
+  (let ((emacsos-assist-web-location-file (make-temp-file "location-fifo")))
+    (delete-file emacsos-assist-web-location-file)
+    (unwind-protect
+        (progn
+          (should (zerop (call-process "mkfifo" nil nil nil emacsos-assist-web-location-file)))
+          (set-file-modes emacsos-assist-web-location-file #o600)
+          (should-not (emacsos-assist-web--saved-location)))
+      (delete-file emacsos-assist-web-location-file))))
+
+(ert-deftest test-assist-web-optional-location-cannot-reject-valid-text ()
+  "Drop oversized metadata; retain text validation and the ordinary request identity."
+  (let ((emacsos-assist-web-cache-directory (make-temp-file "location-size" t))
+        (emacsos-assist-web-location-file (make-temp-file "location-fix"))
+        (emacsos--assist-active-surface nil)
+        payloads)
+    (unwind-protect
+        (progn
+          (with-temp-file emacsos-assist-web-location-file
+            (insert "{\"lat\":12.5,\"lon\":34.5,\"observed_at\":\"2026-12-16T12:00:00Z\"}"))
+          (set-file-modes emacsos-assist-web-location-file #o600)
+          (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                     (lambda (_method _path data _callback &rest _) (push data payloads))))
+            (with-temp-buffer
+              (emacsos-assist-web-mode)
+              (setq emacsos-assist-web--thread-id "thread-1")
+              (emacsos-assist-web--render test-assist-web--snapshot)
+              (let ((text (make-string 21990 ?中)))
+                (should (emacsos-assist-web--message-fits-p text "thread-1"))
+                (should-not (emacsos-assist-web--message-fits-p
+                             text "thread-1" (emacsos-assist-web--saved-location)))
+                (emacsos-assist-web--replace-input text)
+                (emacsos-assist-web-send)
+                (should (equal (alist-get 'message (car payloads)) text))
+                (should-not (alist-get 'location (car payloads)))
+                (should (plist-get emacsos-assist-web--http-draft :key))))
+            (with-temp-buffer
+              (emacsos-assist-web-mode)
+              (setq emacsos-assist-web--thread-id "thread-1")
+              (emacsos-assist-web--render test-assist-web--snapshot)
+              (emacsos-assist-web--replace-input (make-string 64001 ?a))
+              (emacsos-assist-web-send)
+              (should (= (length payloads) 1)))))
+      (delete-file emacsos-assist-web-location-file)
+      (delete-directory emacsos-assist-web-cache-directory t))))
