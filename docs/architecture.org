@@ -142,7 +142,9 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
 - *E12 ModemManager.* The helper reads incoming SMS and sends outgoing SMS
   through ModemManager D-Bus. [[file:../phone-call.el][phone-call.el]] also
   observes call signals and provides the human call UI. This modem service is
-  outside the EmacsOS repository.
+  outside the EmacsOS repository. The existing OS udev boundary installs a
+  scoped [[file:2026-12-19-eg25-runtime-pm.org][EG25 USB runtime power policy]], preventing runtime autosuspend for
+  that device while preserving native system-sleep admission.
 - *E13 SMS journal.* The helper's private SQLite =messages= table records
   incoming receipts, outgoing attempts/status and handoff acknowledgment.
   [[file:../deploy/pinephone/openrc-sms-root][=journal= and

@@ -11,7 +11,7 @@ snapshot=
 reference_tmp=
 doas_tmp=
 lock=/run/emacsos-openrc-install.lock
-manifest_hash=aecd0ed495e0a3bc1728a6624a3e9ccf1ba22a6a6684e077236d18f6dd076354
+manifest_hash=26e9dab4822e55eeac2689c47cc69f3ecf39a9c68096e057e1967d32b12adcf7
 committed=0
 mutating=0
 lab_group_created=0
@@ -151,6 +151,9 @@ cleanup() {
                     rm -f -- /etc/nftables.d/49-emacsos-callback.nft
                     /usr/sbin/nft -f /etc/nftables.nft >/dev/null 2>&1 || true
                 fi
+                rm -f -- /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
+                timeout -s TERM -k 1 10 udevadm control --reload-rules >/dev/null 2>&1 ||
+                    printf '%s\n' 'emacsos-openrc-install: rollback udev reload failed' >&2
                 rm -f -- /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf \
                     /etc/init.d/emacsos-ui /etc/init.d/emacsos-location \
                     /etc/dbus-1/system.d/99-emacsos-waydroid.conf \
@@ -232,7 +235,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
     [ -e "$path" ] || [ -L "$path" ] || continue
     name=${path##*/}
     case $name in
-        openrc-runtime|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-location|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|emacsos-location.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
+        openrc-runtime|99-emacsos-eg25-runtime-pm.rules|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-location|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|emacsos-location.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
         *) fail "unexpected staged file: $name" ;;
     esac
     [ -f "$path" ] && [ ! -L "$path" ] || fail "unsafe staged file: $name"
@@ -246,12 +249,12 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
         fail "oversized staged file: $name"
     count=$((count + 1))
 done
-[ "$count" -eq 57 ] || fail 'staging directory is incomplete'
+[ "$count" -eq 58 ] || fail 'staging directory is incomplete'
 
 snapshot=$(mktemp -d /var/tmp/emacsos-openrc-install.XXXXXX)
 chown root:root "$snapshot"
 chmod 0700 "$snapshot"
-for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
+for name in 99-emacsos-eg25-runtime-pm.rules openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
     openrc-session openrc-session-power openrc-power-monitor openrc-location openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
@@ -380,6 +383,8 @@ fi
     fail 'keyboard launcher already exists'
 [ ! -e /var/lib/emacsos-lab ] && [ ! -L /var/lib/emacsos-lab ] ||
     fail 'emacsos-lab account home already exists'
+[ ! -e /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules ] && [ ! -L /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules ] ||
+    fail 'EG25 runtime policy already exists'
 [ ! -e /etc/doas.d/95-emacsos-ui.conf ] &&
     [ ! -L /etc/doas.d/95-emacsos-ui.conf ] || fail 'UI privilege rule already exists'
 [ ! -e /etc/doas.d/95-emacsos-ui-suspend.conf ] &&
@@ -426,7 +431,8 @@ done
 /usr/bin/python3 -I -c 'import dbus, sqlite3, requests, yaml' || fail 'SMS Python dependencies are absent'
 timeout -s TERM -k 1 15 /usr/bin/python3 -I "$snapshot/openrc-power-monitor" provider-check ||
     fail 'native sleep dependency is not ready'
-for directory in /usr /usr/local /usr/local/sbin /etc /etc/doas.d; do
+command -v udevadm >/dev/null || fail 'udevadm is absent'
+for directory in /usr /usr/local /usr/local/sbin /etc /etc/doas.d /etc/udev /etc/udev/rules.d; do
     check_safe_root_directory "$directory"
 done
 [ -d /etc/doas.d ] && [ ! -L /etc/doas.d ] || fail 'unsafe doas directory'
@@ -486,6 +492,9 @@ else
 fi
 . "$snapshot/openrc-runtime"
 install_runtime "$snapshot"
+install -o root -g root -m 0644 "$snapshot/99-emacsos-eg25-runtime-pm.rules" /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
+cmp -s "$snapshot/99-emacsos-eg25-runtime-pm.rules" /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
+timeout -s TERM -k 1 10 udevadm control --reload-rules
 for directory in /etc/wireplumber /etc/wireplumber/wireplumber.conf.d; do
     [ -d "$directory" ] || install -d -o root -g root -m 0755 "$directory"
 done

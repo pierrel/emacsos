@@ -85,6 +85,7 @@ scp -q "$@" \
     "$deploy_dir/openrc-network-root" \
     "$deploy_dir/openrc-wifi-connect-root" \
     "$deploy_dir/openrc-device-root" \
+    "$deploy_dir/99-emacsos-eg25-runtime-pm.rules" \
     "$deploy_dir/openrc-doas.conf" \
     "$deploy_dir/openrc-chat-url" \
     "$deploy_dir/openrc-assist-web-url" \
