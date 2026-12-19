@@ -18,19 +18,23 @@ lock=/run/emacsos-openrc-install.lock
 boot_lock=/run/emacsos-openrc-boot-mode.lock
 wvkbd_legacy_lock=/run/wvkbd-emacos-install.lock
 wvkbd_lock=/run/wvkbd-emacsos-install.lock
-manifest_hash=3429782acfa5f7c9df2d4de94fdf032a81b7e56e63abe16308d8bf04086dd76d
+manifest_hash=1b903ad6471efc0f8c8ae70995041037cb02d59cfa44ed1da8c24e141c71567e
 mutating=0
 committed=0
 restart_only=0
 reference_restore_failed=0
 helper_restore_failed=0
+udev_restore_failed=0
 config_dir_created=0
 token_parent_dir_created=0
 token_config_dir_created=0
 keyboard_notice_dir_created=0
 bootstrap_helper_replaced=0
+location_was_running=0
+location_was_enabled=0
 service_cgroup=/sys/fs/cgroup/openrc.emacsos-ui
 backup_pairs='
+99-emacsos-eg25-runtime-pm.rules:/etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
 inter.ttf:/usr/local/share/emacsos-openrc/inter.ttf
 inter-OFL.txt:/usr/local/share/emacsos-openrc/inter-OFL.txt
 jetbrains-mono.ttf:/usr/local/share/emacsos-openrc/jetbrains-mono.ttf
@@ -43,6 +47,7 @@ openrc-sway.config:/usr/local/share/emacsos-openrc/sway.config
 openrc-wireplumber.conf:/etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
 openrc-session:/usr/local/share/emacsos-openrc/session
 openrc-power-monitor:/usr/local/share/emacsos-openrc/power-monitor
+openrc-location:/usr/local/share/emacsos-openrc/location
 openrc-session-power:/usr/local/share/emacsos-openrc/session-power
 openrc-process-group:/usr/local/share/emacsos-openrc/process-group
 os.el:/usr/local/share/emacsos-openrc/os.el
@@ -70,6 +75,7 @@ emacsos-wvkbd-launch:/usr/local/libexec/emacsos-wvkbd-launch
 openrc-suspend-root:/usr/local/sbin/emacsos-openrc-suspend
 wvkbd-transaction-root:/usr/local/sbin/emacsos-wvkbd-transaction
 emacsos-ui.initd:/etc/init.d/emacsos-ui
+emacsos-location.initd:/etc/init.d/emacsos-location
 openrc-boot-mode:/usr/local/sbin/emacsos-openrc-boot-mode
 openrc-call-root:/usr/local/sbin/emacsos-openrc-call
 openrc-sms-root:/usr/local/sbin/emacsos-openrc-sms
@@ -282,9 +288,10 @@ preflight_backup_sources() {
 }
 
 preflight_destination_directories() {
+    command -v udevadm >/dev/null || fail 'udevadm is absent'
     for directory in /usr/local/bin /usr/local/libexec /usr/local/share \
         /usr/local/share/emacsos-openrc /usr/local/sbin /etc/init.d \
-        /etc/nftables.d; do
+        /etc/nftables.d /etc/udev /etc/udev/rules.d; do
         [ -d "$directory" ] && [ ! -L "$directory" ] &&
             [ "$(stat -c '%U:%G:%a:%F' "$directory")" = \
                 'root:root:755:directory' ] ||
@@ -453,7 +460,35 @@ reconcile_untracked_ui() {
     cgroup_empty && no_lab_processes && remove_runtime
 }
 
+stop_location() {
+    [ -e /etc/init.d/emacsos-location ] || return 0
+    timeout -s TERM -k 2 16 rc-service emacsos-location stop 6>&- 7>&- 8>&- 9>&- || true
+    if rc_service emacsos-location status >/dev/null 2>&1; then
+        return 1
+    else
+        location_status=$?
+        [ "$location_status" -eq 3 ]
+    fi
+}
+
+start_location() {
+    timeout -s TERM -k 2 16 rc-service emacsos-location start 6>&- 7>&- 8>&- 9>&- || return 1
+    rc_service emacsos-location status >/dev/null 2>&1 || return 1
+    rc-update add emacsos-location default
+}
+
+restore_location_service() {
+    if [ "$location_was_enabled" -eq 1 ]; then
+        rc-update add emacsos-location default >/dev/null 2>&1 || return 1
+    elif rc-update show default | awk '$1 == "emacsos-location" { found=1 } END { exit !found }'; then
+        rc-update del emacsos-location default >/dev/null 2>&1 || return 1
+    fi
+    [ "$location_was_running" -eq 0 ] ||
+        timeout -s TERM -k 2 16 rc-service emacsos-location start 6>&- 7>&- 8>&- 9>&-
+}
+
 stop_ui() {
+    stop_location || return 1
     timeout -s TERM -k 5 30 env -u EMACSOS_WVKBD_CANDIDATE_SHA256 \
         rc-service emacsos-ui stop 6>&- 7>&- 8>&- 9>&- || true
     ui_quiescent && return 0
@@ -593,6 +628,7 @@ cleanup() {
                 /usr/local/share/emacsos-openrc/sway.config 0644
             restore_file openrc-session /usr/local/share/emacsos-openrc/session 0755
             restore_file openrc-power-monitor /usr/local/share/emacsos-openrc/power-monitor 0755
+            restore_file openrc-location /usr/local/share/emacsos-openrc/location 0755
             restore_file openrc-session-power \
                 /usr/local/share/emacsos-openrc/session-power 0755
             restore_file openrc-process-group \
@@ -629,6 +665,7 @@ cleanup() {
                 /usr/local/sbin/emacsos-openrc-suspend 0755
             restore_bootstrap_helper || helper_restore_failed=1
             restore_file emacsos-ui.initd /etc/init.d/emacsos-ui 0755
+            restore_file emacsos-location.initd /etc/init.d/emacsos-location 0755
             restore_file openrc-boot-mode \
                 /usr/local/sbin/emacsos-openrc-boot-mode 0755
             restore_file openrc-call-root /usr/local/sbin/emacsos-openrc-call 0755
@@ -658,6 +695,11 @@ cleanup() {
                 /etc/nftables.d/49-emacsos-callback.nft 0644
             restore_file 95-emacsos-callback.nft \
                 /etc/nftables.d/95-emacsos-callback.nft 0644
+            restore_file 99-emacsos-eg25-runtime-pm.rules /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules 0644
+            timeout -s TERM -k 1 10 udevadm control --reload-rules || {
+                printf '%s\n' 'emacsos-openrc-update: rollback udev reload failed' >&2
+                udev_restore_failed=1
+            }
             restore_file 95-emacsos-ui.conf \
                 /etc/doas.d/95-emacsos-ui.conf 0600
             [ "$config_dir_created" -eq 0 ] || \
@@ -674,8 +716,13 @@ cleanup() {
                     'emacsos-openrc-update: rollback UI failed to start' >&2
                 retain_backup
             fi
+            restore_location_service || {
+                printf '%s\n' 'emacsos-openrc-update: location service rollback failed' >&2
+                retain_backup
+            }
             if { [ "$reference_restore_failed" -eq 1 ] ||
-                 [ "$helper_restore_failed" -eq 1 ]; } && [ -n "$backup" ]; then
+                 [ "$helper_restore_failed" -eq 1 ] ||
+                 [ "$udev_restore_failed" -eq 1 ]; } && [ -n "$backup" ]; then
                 retain_backup
             fi
         fi
@@ -686,6 +733,7 @@ cleanup() {
         [ "$bootstrap_helper_replaced" -eq 0 ] ||
             restore_bootstrap_helper || retain_backup
         if stop_ui >/dev/null 2>&1; then
+            restore_location_service >/dev/null 2>&1 || true
             start_ui >/dev/null 2>&1 ||
                 printf '%s\n' \
                     'emacsos-openrc-update: unchanged UI failed to restart' >&2
@@ -747,7 +795,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
     [ -e "$path" ] || [ -L "$path" ] || continue
     name=${path##*/}
     case $name in
-        openrc-runtime|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
+        openrc-runtime|99-emacsos-eg25-runtime-pm.rules|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-location|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|emacsos-location.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
         *) fail "unexpected staged file: $name" ;;
     esac
     [ -f "$path" ] && [ ! -L "$path" ] || fail "unsafe staged file: $name"
@@ -761,7 +809,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
         fail "oversized staged file: $name"
     count=$((count + 1))
 done
-[ "$count" -eq 55 ] || fail 'staging directory is incomplete'
+[ "$count" -eq 58 ] || fail 'staging directory is incomplete'
 
 for directory in /etc/wireplumber /etc/wireplumber/wireplumber.conf.d; do
     if [ -e "$directory" ] || [ -L "$directory" ]; then
@@ -772,6 +820,10 @@ for directory in /etc/wireplumber /etc/wireplumber/wireplumber.conf.d; do
 done
 preflight_destination_directories
 preflight_backup_sources
+if [ -e /etc/init.d/emacsos-location ]; then
+    rc_service emacsos-location status >/dev/null 2>&1 && location_was_running=1
+    rc-update show default | awk '$1 == "emacsos-location" { found=1 } END { exit !found }' && location_was_enabled=1
+fi
 current_keyboard_paths || true
 legacy_keyboard_paths || true
 legacy_assist_module || true
@@ -779,11 +831,11 @@ legacy_assist_module || true
 snapshot=$(mktemp -d /var/tmp/emacsos-openrc-update.XXXXXX)
 chown root:root "$snapshot"
 chmod 0700 "$snapshot"
-for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
-    openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
+for name in 99-emacsos-eg25-runtime-pm.rules openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
+    openrc-session openrc-session-power openrc-power-monitor openrc-location openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
-    emacsos-ui.initd openrc-boot-mode waydroid-container.service \
+    emacsos-ui.initd emacsos-location.initd openrc-boot-mode waydroid-container.service \
     waydroid-container.conf waydroid-container-wrapper os.el emacsos-typography.el chat.el assist-web.el assist-web-git.el assist-web-git-helper.py phone-contacts.py \
     emacsos-assist.el network.el phone-call.el phone-sms.el phone-sms-chat.el phone-notifications.el phone-assist-notifications.el swipe-learning.el EMACSOS-COMMANDS.org \
     openrc-call-root openrc-sms-root sms_forward.py \
@@ -951,6 +1003,7 @@ cmp -s "$snapshot/wvkbd-notice" "$current_notice" &&
         'root:root:755:1:regular file' ] ||
     fail 'could not install the new keyboard payload'
 install -o root -g root -m 0755 "$snapshot/emacsos-ui.initd" /etc/init.d/emacsos-ui
+install -o root -g root -m 0755 "$snapshot/emacsos-location.initd" /etc/init.d/emacsos-location
 mv -f -- "$device_tmp" /usr/local/sbin/emacsos-openrc-device
 device_tmp=
 sync_file_and_parent /usr/local/sbin/emacsos-openrc-device /usr/local/sbin
@@ -967,6 +1020,9 @@ boot_tmp=
 rm -f -- /etc/doas.d/95-emacsos-ui-suspend.conf
 . "$snapshot/openrc-runtime"
 install_runtime "$snapshot"
+install -o root -g root -m 0644 "$snapshot/99-emacsos-eg25-runtime-pm.rules" /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
+cmp -s "$snapshot/99-emacsos-eg25-runtime-pm.rules" /etc/udev/rules.d/99-emacsos-eg25-runtime-pm.rules
+timeout -s TERM -k 1 10 udevadm control --reload-rules
 for directory in /etc/wireplumber /etc/wireplumber/wireplumber.conf.d; do
     [ -d "$directory" ] || install -d -o root -g root -m 0755 "$directory"
 done
@@ -1042,6 +1098,7 @@ cmp -s "$snapshot/wvkbd-transaction-root" /usr/local/sbin/emacsos-wvkbd-transact
 cmp -s "$snapshot/wvkbd-emacsos" "$current_wvkbd"
 cmp -s "$snapshot/wvkbd-notice" "$current_notice"
 cmp -s "$snapshot/emacsos-ui.initd" /etc/init.d/emacsos-ui
+cmp -s "$snapshot/emacsos-location.initd" /etc/init.d/emacsos-location
 [ "$(stat -c '%U:%G:%a:%h:%F' /usr/local/sbin/emacsos-wvkbd-transaction)" = \
     'root:root:755:1:regular file' ]
 [ "$(stat -c '%U:%G:%a:%h:%F' /etc/init.d/emacsos-ui)" = \
@@ -1080,6 +1137,7 @@ if ! start_ui; then
     [ -n "$detail" ] || detail='no session diagnostic'
     fail "updated UI did not become ready: $detail"
 fi
+start_location || fail 'updated location service did not start'
 if legacy_keyboard_paths; then
     rm -f -- "$legacy_wvkbd" "$legacy_notice"
     rmdir "$legacy_notice_dir" 2>/dev/null || true

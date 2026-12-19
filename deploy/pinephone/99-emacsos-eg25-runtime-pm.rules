@@ -1,0 +1,2 @@
+# Keep the EG25 USB device active between modem operations. System sleep remains native.
+ACTION=="add|change", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2c7c", ATTR{idProduct}=="0125", ATTR{power/control}="on"

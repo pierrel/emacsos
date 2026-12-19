@@ -1,0 +1,40 @@
+#+title: Native location pause follows owner lifetime
+#+date: 2026-12-16
+
+* Finding and repair
+
+A transient pause file could outlive its native sleep owner. Actual process-death
+controls showed that TERM or SIGKILL could leave the file despite an off lifecycle
+and a free GNSS lock. Fresh collectors then skipped indefinitely without a fault.
+The implementation no longer interprets file existence as an active pause.
+
+Native admission takes an exclusive kernel flock on the persistent pause inode,
+then waits for the separate GNSS lock. Both ownership waits share the existing
+twelve-second budget, including brief contention with a healthy collector probe.
+The collector tests that lease nonblocking while holding its own GNSS ownership.
+The pause remains held through kernel entry even if GNSS cleanup times out and
+the GNSS lock subsequently becomes free. Closing the owner descriptor, including
+on process death, releases the lease. Old unowned pause files therefore need no
+manual removal. Neither process exit nor flock release cancels remote modem work;
+the sticky uncertainty/disable and sleep-first policies remain unchanged.
+
+* Evidence and limits
+
+A real fork/TERM/SIGKILL control failed before the repair and passes afterward:
+collector restart reaches capture again after owner death. Other controls cover
+normal lease release, an old unowned inode, and the entry race after GNSS lock
+release with fault publication unavailable. Existing acquisition, private-file,
+sleep-deadline and optional-Send controls remain applicable. These software checks
+do not establish physical GNSS, suspend/resume or battery behavior.
+
+The kernel semantics are documented by [[https://man7.org/linux/man-pages/man2/flock.2.html][flock(2)]] and [[https://man7.org/linux/man-pages/man2/_exit.2.html][_exit(2)]]. The lock follows
+the open file description, not the path's existence. Descriptors are close-on-exec;
+the native entry retains its descriptor through the body and releases it on exit.
+
+* Historical supersessions
+
+Directly supersedes the native pause ownership mechanism in
+[[file:2026-12-16-finite-location-lifecycle.org][Finite awake location collection]], section Ownership and failure. That revision
+retained a transient file marker; this revision replaces it with a kernel-owned
+lease. Finite provider budgets, post-ownership user publication and the explicit
+unknown-hardware fault outcome are unchanged. Earlier dated records are preserved.

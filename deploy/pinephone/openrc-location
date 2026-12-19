@@ -1,0 +1,625 @@
+#!/usr/bin/python3 -I
+"""Own bounded phone GPS bursts, private observations and native sleep cleanup."""
+import json
+import os
+import stat
+import tempfile
+from pathlib import Path
+
+INTERVAL = 300
+CLEANUP_SECONDS = 12
+
+
+def private_directory(path, uid):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError('unsafe location directory')
+
+
+def read_record(path):
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor) as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+            raise ValueError('unsafe location state')
+        return json.loads(stream.read(2049)) if info.st_size <= 2048 else None
+
+
+def replace_record(path, value, uid=None, gid=None):
+    descriptor, name = tempfile.mkstemp(prefix=path.name + '.', dir=path.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, 'w') as stream:
+            json.dump(value, stream, separators=(',', ':'), allow_nan=False)
+            stream.write('\n')
+            stream.flush()
+            if uid is not None:
+                os.fchown(stream.fileno(), uid, gid)
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+class Admission:
+    """Single-owner attempt history; an unfinished effect disables later work."""
+    def __init__(self, directory, boot, monotonic):
+        self.directory, self.boot, self.monotonic = Path(directory), boot, monotonic
+        private_directory(self.directory, os.getuid())
+        self.faulted = False
+        self.path = self.directory / 'lifecycle.json'
+        try:
+            self.value = read_record(self.path)
+        except FileNotFoundError:
+            self.value = {'boot': boot, 'last_attempt': 0, 'phase': 'off'}
+            replace_record(self.path, self.value)
+        if not isinstance(self.value, dict):
+            raise ValueError('invalid location state')
+        if self.value.get('phase') != 'off':
+            self.fault()
+        if self.value.get('boot') != boot and not (self.directory / 'disabled').exists():
+            self.value.update(boot=boot, last_attempt=0, last_record=0)
+            replace_record(self.path, self.value)
+
+    def begin(self):
+        now = self.monotonic()
+        self.value = read_record(self.path)
+        if (self.faulted or (self.directory / 'disabled').exists() or self.value.get('phase') != 'off'
+                or now - max(self.value['last_attempt'], self.value.get('last_record', 0)) < INTERVAL):
+            return False
+        self.value.update(last_attempt=now, phase='enabling')
+        replace_record(self.path, self.value)
+        return True
+
+    def stopped(self):
+        # The separately published fault latch survives a late successful stop.
+        if self.faulted:
+            return
+        if (self.directory / 'disabled').exists():
+            self.faulted = True
+            return
+        self.value = read_record(self.path)
+        self.value['phase'] = 'off'
+        replace_record(self.path, self.value)
+
+    def success(self):
+        # Persist spacing before publication, so a crash cannot admit an early record.
+        self.value = read_record(self.path)
+        self.value['last_record'] = self.monotonic()
+        replace_record(self.path, self.value)
+
+    def fault(self):
+        self.faulted = True
+        # No burst lock: native admission must publish this even if enable is stuck.
+        descriptor = os.open(self.directory / 'disabled',
+                             os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        descriptor = os.open(self.directory, os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+import datetime
+import math
+
+NMEA = 4
+GPS = 2 | 4 | 16 | 32 | 64
+
+
+def rmc_fix(sentence, earliest=None, latest=None):
+    """Return the first valid active RMC within the optional UTC observation bounds."""
+    for line in sentence.splitlines():
+        if not line.startswith(('$GPRMC,', '$GNRMC,')):
+            continue
+        try:
+            body, checksum = line[1:].split('*')
+            total = 0
+            for character in body:
+                total ^= ord(character)
+            if len(checksum) != 2 or total != int(checksum, 16):
+                continue
+            fields = body.split(',')
+            if fields[2] != 'A':
+                continue
+            def coordinate(value, direction, degrees):
+                if direction not in (('N', 'S') if degrees == 2 else ('E', 'W')):
+                    raise ValueError('invalid direction')
+                whole, minutes = int(value[:degrees]), float(value[degrees:])
+                maximum = 90 if degrees == 2 else 180
+                if not (0 <= minutes < 60 and 0 <= whole <= maximum):
+                    raise ValueError('invalid coordinate')
+                number = whole + minutes / 60
+                if not math.isfinite(number) or number > maximum:
+                    raise ValueError('invalid coordinate')
+                return -number if direction in ('S', 'W') else number
+            date, clock = fields[9], fields[1]
+            if len(date) != 6 or len(clock) < 6:
+                continue
+            # The provider supplies a complete RMC UTC date, not RAW time-of-day.
+            observed = datetime.datetime.strptime(
+                date + clock, '%d%m%y%H%M%S.%f' if '.' in clock else '%d%m%y%H%M%S').replace(
+                tzinfo=datetime.timezone.utc)
+            if ((earliest is not None and observed < earliest)
+                    or (latest is not None and observed > latest)):
+                continue
+            return {'lat': coordinate(fields[3], fields[4], 2),
+                    'lon': coordinate(fields[5], fields[6], 3),
+                    'observed_at': observed.isoformat()}
+        except (ValueError, IndexError, OverflowError):
+            continue
+    return None
+
+
+# Allow a cold first fix while awake; valid fixes and native pause finish early.
+ACQUISITION_SECONDS = 900
+ENABLE_SECONDS = 30
+# The QMI stop transaction itself allows 10 seconds; leave reply dispatch time.
+RESTORE_SECONDS = 11
+
+
+def capture(provider, state, clock, pause, sleep):
+    """Run one finite burst; a client deadline never proves remote cancellation."""
+    baseline, capabilities, signals = provider.status()
+    if signals or baseline & GPS or not capabilities & NMEA or pause() or not state.begin():
+        return None
+    enabled = restored = False
+    fix = None
+    earliest = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    try:
+        provider.setup(baseline | NMEA, False, ENABLE_SECONDS)
+        enabled = True
+        deadline = clock() + ACQUISITION_SECONDS
+        while not pause() and not disabled() and clock() < deadline:
+            fix = rmc_fix(provider.location(min(2, deadline - clock())), earliest,
+                          datetime.datetime.now(datetime.timezone.utc))
+            if clock() >= deadline:
+                fix = None
+                break
+            if fix:
+                break
+            sleep(min(1, max(0, deadline - clock())))
+    finally:
+        try:
+            provider.setup(baseline, False, RESTORE_SECONDS)
+            restored = provider.current()
+            if not restored:
+                syslog.syslog(syslog.LOG_ERR, 'emacsos-location: restore owner unconfirmed')
+        finally:
+            # A late restore cannot erase an uncertain enable or native sleep fault.
+            if enabled and restored and not disabled():
+                state.stopped()
+            else:
+                state.fault()
+    if fix and not pause() and not disabled():
+        state.success()
+        return fix
+    if not disabled() and not pause():
+        syslog.syslog(syslog.LOG_INFO, 'emacsos-location: capture completed without an accepted fix')
+    return None
+
+
+class ModemManager:
+    """Use one captured unique bus owner and modem path; never retarget a burst."""
+    NAME = 'org.freedesktop.ModemManager1'
+    LOCATION = NAME + '.Modem.Location'
+
+    def __init__(self, bus):
+        import dbus
+        self.dbus = dbus
+        self.bus = bus
+        self.daemon = dbus.Interface(bus.get_object('org.freedesktop.DBus',
+                                                  '/org/freedesktop/DBus'),
+                                     'org.freedesktop.DBus')
+        self.owner = str(self.daemon.GetNameOwner(self.NAME, timeout=2))
+        manager = dbus.Interface(bus.get_object(self.owner, '/org/freedesktop/ModemManager1'),
+                                 'org.freedesktop.DBus.ObjectManager')
+        modems = [(str(path), interfaces[self.LOCATION])
+                  for path, interfaces in manager.GetManagedObjects(timeout=2).items()
+                  if self.LOCATION in interfaces]
+        if len(modems) != 1:
+            raise ValueError('one location-capable modem required')
+        self.path, self.properties = modems[0]
+        self.interface = dbus.Interface(bus.get_object(self.owner, self.path), self.LOCATION)
+
+    def current(self):
+        try:
+            return str(operation('owner', self.daemon.GetNameOwner, self.NAME, timeout=1)) == self.owner
+        except self.dbus.DBusException:
+            return False
+
+    def status(self):
+        return (int(self.properties['Enabled']), int(self.properties['Capabilities']),
+                bool(self.properties['SignalsLocation']))
+
+    def setup(self, sources, signals, timeout):
+        operation('enable' if sources & GPS else 'restore', self.interface.Setup,
+                  self.dbus.UInt32(sources), self.dbus.Boolean(signals), timeout=timeout)
+
+    def location(self, timeout):
+        def read():
+            values = self.interface.GetLocation(timeout=timeout)
+            nmea = values.get(self.dbus.UInt32(NMEA), '')
+            if not isinstance(nmea, str) or len(nmea) > 16384:
+                raise ValueError('invalid NMEA response')
+            return nmea
+        return operation('read', read)
+
+
+import json
+import os
+import secrets
+import stat
+
+
+def cache_directory(user):
+    descriptor = os.open(user.pw_dir, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        for component in ('.local', 'state', 'emacsos-location'):
+            created = False
+            try:
+                os.mkdir(component, 0o700, dir_fd=descriptor)
+                created = True
+            except FileExistsError:
+                pass
+            child = os.open(component, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                            dir_fd=descriptor)
+            if created:
+                os.fchown(child, user.pw_uid, user.pw_gid)
+            info = os.fstat(child)
+            if info.st_uid != user.pw_uid or (component == 'emacsos-location'
+                                             and (info.st_mode & 0o777) != 0o700):
+                os.close(child)
+                raise ValueError('unsafe location cache directory')
+            os.close(descriptor)
+            descriptor = child
+        return descriptor
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def publish(user, fix):
+    data = (json.dumps(fix, allow_nan=False, separators=(',', ':')) + '\n').encode()
+    if len(data) > 1024:
+        raise ValueError('location record too large')
+    directory = cache_directory(user)
+    temporary = 'latest.' + secrets.token_hex(8)
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                             | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=directory)
+        with os.fdopen(descriptor, 'wb') as stream:
+            os.fchown(stream.fileno(), user.pw_uid, user.pw_gid)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            history = os.open('history.jsonl', os.O_WRONLY | os.O_APPEND | os.O_CREAT
+                              | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=directory)
+            os.fchown(history, user.pw_uid, user.pw_gid)
+        except FileExistsError:
+            history = os.open('history.jsonl', os.O_WRONLY | os.O_APPEND | os.O_NONBLOCK
+                              | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=directory)
+        with os.fdopen(history, 'wb') as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != user.pw_uid
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+                raise ValueError('unsafe location history')
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, 'latest.json', src_dir_fd=directory, dst_dir_fd=directory)
+        os.fsync(directory)
+    finally:
+        try:
+            os.unlink(temporary, dir_fd=directory)
+        except FileNotFoundError:
+            pass
+        os.close(directory)
+
+
+# Root lifecycle state is separate from the Emacs-user-owned latest/history.
+import contextlib
+import fcntl
+import pwd
+import signal
+import subprocess
+import sys
+import syslog
+import time
+
+DIRECTORY = Path('/var/lib/emacsos-location')
+LOCK = Path('/run/emacsos-location.lock')
+PAUSE = Path('/run/emacsos-location-pause')
+CALL_LOCK = Path('/run/emacsos-openrc-call.lock')
+HELPER = '/usr/local/share/emacsos-openrc/location'
+
+
+def operation(stage, function, *args, **kwargs):
+    """Keep controlled failure codes, never modem payloads or exception messages."""
+    try:
+        result = function(*args, **kwargs)
+    except Exception as error:
+        name = getattr(error, 'get_dbus_name', lambda: '')()
+        codes = {
+            'org.freedesktop.DBus.Error.NoReply': 'no-reply',
+            'org.freedesktop.DBus.Error.Timeout': 'timeout',
+            'org.freedesktop.DBus.Error.Disconnected': 'disconnected',
+            'org.freedesktop.DBus.Error.ServiceUnknown': 'service-unavailable',
+            'org.freedesktop.DBus.Error.NameHasNoOwner': 'owner-unavailable',
+            'org.freedesktop.ModemManager1.Error.Core.Cancelled': 'cancelled',
+            'org.freedesktop.ModemManager1.Error.Core.WrongState': 'wrong-state',
+            'org.freedesktop.ModemManager1.Error.Core.InProgress': 'in-progress',
+            'org.freedesktop.ModemManager1.Error.Core.Unsupported': 'unsupported',
+            'org.freedesktop.ModemManager1.Error.Core.Unauthorized': 'unauthorized',
+            'org.freedesktop.ModemManager1.Error.Core.Failed': 'failed',
+        }
+        code = codes.get(name, 'dbus-error' if name else type(error).__name__)
+        if code not in set(codes.values()) | {
+                'dbus-error', 'OSError', 'ValueError', 'TypeError', 'TimeoutError',
+                'CalledProcessError', 'TimeoutExpired'}:
+            code = 'error'
+        syslog.syslog(syslog.LOG_ERR, f'emacsos-location: {stage} failed; code={code}')
+        raise
+    if stage in ('enable', 'restore'):
+        syslog.syslog(syslog.LOG_INFO, f'emacsos-location: {stage} acknowledged')
+    return result
+
+
+def disabled():
+    return (DIRECTORY / 'disabled').exists()
+
+
+def latch_fault():
+    private_directory(DIRECTORY, 0)
+    descriptor = os.open(DIRECTORY / 'disabled', os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    descriptor = os.open(DIRECTORY, os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    # Only controlled metadata, never the modem response or coordinates.
+    syslog.syslog(syslog.LOG_ERR, 'emacsos-location: tracking disabled; GPS shutdown unconfirmed')
+
+
+def ownership(path=None):
+    descriptor = os.open(LOCK if path is None else path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    info = os.fstat(descriptor)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+            or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+        os.close(descriptor)
+        raise ValueError('unsafe location lock')
+    return descriptor
+
+
+def paused():
+    """Test the native owner's kernel lease, including after that process dies."""
+    descriptor = ownership(PAUSE)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return False
+        except BlockingIOError:
+            return True
+    finally:
+        os.close(descriptor)
+
+
+@contextlib.contextmanager
+def prepare_sleep():
+    """Cancel acquisition; at most12seconds cleanup, then permit existing sleep policy."""
+    descriptor = pause_descriptor = None
+    deadline = time.monotonic() + CLEANUP_SECONDS
+    try:
+        try:
+            private_directory(DIRECTORY, 0)
+            pause_descriptor = ownership(PAUSE)
+            descriptor = ownership()
+            # Both ownership waits share the native entry's original budget.
+            for lease in (pause_descriptor, descriptor):
+                while True:
+                    try:
+                        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError('location cleanup deadline')
+                        time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+            try:
+                value = read_record(DIRECTORY / 'lifecycle.json')
+                if not isinstance(value, dict) or value.get('phase') != 'off':
+                    latch_fault()
+            except FileNotFoundError:
+                pass  # No burst has been admitted yet.
+        except (OSError, ValueError):
+            # Cleanup uncertainty does not introduce a sleep veto.
+            try:
+                latch_fault()
+            except (OSError, ValueError):
+                syslog.syslog(syslog.LOG_ERR, 'emacsos-location: fault persistence failed')
+        yield
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+        if pause_descriptor is not None:
+            os.close(pause_descriptor)
+
+
+def burst():
+    """Release GNSS ownership before any user-cache publication or notification."""
+    import dbus
+    descriptor = ownership()
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if paused() or disabled():
+            return None
+        boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        state = Admission(DIRECTORY, boot, time.monotonic)
+        if disabled():
+            return None
+        provider = operation('provider', lambda: ModemManager(dbus.SystemBus()))
+        if not provider.current():
+            return None
+        return capture(provider, state, time.monotonic, paused, time.sleep)
+    finally:
+        os.close(descriptor)
+
+
+def reconcile(boot, clock, provider_factory):
+    """Explicitly reconcile an earlier-boot fault, never retry an uncertain live caller."""
+    private_directory(DIRECTORY, 0)
+    descriptors = []
+    admitted = False
+    try:
+        # Native entry takes the call lock before it can publish a sleep fault.
+        for path in (CALL_LOCK, DIRECTORY / 'run.lock', LOCK):
+            descriptor = ownership(path)
+            descriptors.append(descriptor)
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        previous = read_record(DIRECTORY / 'lifecycle.json')
+        if (not disabled() or not isinstance(previous, dict)
+                or not isinstance(previous.get('boot'), str) or not previous['boot']
+                or previous.get('boot') == boot or paused()):
+            raise ValueError('earlier-boot fault and idle collector required')
+        provider = operation('provider', provider_factory)
+        baseline, capabilities, signals = provider.status()
+        if signals or baseline & GPS or not capabilities & NMEA or not provider.current():
+            raise ValueError('exclusive current location provider required')
+        # Consume the old-boot proof BEFORE a new hardware effect. An interrupted
+        # reconciliation remains faulted on this boot and cannot be retried here.
+        value = {'boot': boot, 'last_attempt': clock(), 'last_record': 0,
+                 'phase': 'enabling', 'reconciled_from_boot': previous['boot']}
+        replace_record(DIRECTORY / 'lifecycle.json', value)
+        admitted = True
+        try:
+            provider.setup(baseline | NMEA, False, ENABLE_SECONDS)
+        finally:
+            provider.setup(baseline, False, RESTORE_SECONDS)
+        if not provider.current():
+            raise ValueError('reconciliation owner unconfirmed')
+        value.update(phase='off', last_attempt=clock())
+        replace_record(DIRECTORY / 'lifecycle.json', value)
+        (DIRECTORY / 'disabled').unlink()
+        descriptor = os.open(DIRECTORY, os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except BaseException:
+        if admitted:
+            latch_fault()
+        raise
+    finally:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
+
+
+def user_action(action, fix=None):
+    """Bound unprivileged cache work after the privileged hardware owner returns."""
+    user = pwd.getpwnam('emacsos-lab')
+    subprocess.run(['/usr/bin/python3', '-I', HELPER, action],
+                   input=json.dumps(fix).encode() if fix else b'',
+                   user=user.pw_uid, group=user.pw_gid, extra_groups=[],
+                   env={'PATH': '/usr/bin:/bin'}, cwd='/',
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2, check=True)
+
+
+def run():
+    """Let OpenRC supervise one root owner; ordinary sleep never arms a wake alarm."""
+    private_directory(DIRECTORY, 0)
+    descriptor = ownership(DIRECTORY / 'run.lock')
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        reported = False
+        while True:
+            try:
+                fix = burst()
+                if fix:
+                    operation('publish', user_action, 'publish', fix)
+            except Exception:
+                syslog.syslog(syslog.LOG_ERR, 'emacsos-location: observation unavailable; saved fix preserved')
+            if disabled() and not reported:
+                try:
+                    operation('notify', user_action, 'notify')
+                    reported = True
+                except Exception:
+                    syslog.syslog(syslog.LOG_ERR, 'emacsos-location: tracking disabled; local notification unavailable')
+            time.sleep(INTERVAL)
+    finally:
+        os.close(descriptor)
+
+
+def main():
+    user = pwd.getpwnam('emacsos-lab')
+    if sys.argv[1:] in (['run'], ['reconcile']) and os.geteuid() == 0:
+        def terminate(_signum, _frame):
+            raise SystemExit(0 if sys.argv[1:] == ['run'] else 1)
+        signal.signal(signal.SIGTERM, terminate)
+        signal.signal(signal.SIGINT, terminate)
+        if sys.argv[1:] == ['run']:
+            run()
+        else:
+            import dbus
+            boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+            reconcile(boot, time.monotonic, lambda: ModemManager(dbus.SystemBus()))
+            cleared = True
+            try:
+                operation('notification-clear', user_action, 'clear-notification')
+            except Exception:
+                cleared = False  # Rearming succeeded; the local notice is separate.
+            print(json.dumps({'rearmed': True, 'notice_marker_cleared': cleared}))
+    elif os.geteuid() == user.pw_uid and sys.argv[1:] in (
+            ['publish'], ['notify'], ['clear-notification']):
+        if sys.argv[1] == 'publish':
+            publish(user, json.loads(sys.stdin.buffer.read(1025)))
+        elif sys.argv[1] == 'notify':
+            directory = cache_directory(user)
+            os.close(directory)
+            marker = Path(user.pw_dir) / '.local/state/emacsos-location/disabled'
+            try:
+                previous = read_record(marker)
+            except (OSError, ValueError):
+                previous = None
+            identity = previous.get('id') if isinstance(previous, dict) else None
+            if (not isinstance(identity, str) or len(identity) != 32
+                    or any(character not in '0123456789abcdef' for character in identity)):
+                replace_record(marker, {'disabled': True, 'id': secrets.token_hex(16)})
+        else:
+            directory = cache_directory(user)
+            try:
+                try:
+                    os.unlink('disabled', dir_fd=directory)
+                except FileNotFoundError:
+                    pass
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+    else:
+        raise ValueError('fixed location collector action required')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except BlockingIOError:
+        if sys.argv[1:] == ['reconcile']:
+            syslog.syslog(syslog.LOG_ERR, 'emacsos-location: reconciliation busy; no rearm')
+            raise SystemExit(1)
+    except Exception:
+        syslog.syslog(syslog.LOG_ERR, 'emacsos-location: collector failed; saved fix preserved')
+        raise SystemExit(1)

@@ -6,6 +6,40 @@
                              (file-name-directory load-file-name)))
 (require 'os)
 
+(ert-deftest emacsos-openrc-location-fault-episodes-retain-history-and-renew-attention ()
+  "A rearmed fault alerts once even if marker removal happened between polls."
+  (let* ((directory (make-temp-file "location-alert-" t))
+         (emacsos-pinephone--location-fault-file (expand-file-name "disabled" directory))
+         (emacsos-pinephone--location-fault-recorded nil)
+         (emacsos-notifications-file (expand-file-name "journal/events" directory))
+         (emacsos-notifications--unavailable nil)
+         (emacsos-notifications--unread nil))
+    (unwind-protect
+        (progn
+          (with-temp-file emacsos-pinephone--location-fault-file
+            (insert (json-encode `((disabled . t) (id . ,(make-string 32 ?a))))))
+          (emacsos-pinephone-location-fault-sync)
+          (emacsos-pinephone-location-fault-sync)
+          (should (= 1 (length (emacsos-notifications--alerts (emacsos-notifications--rows)))))
+          (emacsos-notifications--mark-read
+           (emacsos-notifications--alerts (emacsos-notifications--rows)))
+          ;; Restarting Emacs must not renew a seen alert for the same episode.
+          (setq emacsos-pinephone--location-fault-recorded nil)
+          (emacsos-pinephone-location-fault-sync)
+          (should-not emacsos-notifications--unread)
+          (delete-file emacsos-pinephone--location-fault-file)
+          (with-temp-file emacsos-pinephone--location-fault-file
+            (insert (json-encode `((disabled . t) (id . ,(make-string 32 ?b))))))
+          (emacsos-pinephone-location-fault-sync)
+          (emacsos-pinephone-location-fault-sync)
+          (should emacsos-notifications--unread)
+          (should (= 2 (length (emacsos-notifications--alerts (emacsos-notifications--rows)))))
+          (delete-file emacsos-pinephone--location-fault-file)
+          (emacsos-pinephone-location-fault-sync)
+          (should-not emacsos-pinephone--location-fault-recorded)
+          (should (= 2 (length (emacsos-notifications--alerts (emacsos-notifications--rows))))))
+      (delete-directory directory t))))
+
 (defmacro emacsos-test-with-notification-calendar (&rest body)
   "Run BODY in native Calendar with only a synthetic notification journal."
   `(progn

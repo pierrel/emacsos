@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import runpy
 import select
 import stat
 import struct
@@ -22,6 +23,7 @@ POWER_SYSFS = Path('/sys/power')
 SUPPLY = Path('/sys/class/power_supply/axp20x-usb')
 MODEM = Path('/sys/devices/platform/soc/1c1b000.usb')
 CALL = '/usr/local/sbin/emacsos-openrc-call'
+LOCATION = '/usr/local/share/emacsos-openrc/location'
 WAKEUP = 1 << 29
 EVENT = struct.Struct('@llHHi')
 
@@ -139,6 +141,10 @@ def locked_file(path, uid, create=False):
         raise
 
 
+def location_sleep():
+    return runpy.run_path(LOCATION)['prepare_sleep']()
+
+
 def entry():
     """Handle native admission; expected policy refusals are successful no-ops."""
     locks = []
@@ -195,25 +201,27 @@ def entry():
             if value(path) != b'enabled':
                 raise ValueError('required wake source is disabled')
 
-        # Child queries never inherit our call/display locks. The live input
-        # monitor owns its own wake registrations; this helper does not import them.
-        count = subprocess.check_output([
-            '/usr/bin/timeout', '-s', 'TERM', '-k', '1', '2',
-            '/bin/sed', '-n', '1p', str(POWER_SYSFS / 'wakeup_count')],
-            stderr=subprocess.DEVNULL, close_fds=True).strip()
-        if len(count) > 32 or not count.isdigit():
-            raise ValueError('invalid wakeup counter')
-        if subprocess.run([CALL, 'idle-check'], stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL, close_fds=True).returncode:
-            raise ValueError('call state is active or unknown')
-        (POWER_SYSFS / 'wakeup_count').write_bytes(count + b'\n')
-        if external_power():
-            raise ValueError('external power arrived')
-        # The actual writer owns both locks until this kernel operation returns.
-        with (POWER_SYSFS / 'state').open('wb', buffering=0) as state:
-            if state.write(b'mem\n') != 4:
-                raise OSError('short suspend write')
-        syslog.syslog(syslog.LOG_INFO, 'emacsos-suspend: kernel request returned')
+        with location_sleep():
+            # Child queries never inherit our call/display locks. The live input
+            # monitor owns its own wake registrations; this helper does not import them.
+            count = subprocess.check_output([
+                '/usr/bin/timeout', '-s', 'TERM', '-k', '1', '2',
+                '/bin/sed', '-n', '1p', str(POWER_SYSFS / 'wakeup_count')],
+                stderr=subprocess.DEVNULL, close_fds=True).strip()
+            if len(count) > 32 or not count.isdigit():
+                raise ValueError('invalid wakeup counter')
+            if subprocess.run([CALL, 'idle-check'], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, close_fds=True).returncode:
+                raise ValueError('call state is active or unknown')
+            (POWER_SYSFS / 'wakeup_count').write_bytes(count + b'\n')
+            if external_power():
+                raise ValueError('external power arrived')
+            # The actual writer owns both locks until this kernel operation returns.
+            with (POWER_SYSFS / 'state').open('wb', buffering=0) as state:
+                if state.write(b'mem\n') != 4:
+                    raise OSError('short suspend write')
+            syslog.syslog(syslog.LOG_INFO, 'emacsos-suspend: kernel request returned')
+
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         # Upstream falls back on helper failure. Expected admission refusals
         # therefore log a successful no-op instead of returning old exit75/77.

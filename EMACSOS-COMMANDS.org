@@ -195,3 +195,5 @@ alternate-screen history.
 
 When the custom modifier-swipe keyboard is active, swipe upward from a character
 for =Control+character= and downward for =Meta+character=.
+
+- =M-x emacsos-pinephone-location-status= shows the persistent local tracking cleanup fault, without acquiring GPS.

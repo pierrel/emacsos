@@ -133,10 +133,18 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
   exact sending. It owns the SQLite transaction before a modem effect; a
   duplicate attempt identity does not send again. The phone UI and E14 use
   this helper rather than sending arbitrary modem commands.
+- *E18 Supervised GPS collector and sleep cleanup.* [[file:../deploy/pinephone/openrc-location][openrc-location]]
+  owns private observations and root admission; native cleanup runs before the
+  wakeup counter handshake. The saved-observation section below states its
+  scheduling and failure policy. E7 reads only the latest observation on Send.
+  A privileged operator can explicitly reconcile an earlier-boot fault through
+  its fixed command; ordinary startup never clears uncertainty.
 - *E12 ModemManager.* The helper reads incoming SMS and sends outgoing SMS
   through ModemManager D-Bus. [[file:../phone-call.el][phone-call.el]] also
   observes call signals and provides the human call UI. This modem service is
-  outside the EmacsOS repository.
+  outside the EmacsOS repository. The existing OS udev boundary installs a
+  scoped [[file:2026-12-19-eg25-runtime-pm.org][EG25 USB runtime power policy]], preventing runtime autosuspend for
+  that device while preserving native system-sleep admission.
 - *E13 SMS journal.* The helper's private SQLite =messages= table records
   incoming receipts, outgoing attempts/status and handoff acknowledgment.
   [[file:../deploy/pinephone/openrc-sms-root][=journal= and
@@ -201,3 +209,72 @@ QEMU/container networking blocks external access. No phone HOME or personal
 credentials enter the image. Physical audio, power, modem and device helpers
 are omitted, with unavailable UI states explicitly retained. This is a development
 instance boundary, not a replacement for physical device validation.
+
+* Saved phone observations on this branch (unmerged)
+
+E7 can read an explicitly configured private latest-fix JSON file before an
+ordinary send. It attaches only coordinates and their original =observed_at=,
+not a history. Missing, malformed or non-private cache state is omitted; sending
+never starts or waits for location acquisition. The same payload builder owns
+request-size preflight and submission. E8's authenticated phone admission stores
+the observation privately on the accepted Run for either harness.
+
+The configuration defaults to nil outside the phone setup. The phone configures
+=~/.local/state/emacsos-location/latest.json=. Sends read only a local regular,
+private latest file and preserve its observation time. Missing or unsupported
+cache state is omitted; if adding location would exceed the ordinary body limit,
+valid text is sent without location. Unchanged retries retain their request key
+and omit location so the first accepted observation remains authoritative.
+
+One OpenRC-supervised root collector owns finite ModemManager bursts. Ordinary
+monotonic sleeping does not arm a wake alarm; root-private admission preserves at
+least300awake seconds between attempts and successful records across restarts.
+A new boot conservatively waits300awake seconds. Managed NMEA RMC provides the
+original UTC observation date. ModemManager can cache separate GP/GN RMC traces
+in one response; capture skips stale or future RMCs while scanning that response
+so an earlier cached trace cannot hide a valid observation from the current burst.
+After acknowledged enable, fix waiting has a
+900-second engineering ceiling for a cold first fix, not an acquisition guarantee.
+A valid fix or native pause ends the wait early. No new sleep inhibitor or wake
+alarm is introduced; unsuccessful reception can spend up to15minutes with GNSS
+enabled while the phone remains awake. Existing call behavior is unchanged,
+without a new in-capture Voice polling or call-cancellation mechanism. Enable, read and
+baseline-restoration client budgets are30,2and11seconds. The restoration budget
+allows the QMI stop transaction's10-second response window plus reply dispatch
+time; it is not a guarantee of remote completion or transport recovery. The current unique
+ModemManager owner and prior cellular-location baseline are preserved; public
+location signals remain disabled. Publication and notification run as the phone
+user only after GNSS ownership is released, with a separate bounded lifetime.
+
+Native admission retains its existing external-power, call, display and
+wakeup_count guards. It holds a kernel pause lease through entry and allows up
+to12seconds of cleanup waiting. Process death releases the lease automatically;
+file existence alone never suppresses a later collector. When confirmed it holds GNSS ownership through kernel entry.
+Otherwise it persists a tracking-disable fault and permits existing sleep policy.
+A client timeout, process exit or later restore acknowledgement does not prove
+that ModemManager cancelled a pending enable or that hardware is off. Uncertain
+operations stay faulted across restart; no further acquisition is admitted.
+A persistent local status/notification reports the fault and preserves the last
+good fix. OpenRC owns local process teardown; no callback owner waits indefinitely.
+Controlled diagnostics distinguish provider, enable, read, restore and publication
+failures using fixed error codes, without exception messages or location payloads.
+An explicit privileged =reconcile= action requires an earlier-boot fault, a stopped
+collector, the existing native call-admission and GNSS locks, and no foreign GPS
+sources or public signals. It consumes that old-boot proof before any new effect,
+retains the fault through actual enable and restore acknowledgments from one
+current owner, then persists the current boot/off state and new spacing before
+clearing the latch. After admission, failure cannot be retried on that same boot. Current fault
+marker removal runs afterward as the phone user, preserving latest/history and
+the historical notification journal. After successful marker cleanup, a new fault
+marker has a fresh identity; polls and restarts reuse its one alert, while a later
+episode renews unread attention. The command reports marker-cleanup failure separately.
+Startup retains the originating boot of a faulted record; only clean state
+migrates to the current boot without a modem operation.
+This is operational reconciliation, not an absolute hardware-off guarantee.
+See [[file:2026-12-16-location-fault-reconciliation.org][the operator procedure and physical-evidence boundary]] and
+[[file:2026-12-16-preserve-location-fault-boot.org][startup fault provenance]].
+The [[file:2026-12-17-location-qmi-restore-budget.org][QMI restoration budget amendment]]
+describes the client deadline and the unchanged post-reboot recovery boundary.
+
+Private state is preserved by install/update. Mock lifecycle checks and virtual
+UI checks do not establish physical GNSS, energy use or kernel sleep/resume.

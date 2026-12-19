@@ -1,0 +1,48 @@
+#+title: Ordinary cold-start acquisition ceiling
+#+date: 2026-12-19
+
+* Native behavior
+
+Ordinary capture now allows up to900awake seconds after enable acknowledgement.
+It returns early on a valid dated fix or native pause, and retains the same
+captured provider, baseline restoration and uncertainty behavior. No adaptive
+cache state, wake alarm, sleep inhibitor, new service or lifecycle is added.
+The existing300awake-second attempt/record spacing and12-second native sleep
+cleanup remain unchanged. This change does not add active-call polling or a
+new call-cancellation contract; native sleep and operator call guards retain
+their existing behavior.
+
+The [[https://pine64.org/documentation/PinePhone/Modem/][PINE64 modem guide]] describes cold acquisition taking15minutes even in
+good conditions. A60-second ceiling prevents an ordinary cold receiver from
+using that window. This is a duration-policy correction, not a guarantee of a
+fix or a diagnosis of RF reception. A prior continuous900-second indoor test
+also produced no accepted fix. Assistance validity and receiver/RF behavior
+remain separate questions.
+
+The tradeoff is higher awake energy cost when reception fails: a full900-second
+attempt followed by the existing300-second loop sleep is approximately75% of
+continuous awake time, compared with about17% for60+300. Successful acquisition
+stops early; native sleep still preempts the wait under the existing bounded
+cleanup/fault policy. Physical battery and sleep/resume behavior remain to be
+measured. No hardware-off guarantee follows from a timeout or a state property.
+
+* Validation boundary
+
+Controlled capture tests compare the frozen60-second predecessor with the new
+native default: a first valid observation at65seconds is lost by the predecessor
+and accepted by the successor. No-fix capture exhausts900seconds before restoring
+the baseline; a native pause after70seconds restores early. Immediate-fix,
+original UTC timestamp, confirmed/uncertain restoration, owner change,
+300-second spacing and independent12-second sleep cleanup controls remain.
+These deterministic clocks establish policy behavior, not actual GPS reception.
+Both exact native virtual-phone contexts and physical acceptance are recorded
+separately. No synthetic observation may substitute for a genuine saved fix or
+ordinary Assist consumption of its original timestamp.
+
+* Historical supersessions
+
+Supersedes only the acquisition-window statement in the section
+=Provider contract and bounded correction= of
+[[file:2026-12-17-location-qmi-restore-budget.org][2026-12-17-location-qmi-restore-budget.org]] only: the ordinary capture
+ceiling is900seconds instead of60. Its11-second restoration budget and all
+uncertainty/recovery boundaries remain unchanged.

@@ -83,6 +83,15 @@ sys.exit(int(pathlib.Path(%r).read_text()))
         installed = Path('/usr/local/share/emacsos-openrc')
         installed.mkdir(parents=True, exist_ok=True)
         (installed / 'power-monitor').write_text(text)
+        self.location = self.root / 'location'
+        location = (SOURCE / 'openrc-location').read_text()
+        for old, new in {
+            "Path('/var/lib/emacsos-location')": self.location,
+            "Path('/run/emacsos-location.lock')": self.root / 'location.lock',
+            "Path('/run/emacsos-location-pause')": self.root / 'location-pause.lock',
+        }.items():
+            location = location.replace(old, 'Path(%r)' % str(new))
+        (installed / 'location').write_text(location)
         self.helper = self.root / 'suspend'
         shutil.copy2(SOURCE / 'openrc-suspend-root', self.helper)
         self.helper.chmod(0o755)
@@ -108,6 +117,25 @@ sys.exit(int(pathlib.Path(%r).read_text()))
         self.run_helper()
         self.assertEqual((self.power / 'state').read_bytes(), b'mem\n')
         self.assertTrue((self.root / 'checked').exists())
+
+    def test_non_object_location_record_faults_without_vetoing_entry(self):
+        """Real malformed state reaches the ordinary entry's synthetic sleep sink."""
+        self.location.mkdir(mode=0o700)
+        lifecycle = self.location / 'lifecycle.json'
+        lifecycle.write_bytes(b'[]\n')
+        lifecycle.chmod(0o600)
+        self.run_helper()
+        self.assertTrue((self.location / 'disabled').is_file())
+        self.assertEqual((self.power / 'state').read_bytes(), b'mem\n')
+
+    def test_off_location_record_permits_entry_without_fault(self):
+        self.location.mkdir(mode=0o700)
+        lifecycle = self.location / 'lifecycle.json'
+        lifecycle.write_bytes(b'{"phase":"off"}\n')
+        lifecycle.chmod(0o600)
+        self.run_helper()
+        self.assertFalse((self.location / 'disabled').exists())
+        self.assertEqual((self.power / 'state').read_bytes(), b'mem\n')
 
     def test_active_or_unknown_call_is_successful_veto(self):
         for status in ['1', '75']:
