@@ -234,7 +234,11 @@ original UTC observation date. ModemManager can cache separate GP/GN RMC traces
 in one response; capture skips stale or future RMCs while scanning that response
 so an earlier cached trace cannot hide a valid observation from the current burst.
 After acknowledged enable, fix waiting has a
-60-second engineering budget, not an acquisition guarantee. Enable, read and
+900-second engineering ceiling for a cold first fix, not an acquisition guarantee.
+A valid fix or native pause ends the wait early. No new sleep inhibitor or wake
+alarm is introduced; unsuccessful reception can spend up to15minutes with GNSS
+enabled while the phone remains awake. Existing call behavior is unchanged,
+without a new in-capture Voice polling or call-cancellation mechanism. Enable, read and
 baseline-restoration client budgets are30,2and11seconds. The restoration budget
 allows the QMI stop transaction's10-second response window plus reply dispatch
 time; it is not a guarantee of remote completion or transport recovery. The current unique

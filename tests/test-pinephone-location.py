@@ -332,7 +332,47 @@ class Location(unittest.TestCase):
         fix, provider = self.capture()
         self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         self.assertIsNotNone(fix)
+        self.assertEqual(self.now[0], 300)
         self.assertEqual(json.loads(self.state.path.read_text())['phase'], 'off')
+
+    def test_cold_first_fix_after_old_window_is_accepted(self):
+        for label, budget in (('predecessor', 60), ('current', self.m.ACQUISITION_SECONDS)):
+            with self.subTest(label=label):
+                self.m.DIRECTORY = self.root / label
+                self.state = self.m.Admission(self.m.DIRECTORY, 'boot1', lambda: self.now[0])
+                provider = Provider()
+                provider.on_location = lambda: nmea() if self.now[0] >= 365 else ''
+                with patch.object(self.m, 'ACQUISITION_SECONDS', budget):
+                    fix, _ = self.capture(provider)
+                self.assertEqual(fix is not None, label == 'current')
+                self.assertEqual(self.now[0], 360 if label == 'predecessor' else 365)
+                self.assertEqual(provider.calls, [(5, 30), (1, 11)])
+                self.assertFalse(self.m.disabled())
+                self.assertEqual(self.m.read_record(self.state.path)['phase'], 'off')
+
+    def test_no_fix_exhausts_full_cold_window_and_restores(self):
+        provider = Provider()
+        provider.on_location = lambda: ''
+        fix, _ = self.capture(provider)
+        self.assertIsNone(fix)
+        self.assertEqual(self.now[0], 1200)
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
+        self.assertFalse(self.m.disabled())
+        self.assertEqual(self.m.read_record(self.state.path)['phase'], 'off')
+
+    def test_native_pause_after_old_window_ends_wait_and_restores(self):
+        provider = Provider()
+        def read():
+            self.pause[0] = self.now[0] >= 370
+            return ''
+        provider.on_location = read
+        fix, _ = self.capture(provider)
+        self.assertIsNone(fix)
+        self.assertLessEqual(self.now[0], 371)
+        self.assertGreaterEqual(self.now[0], 370)
+        self.assertEqual(provider.calls, [(5, 30), (1, 11)])
+        self.assertFalse(self.m.disabled())
+        self.assertEqual(self.m.read_record(self.state.path)['phase'], 'off')
 
     def test_qmi_stop_ack_within_provider_window_is_not_abandoned(self):
         for delay in (9, 10):
@@ -391,7 +431,7 @@ class Location(unittest.TestCase):
                                         lambda **_: {4: nmea(outside)})
                 fix, _ = self.capture(provider)
                 self.assertIsNone(fix)
-                self.assertEqual(self.now[0], 360)
+                self.assertEqual(self.now[0], 1200)
                 self.assertFalse(self.m.disabled())
                 self.assertEqual(self.m.read_record(self.state.path)['phase'], 'off')
 
@@ -446,7 +486,7 @@ class Location(unittest.TestCase):
         provider.on_setup = lambda sources, _: self.now.__setitem__(0, self.now[0] + (29 if sources == 5 else 0))
         fix, provider = self.capture(provider)
         self.assertIsNone(fix)
-        self.assertEqual(self.now[0], 389)
+        self.assertEqual(self.now[0], 1229)
         self.assertEqual(provider.calls, [(5, 30), (1, 11)])
         self.assertFalse(self.m.disabled())
 
@@ -454,7 +494,7 @@ class Location(unittest.TestCase):
         provider = Provider()
         def delayed(timeout):
             self.assertLessEqual(timeout, 2)
-            self.now[0] = 360
+            self.now[0] = 1200
             return nmea()
         provider.location = delayed
         fix, _ = self.capture(provider)

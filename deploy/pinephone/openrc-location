@@ -162,7 +162,8 @@ def rmc_fix(sentence, earliest=None, latest=None):
     return None
 
 
-ACQUISITION_SECONDS = 60
+# Allow a cold first fix while awake; valid fixes and native pause finish early.
+ACQUISITION_SECONDS = 900
 ENABLE_SECONDS = 30
 # The QMI stop transaction itself allows 10 seconds; leave reply dispatch time.
 RESTORE_SECONDS = 11
