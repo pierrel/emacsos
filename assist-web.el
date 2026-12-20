@@ -43,6 +43,46 @@
 (defvar gnutls-trustfiles)
 (defvar emacsos-assist-web-approval-mode-map)
 
+(defun emacsos-assist-web-enter-secret ()
+  "Send masked entry to a temporary file readable by this thread's agent.
+Expiry schedules removal of the original file after five minutes, not text
+already read by the agent or copied elsewhere.  Entry itself does not send a chat message."
+  (interactive)
+  (unless (and emacsos-assist-web--thread-id
+               (not emacsos-assist-web--denied))
+    (user-error "Open an authorized Assist thread first"))
+  (let ((tid emacsos-assist-web--thread-id)
+        (epoch emacsos-assist-web--auth-epoch)
+        (origin (current-buffer))
+        secret)
+    (unwind-protect
+        (progn
+          (setq secret (read-passwd "Secret for agent (file expires in 5 minutes): "))
+          (unless (and (equal tid emacsos-assist-web--thread-id)
+                       (= epoch emacsos-assist-web--auth-epoch)
+                       (not emacsos-assist-web--denied))
+            (user-error "Secret entry canceled; thread access changed"))
+          (unless (<= 1 (string-bytes (encode-coding-string secret 'utf-8)) 16384)
+            (user-error "Secret must be 1 to 16384 UTF-8 bytes"))
+          (emacsos-assist-web--request
+           "POST" (format "threads/%s/secrets" (emacsos-assist-web--require-id tid))
+           `((secret . ,secret))
+           (lambda (value problem)
+             (when (and (buffer-live-p origin)
+                        (equal tid (buffer-local-value
+                                    'emacsos-assist-web--thread-id origin)))
+               (if problem
+                   (message "Secret entry did not return a file path; outcome unknown. Do not resubmit automatically")
+                 (let ((path (alist-get 'path value))
+                       (deadline (alist-get 'expires_at value)))
+                   (if (and (stringp path)
+                            (string-match-p "\\`/secrets/[0-9a-f]\\{32\\}\\'" path)
+                            (numberp deadline) (> deadline (float-time)))
+                       (message "Agent can read %s until %s. Share this path in your next message"
+                                path (format-time-string "%H:%M:%S" (seconds-to-time deadline)))
+                     (message "Secret entry returned no usable unexpired path"))))))))
+      (when (stringp secret) (clear-string secret)))))
+
 (defvar-local emacsos-assist-web--lifecycle-notice nil
   "General Run/recovery warning, independent of fetched Git state.")
 
