@@ -5472,6 +5472,8 @@ server clears only flags for a view that is still current."
     (should-not (string-match-p "synthetic-private-token" problem))))
 
 (ert-deftest test-assist-web-secret-entry-is-masked-explicit-and-cleared ()
+  (should (eq (lookup-key emacsos-assist-web-mode-map (kbd "C-c s"))
+              #'emacsos-assist-web-enter-secret))
   (with-temp-buffer
     (setq-local emacsos-assist-web--thread-id "thread-1")
     (setq-local emacsos-assist-web--auth-epoch 1)

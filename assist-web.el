@@ -4654,6 +4654,8 @@ ordinary interactive `find-file' prompt and navigation."
             #'emacsos-assist-web-previous-message)
 (define-key emacsos-assist-web-mode-map (kbd "C-c f")
             #'emacsos-assist-web-next-message)
+(define-key emacsos-assist-web-mode-map (kbd "C-c s")
+            #'emacsos-assist-web-enter-secret)
 
 (define-key emacsos-assist-web-mode-map (kbd "RET")
             #'emacsos-conversation-activate-or-newline)

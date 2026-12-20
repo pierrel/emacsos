@@ -33,7 +33,7 @@ reopen an old offer.
 ** Temporary secret entry
 
 In an Assist Web thread, open *Status* and select *Enter temporary secret*
-(or run =M-x emacsos-assist-web-enter-secret=). Native masked entry sends
+(or use =C-c s= / =M-x emacsos-assist-web-enter-secret=). Native masked entry sends
 text directly to a private server tmpfs file, readable by the agent for five
 minutes. Copy the displayed =/secrets/...= path into your next request when
 you want the agent to use it. Entry does not automatically send a message.
