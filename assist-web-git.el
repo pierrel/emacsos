@@ -16,6 +16,7 @@
 (declare-function emacsos-assist-web--request "assist-web")
 (declare-function emacsos-assist-web--require-snapshot "assist-web")
 (declare-function emacsos-assist-web-review-approval "assist-web")
+(declare-function emacsos-assist-web-enter-secret "assist-web")
 (declare-function emacsos-assist-web-browser-control "assist-web")
 (declare-function magit-diff-range "magit-diff")
 (declare-function magit-status-setup-buffer "magit-status")
@@ -560,6 +561,16 @@ Status can hide the source buffer, which suspends its automatic observation."
                           'action #'emacsos-assist-web-git--status-review-approval)
       (insert "\n\n"))
     (emacsos-assist-web-git--status-browser-action)
+    (when (emacsos-assist-web-git--status-valid-source-p)
+      (let ((source emacsos-assist-web-git--status-source))
+        (insert-text-button
+         "Enter temporary secret" 'follow-link t
+         'action (lambda (_button)
+                   (unless (emacsos-assist-web-git--status-valid-source-p)
+                     (user-error "Thread access changed; reopen Status"))
+                   (with-current-buffer source
+                     (call-interactively #'emacsos-assist-web-enter-secret))))
+        (insert "\n\n")))
     (insert "Assist Git status\n\n")
     (when emacsos-assist-web-git--status-outcome
       (insert emacsos-assist-web-git--status-outcome "\n\n"))

@@ -30,6 +30,16 @@ successful canonical thread read restores the action even when the snapshot
 itself has not changed. A reply overtaken by a source-thread refresh cannot
 reopen an old offer.
 
+** Temporary secret entry
+
+In an Assist Web thread, open *Status* and select *Enter temporary secret*
+(or use =C-c s= / =M-x emacsos-assist-web-enter-secret=). Native masked entry sends
+text directly to a private server tmpfs file, readable by the agent for five
+minutes. Copy the displayed =/secrets/...= path into your next request when
+you want the agent to use it. Entry does not automatically send a message.
+Deleting the original file cannot erase agent context, history or other copies.
+The server requires its user timer manager; tmpfs may use swap.
+
 ** Phone Calendar
 
 On the PinePhone, =M-x calendar= opens one fixed-width native Calendar month with compact

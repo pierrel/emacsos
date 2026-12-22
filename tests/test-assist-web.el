@@ -5470,3 +5470,124 @@ server clears only flags for a view that is still current."
     (should-not contacted)
     (should (equal problem "Assist Web JSON text must be valid UTF-8"))
     (should-not (string-match-p "synthetic-private-token" problem))))
+
+(ert-deftest test-assist-web-secret-entry-is-masked-explicit-and-cleared ()
+  (should (eq (lookup-key emacsos-assist-web-mode-map (kbd "C-c s"))
+              #'emacsos-assist-web-enter-secret))
+  (with-temp-buffer
+    (setq-local emacsos-assist-web--thread-id "thread-1")
+    (setq-local emacsos-assist-web--auth-epoch 1)
+    (let ((entered (copy-sequence "synthetic-secret")) captured notice)
+      (cl-letf (((symbol-function 'read-passwd)
+                 (lambda (&rest _) entered))
+                ((symbol-function 'emacsos-assist-web--request)
+                 (lambda (method path payload callback &rest _)
+                   (should (equal method "POST"))
+                   (should (equal path "threads/thread-1/secrets"))
+                   (setq captured (json-encode payload))
+                   (funcall callback `((path . "/secrets/0123456789abcdef0123456789abcdef")
+                                        (expires_at . ,(+ (float-time) 300))) nil)))
+                ((symbol-function 'message)
+                 (lambda (format-string &rest args)
+                   (setq notice (apply #'format format-string args)))))
+        (emacsos-assist-web-enter-secret))
+      (should (string-match-p "synthetic-secret" captured))
+      (should (string-match-p "/secrets/" notice))
+      (should-not (string-match-p "synthetic-secret" notice))
+      (should (equal (buffer-string) ""))
+      (should (seq-every-p #'zerop (string-to-list entered))))))
+
+(ert-deftest test-assist-web-secret-entry-rejects-changed-authority ()
+  (with-temp-buffer
+    (setq-local emacsos-assist-web--thread-id "thread-1")
+    (let ((entered (copy-sequence "synthetic-secret")))
+      (cl-letf (((symbol-function 'read-passwd)
+                 (lambda (&rest _)
+                   (cl-incf emacsos-assist-web--auth-epoch)
+                   entered))
+                ((symbol-function 'emacsos-assist-web--request)
+                 (lambda (&rest _) (ert-fail "sent with changed authority"))))
+        (should-error (emacsos-assist-web-enter-secret) :type 'user-error))
+      (should (seq-every-p #'zerop (string-to-list entered))))))
+
+(ert-deftest test-assist-web-secret-entry-stale-status-does-not-prompt ()
+  (let ((source (generate-new-buffer " *synthetic-secret-source*")))
+    (unwind-protect
+        (with-temp-buffer
+          (setq-local emacsos-assist-web-git--status-source source)
+          (setq-local emacsos-assist-web-git--status-identity '("thread-a" . nil))
+          (with-current-buffer source
+            (setq-local emacsos-assist-web--thread-id "thread-a"))
+          (emacsos-assist-web-git--status-render)
+          (goto-char (point-min))
+          (search-forward "Enter temporary secret")
+          (let ((button (button-at (1- (point)))))
+            (with-current-buffer source
+              (setq-local emacsos-assist-web--thread-id "thread-b"))
+            (cl-letf (((symbol-function 'read-passwd)
+                       (lambda (&rest _) (ert-fail "prompted for wrong thread"))))
+              (should-error (button-activate button) :type 'user-error))))
+      (kill-buffer source))))
+
+(ert-deftest test-assist-web-secret-http-denials-latch-thread-authority ()
+  (dolist (status '(401 403))
+    (let ((emacsos-assist-web--thread-safety (make-hash-table :test 'equal))
+          (emacsos-assist-web--requests nil))
+      (with-temp-buffer
+        (emacsos-assist-web-mode)
+        (setq-local emacsos-assist-web--thread-id "synthetic-thread"
+                    emacsos-assist-web--auth-epoch 9)
+        (cl-letf (((symbol-function 'emacsos-assist-web--read-token) (lambda () "synthetic-token"))
+                  ((symbol-function 'emacsos-assist-web--trustfiles) (lambda () nil))
+                  ((symbol-function 'run-at-time) (lambda (&rest _) nil))
+                  ((symbol-function 'url-retrieve)
+                   (lambda (_url callback &rest _)
+                     (let ((response (generate-new-buffer " *synthetic-secret-denial*")))
+                       (with-current-buffer response
+                         (insert "HTTP/1.1 " (number-to-string status) " Denied\r\nContent-Type: application/json\r\n\r\n")
+                         (setq-local url-http-response-status status
+                                     url-http-content-type "application/json"
+                                     url-http-end-of-headers (copy-marker (point)))
+                         (insert "{\"detail\":\"Unauthorized\"}")
+                         (funcall callback `(:error (error http ,status))))
+                       response))))
+          (emacsos-assist-web--request
+           "POST" "threads/synthetic-thread/secrets" '((secret . "synthetic-value"))
+           (lambda (&rest _) nil)))
+        (should emacsos-assist-web--denied)
+        (should (> emacsos-assist-web--auth-epoch 9))))))
+
+(ert-deftest test-assist-web-secret-success-ignores-revoked-or-newer-authority ()
+  (dolist (change '(denied epoch))
+    (with-temp-buffer
+      (setq-local emacsos-assist-web--thread-id "synthetic-thread"
+                  emacsos-assist-web--auth-epoch 1)
+      (let (callback notice)
+        (cl-letf (((symbol-function 'read-passwd)
+                   (lambda (&rest _) (copy-sequence "synthetic-value")))
+                  ((symbol-function 'emacsos-assist-web--request)
+                   (lambda (_method _path _body done &rest _) (setq callback done))))
+          (emacsos-assist-web-enter-secret))
+        (if (eq change 'denied)
+            (setq emacsos-assist-web--denied t)
+          (cl-incf emacsos-assist-web--auth-epoch))
+        (cl-letf (((symbol-function 'message)
+                   (lambda (format-string &rest args)
+                     (setq notice (apply #'format format-string args)))))
+          (funcall callback
+                   `((path . "/secrets/0123456789abcdef0123456789abcdef")
+                     (expires_at . ,(+ (float-time) 300))) nil))
+        (should-not notice)))))
+
+(ert-deftest test-assist-web-secret-older-denial-cannot-revoke-newer-canonical-read ()
+  (let ((emacsos-assist-web--thread-safety (make-hash-table :test 'equal)))
+    (with-temp-buffer
+      (setq-local emacsos-assist-web--thread-id "synthetic-thread")
+      (let* ((record (emacsos-assist-web--thread-safety-record "synthetic-thread" t))
+             (owner (cons record 1))
+             (emacsos-assist-web--current-canonical-get-owner (cons record 2)))
+        (emacsos-assist-web--canonical-authorized emacsos-assist-web--auth-epoch)
+        (should-not (emacsos-assist-web--http-access-status
+                     (current-buffer) "POST" "threads/synthetic-thread/secrets"
+                     403 nil nil "synthetic-thread" owner))
+        (should-not emacsos-assist-web--denied)))))

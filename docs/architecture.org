@@ -66,6 +66,15 @@ actions.
   Git-version the phone's Emacs config. This history is server-owned state,
   separate from the conversation checkpoint.
 
+** Temporary secret entry
+
+The E7 Status view offers native masked entry using =read-passwd=. Its
+existing authenticated request transport posts bounded text directly to the
+Assist temporary-secret endpoint, then clears the entry string. It does not
+write the value into a chat buffer, cache or new Run. The response exposes only
+the agent's =/secrets/...= path and expiry. Assist owns the tmpfs file, sandbox
+mount and independent timer. Expiry cannot retract context or copies after use.
+
 ** Shared Assist Web threads
 
 - *E7 Assist Web client.* [[file:../assist-web.el][assist-web.el]] owns the editable
