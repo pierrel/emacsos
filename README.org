@@ -532,13 +532,16 @@ index of loaded messages, while =C-c b/f= retain their message-boundary motion.
 server's freshly observed published branch/commit alongside the actual local
 checkout branch or detached HEAD/commit, without fetching or modifying files.
 Both observation times are shown; local facts may become stale after inspection.
-=C-c a m= asks for native minibuffer confirmation of the SERVER's exact
+=C-c a M= asks for native minibuffer confirmation of the SERVER's exact
 published branch and commit after fetching fresh facts. The prompt warns that
 local work is excluded; scrolling the status view cannot cancel confirmation.
 The merge remains conditional on that published commit still being the
 server's fetched tip, and it does not merge local work. This Git action uses
 minibuffer confirmation at Pierre's request, unlike the usual phone two-tap
-action pattern. On the phone, the thread header's
+action pattern.  =C-c a m= instead prompts for a dispatch message, sends it
+to the dispatch agent, and opens its thread; TAB at the prompt opens a
+full-screen blank buffer for a larger query, and C-c C-c there submits the
+whole buffer.  On the phone, merge is =C-c a t m= and the thread header's
 =Status= and =Merge= touch actions open those same views. The status view also
 offers =Refresh checkout= and =Git details= touch controls; narrow headers keep
 the current Run action available rather than clipping it behind extra Git controls.
@@ -776,7 +779,7 @@ without newline conversion at their shared request boundary, including nested ob
 and body bytes remain byte-oriented for the HTTP builder and its Content-Length.
 Invalid UTF-8 fails through the request callback before transport with a generic
 text diagnostic that includes neither credentials nor message contents.
-=C-c a l= opens a native, touch-sized thread list, while =C-c a t= opens the
+=C-c a l= opens a native, touch-sized thread list, while =C-c a t o= opens the
 filtered catalog completion chooser when threads exist and otherwise falls back
 to that list.  The list renders the validated local catalog immediately,
 refreshes it asynchronously, and exposes visible refresh or retry rows.  Each

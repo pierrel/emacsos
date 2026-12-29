@@ -4512,29 +4512,79 @@ The Send callback owns separation of the accepted prefix from unsent input."
   (setq emacsos-assist-web--dispatch-long-p t)
   (exit-minibuffer))
 
+(defvar emacsos-assist-web--dispatch-request nil
+  "In-flight dispatch submission: :text, :key and :posting, or nil.")
+
+(defun emacsos-assist-web--dispatch-cache-name ()
+  "Return the cache name holding the one dispatch thread's id."
+  "dispatch.json")
+
+(defun emacsos-assist-web--dispatch-thread-id ()
+  "Return the one dispatch thread's stored id, or nil when none exists."
+  (when-let ((cache (emacsos-assist-web--read-cache
+                     (emacsos-assist-web--dispatch-cache-name))))
+    (let ((tid (alist-get 'thread_id cache)))
+      (and (emacsos-assist-web--valid-id-p tid) tid))))
+
 (defun emacsos-assist-web--dispatch-send (text)
-  "Submit TEXT to the dispatch agent and open the thread it creates."
-  (message "Dispatching…")
-  (emacsos-assist-web--request
-   "POST" "threads"
-   `((message . ,text) (assistant . "dispatch-agent")
-     (harness . "deepagents"))
-   (lambda (value error)
-     (let ((tid (and (not error) (alist-get 'thread_id value))))
-       (if (emacsos-assist-web--valid-id-p tid)
-           (progn
-             (message "Dispatched")
-             (emacsos-assist-web--show-thread
-              `((id . ,tid) (description . "Dispatch")
-                (workspace (repo_label . "dispatch")))))
-         (message "Dispatch failed: %s" (or error "no thread id")))))))
+  "Submit TEXT to the dispatch agent and open its thread.
+The first submission creates the one dispatch thread and stores its id;
+later submissions append to it, so the user sees exactly one dispatch
+thread.  A retry of unchanged text keeps the original idempotency key,
+so the server replays the submission instead of dispatching twice."
+  (cond
+   ((plist-get emacsos-assist-web--dispatch-request :posting)
+    (message "Dispatch already in flight"))
+   ((string-empty-p (string-trim text))
+    (user-error "Dispatch message is empty"))
+   (t
+    (let* ((old emacsos-assist-web--dispatch-request)
+           (same (and old (equal text (plist-get old :text))))
+           (request (list :text text
+                          :key (if same (plist-get old :key)
+                                (emacsos-assist-web--new-idempotency-key))
+                          :posting t))
+           (tid (emacsos-assist-web--dispatch-thread-id))
+           (path (if tid (format "threads/%s/messages" (emacsos-assist-web--require-id tid))
+                   "threads"))
+           (body (if tid `((message . ,text))
+                   `((message . ,text) (assistant . "dispatch-agent")
+                     (harness . "deepagents")))))
+      (setq emacsos-assist-web--dispatch-request request)
+      (message "Dispatching…")
+      (condition-case nil
+          (emacsos-assist-web--request
+           "POST" path body
+           (lambda (value error)
+             (when (eq request emacsos-assist-web--dispatch-request)
+               (setf (plist-get request :posting) nil)
+               (let ((new-tid (or tid (alist-get 'thread_id value))))
+                 (cond
+                  ((or error (not (emacsos-assist-web--valid-id-p new-tid)))
+                   (message "Dispatch failed: %s" (or error "no thread id")))
+                  (t
+                   (when (not tid)
+                     (emacsos-assist-web--try-write-cache
+                      (emacsos-assist-web--dispatch-cache-name)
+                      `((thread_id . ,new-tid))))
+                   (message "Dispatched")
+                   (emacsos-assist-web--show-thread
+                    `((id . ,new-tid) (description . "Dispatch")
+                      (repo_label . "dispatch"))))))))
+           `(("Idempotency-Key" . ,(plist-get request :key))) t)
+         ((error quit)
+          (when (eq request emacsos-assist-web--dispatch-request)
+            (setf (plist-get request :posting) nil)
+            (message "Dispatch interrupted; retry unchanged to check acceptance"))))))))
 
 (defun emacsos-assist-web-dispatch-message ()
   "Prompt for a dispatch MESSAGE.
 
 RET submits MESSAGE to the dispatch agent and opens its thread.  TAB opens
 a full-screen blank buffer for a larger query; C-c C-c there submits the
-whole buffer as the message."
+whole buffer as the message.  The first submission creates the one dispatch
+thread and stores its id; later submissions append to it, so the user sees
+exactly one dispatch thread."
   (interactive)
   (setq emacsos-assist-web--dispatch-long-p nil)
   (let ((text (let ((minibuffer-local-map emacsos-assist-web--dispatch-minibuffer-map))
@@ -4560,12 +4610,12 @@ whole buffer as the message."
     (message "Dispatch query: submit the whole buffer with C-c C-c.")))
 
 (defvar-keymap emacsos-assist-web--dispatch-query-mode-map
-  :parent special-mode-map
+  :parent text-mode-map
   "C-c C-c" #'emacsos-assist-web-dispatch-submit)
 
-(define-derived-mode emacsos-assist-web--dispatch-query-mode special-mode
+(define-derived-mode emacsos-assist-web--dispatch-query-mode text-mode
   "Assist-Dispatch"
-  "Full-screen buffer for one larger dispatch message.
+  "Full-screen editable buffer for one larger dispatch message.
 
 C-c C-c submits the whole buffer to the dispatch agent and opens its thread.")
 

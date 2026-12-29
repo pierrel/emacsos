@@ -183,20 +183,21 @@
     (should-not (featurep 'phone-sms))))
 
 (ert-deftest test-assist-desktop-dispatch-message-submits-and-opens ()
-  "C-c a m submits the prompt's message to the dispatch agent and opens it."
-  (let ((emacsos-assist-web--dispatch-long-p nil)
+  "C-c a m submits the prompt's message with an idempotency key and opens it."
+  (let ((emacsos-assist-web--dispatch-request nil)
+        (emacsos-assist-web-cache-directory (make-temp-file "dispatch-cache-" t))
         (posted)
-        (opened))
+        (opened-thread))
     (unwind-protect
         (save-window-excursion
           (should (eq (key-binding (kbd "C-c a m"))
                       #'emacsos-assist-web-dispatch-message))
           (cl-letf (((symbol-function 'emacsos-assist-web--request)
-                     (lambda (method path body callback &rest _args)
-                       (setq posted (list method path body))
+                     (lambda (method path body callback &optional headers raw-response)
+                       (setq posted (list method path body headers))
                        (funcall callback '((thread_id . "dispatch-abc123")) nil)))
                     ((symbol-function 'emacsos-assist-web--show-thread)
-                     (lambda (thread) (setq opened (alist-get 'id thread))))
+                     (lambda (thread) (setq opened-thread thread)))
                     ((symbol-function 'read-string)
                      (lambda (_prompt &rest _args) "Check the deploy logs")))
             (call-interactively #'emacsos-assist-web-dispatch-message))
@@ -205,13 +206,25 @@
           (should (equal (cdr (assq 'assistant (nth 2 posted))) "dispatch-agent"))
           (should (equal (cdr (assq 'harness (nth 2 posted))) "deepagents"))
           (should (equal (cdr (assq 'message (nth 2 posted))) "Check the deploy logs"))
-          (should (equal opened "dispatch-abc123")))
+          ;; The outgoing request carries a valid Idempotency-Key.
+          (should (string-match-p emacsos-assist-web--idempotency-regexp
+                                  (cdr (assoc "Idempotency-Key" (nth 3 posted)))))
+          ;; The opened thread is a flat catalog entry with a top-level label.
+          (should (equal (alist-get 'repo_label opened-thread) "dispatch"))
+          (should (equal (alist-get 'id opened-thread) "dispatch-abc123"))
+          ;; The one dispatch thread's id was stored for the next submission.
+          (should (equal (alist-get 'thread_id
+                                    (emacsos-assist-web--read-cache
+                                     (emacsos-assist-web--dispatch-cache-name)))
+                         "dispatch-abc123")))
+      (delete-directory emacsos-assist-web-cache-directory t)
       (when-let ((buffer (get-buffer emacsos-assist-web--dispatch-buffer-name)))
         (kill-buffer buffer)))))
 
 (ert-deftest test-assist-desktop-dispatch-tab-opens-long-query ()
-  "TAB at the dispatch prompt opens the full-screen query buffer; C-c C-c sends it."
-  (let ((emacsos-assist-web--dispatch-long-p nil)
+  "TAB at the dispatch prompt opens the editable query buffer; C-c C-c sends it."
+  (let ((emacsos-assist-web--dispatch-request nil)
+        (emacsos-assist-web-cache-directory (make-temp-file "dispatch-cache-" t))
         (posted)
         (opened))
     (unwind-protect
@@ -220,7 +233,7 @@
                                   (kbd "TAB"))
                       #'emacsos-assist-web--dispatch-long))
           (cl-letf (((symbol-function 'emacsos-assist-web--request)
-                     (lambda (method path body callback &rest _args)
+                     (lambda (method path body callback &optional _headers raw-response)
                        (setq posted (list method path body))
                        (funcall callback '((thread_id . "dispatch-def456")) nil)))
                     ((symbol-function 'emacsos-assist-web--show-thread)
@@ -236,17 +249,117 @@
             (should (get-buffer emacsos-assist-web--dispatch-buffer-name))
             (with-current-buffer emacsos-assist-web--dispatch-buffer-name
               (should (derived-mode-p 'emacsos-assist-web--dispatch-query-mode))
+              ;; The query buffer is an editable text buffer, not read-only.
+              (should (derived-mode-p 'text-mode))
+              (should-not buffer-read-only)
               (should (eq (key-binding (kbd "C-c C-c"))
                           #'emacsos-assist-web-dispatch-submit))
               (should-error (emacsos-assist-web-dispatch-submit) :type 'user-error)
-              (let ((inhibit-read-only t))
-                (insert "A much larger dispatch query."))
+              (insert "A much larger dispatch query.")
               (emacsos-assist-web-dispatch-submit)))
           (should (equal (cdr (assq 'message (nth 2 posted)))
                          "A much larger dispatch query."))
           (should (equal opened "dispatch-def456")))
+      (delete-directory emacsos-assist-web-cache-directory t)
       (when-let ((buffer (get-buffer emacsos-assist-web--dispatch-buffer-name)))
         (kill-buffer buffer)))))
+
+(ert-deftest test-assist-desktop-dispatch-second-message-appends ()
+  "Two dispatch messages reach the one dispatch thread: create, then append."
+  (let ((emacsos-assist-web--dispatch-request nil)
+        (emacsos-assist-web-cache-directory (make-temp-file "dispatch-cache-" t))
+        (posts)
+        (messages '("first dispatch" "second dispatch"))
+        (opened))
+    (unwind-protect
+        (save-window-excursion
+          (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                     (lambda (method path body callback &optional _headers raw-response)
+                       (push (list method path body) posts)
+                       (funcall callback '((thread_id . "dispatch-one1")) nil)))
+                    ((symbol-function 'emacsos-assist-web--show-thread)
+                     (lambda (thread) (setq opened (alist-get 'id thread))))
+                    ((symbol-function 'read-string)
+                     (lambda (_prompt &rest _args) (pop messages))))
+            (call-interactively #'emacsos-assist-web-dispatch-message)
+            (call-interactively #'emacsos-assist-web-dispatch-message)))
+          (setq posts (nreverse posts))
+          (should (equal (mapcar (lambda (post) (nth 1 post)) posts)
+                         '("threads" "threads/dispatch-one1/messages")))
+          (should (equal (cdr (assq 'message (nth 2 (nth 0 posts)))) "first dispatch"))
+          (should (equal (cdr (assq 'message (nth 2 (nth 1 posts)))) "second dispatch"))
+          ;; The create carries the dispatch assistant; the append does not.
+          (should (equal (cdr (assq 'assistant (nth 2 (nth 0 posts)))) "dispatch-agent"))
+          (should-not (assq 'assistant (nth 2 (nth 1 posts))))
+          (should (equal opened "dispatch-one1"))
+      (delete-directory emacsos-assist-web-cache-directory t)
+      (when-let ((buffer (get-buffer emacsos-assist-web--dispatch-buffer-name)))
+        (kill-buffer buffer)))))
+
+(ert-deftest test-assist-desktop-dispatch-retry-keeps-key ()
+  "An unchanged retry reuses its idempotency key; a new message mints a new one."
+  (let ((emacsos-assist-web--dispatch-request nil)
+        (emacsos-assist-web-cache-directory (make-temp-file "dispatch-cache-" t))
+        (keys)
+        (messages '("same text" "same text" "other text")))
+    (unwind-protect
+        (save-window-excursion
+          (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                     (lambda (_method _path _body callback &optional headers raw-response)
+                       (push (cdr (assoc "Idempotency-Key" headers)) keys)
+                       (funcall callback '((thread_id . "dispatch-r1")) nil)))
+                    ((symbol-function 'emacsos-assist-web--show-thread)
+                     (lambda (_thread) nil))
+                    ((symbol-function 'read-string)
+                     (lambda (_prompt &rest _args) (pop messages))))
+            (call-interactively #'emacsos-assist-web-dispatch-message)
+            (call-interactively #'emacsos-assist-web-dispatch-message)
+            (call-interactively #'emacsos-assist-web-dispatch-message)))
+          (setq keys (nreverse keys))
+          (should (equal (length keys) 3))
+          (should (equal (nth 0 keys) (nth 1 keys)))
+          (should-not (equal (nth 1 keys) (nth 2 keys))))
+      (delete-directory emacsos-assist-web-cache-directory t)))
+
+(ert-deftest test-assist-desktop-dispatch-opens-new-thread-snapshot ()
+  "A dispatch POST opens the new thread and requests its snapshot.
+
+Only the transport is stubbed: the real thread-opening path must accept the
+flat dispatch catalog entry and GET the new thread's snapshot instead of
+failing on a nil repo_label."
+  (let ((emacsos-assist-web--dispatch-request nil)
+        (emacsos-assist-web-cache-directory (make-temp-file "dispatch-cache-" t))
+        (requested)
+        (posted))
+    (unwind-protect
+        (save-window-excursion
+          (cl-letf (((symbol-function 'emacsos-assist-web--request)
+                       (lambda (method path body callback &optional _headers raw-response)
+                         (if (equal path "threads")
+                             (setq posted (list method path body)))
+                         (cond
+                          ((equal path "threads")
+                           (funcall callback '((thread_id . "dispatch-new1")) nil))
+                          ((equal method "POST")
+                           (funcall callback nil nil))
+                          (t
+                           (push (list method path) requested)
+                           (funcall callback
+                                    '((thread . ((id . "dispatch-new1")
+                                                 (description . "Dispatch")
+                                                 (status . "ready")
+                                                 (workspace . ((repo_label . "dispatch")))))
+                                              (messages . nil))
+                                    nil)))))
+                    ((symbol-function 'read-string)
+                     (lambda (_prompt &rest _args) "Open the new thread")))
+            (call-interactively #'emacsos-assist-web-dispatch-message))
+          (should (equal (nth 1 posted) "threads"))
+          (should (emacsos-assist-web--thread-buffer "dispatch-new1"))
+          (should (member '("GET" "threads/dispatch-new1") (nreverse requested)))
+      (delete-directory emacsos-assist-web-cache-directory t)
+      (when-let ((buffer (emacsos-assist-web--thread-buffer "dispatch-new1")))
+        (kill-buffer buffer))))))
 
 (provide 'test-assist-desktop)
 ;;; test-assist-desktop.el ends here
