@@ -4497,6 +4497,153 @@ The Send callback owns separation of the accepted prefix from unsent input."
     (message "Fetching repositories for a new Assist thread…")
     (emacsos-assist-web-refresh-threads))))
 
+(defvar emacsos-assist-web--dispatch-long-p nil
+  "Non-nil when the dispatch prompt's TAB requested the long-query buffer.")
+
+(defconst emacsos-assist-web--dispatch-buffer-name "*assist dispatch*")
+
+(defvar-keymap emacsos-assist-web--dispatch-minibuffer-map
+  :parent minibuffer-local-map
+  "TAB" #'emacsos-assist-web--dispatch-long)
+
+(defun emacsos-assist-web--dispatch-long ()
+  "Leave the dispatch prompt; TAB opens the full-screen long-query buffer."
+  (interactive)
+  (setq emacsos-assist-web--dispatch-long-p t)
+  (exit-minibuffer))
+
+(defvar emacsos-assist-web--dispatch-request nil
+  "In-flight dispatch submission: :text, :key and :posting, or nil.
+The key is reused only while a submission's acceptance is unresolved; an
+accepted submission retires the request, so a later identical message is a
+fresh dispatch rather than a server-side replay.")
+
+(defun emacsos-assist-web--dispatch-retain (text)
+  "Keep TEXT available for an explicit retry after a rejected dispatch.
+The dispatch editor is the draft home; a buffer submission's text is already
+there, so only a prompt submission restores it."
+  (let ((buffer (get-buffer-create emacsos-assist-web--dispatch-buffer-name)))
+    (with-current-buffer buffer
+      (unless (derived-mode-p 'emacsos-assist-web--dispatch-query-mode)
+        (emacsos-assist-web--dispatch-query-mode))
+      (unless (equal text (string-trim
+                            (buffer-substring-no-properties (point-min) (point-max))))
+        (goto-char (point-max))
+        (unless (bolp) (insert "\n"))
+        (insert text)))))
+
+(defun emacsos-assist-web--dispatch-send (text)
+  "Submit TEXT through the server's one dispatch endpoint.
+The server resolves or creates the canonical dispatch thread and delegates
+to the ordinary message or thread-creation path, so acceptance,
+idempotency, failures and drafts behave exactly as they do there.  A
+submission is accepted only on a 2xx receipt carrying a valid thread and
+run id; a rejected or uncertain receipt keeps TEXT and asks for an explicit
+retry, which reuses the idempotency key while acceptance is unresolved."
+  (cond
+   ((plist-get emacsos-assist-web--dispatch-request :posting)
+    (message "Dispatch already in flight"))
+   ((string-empty-p (string-trim text))
+    (user-error "Dispatch message is empty"))
+   (t
+    (let* ((old emacsos-assist-web--dispatch-request)
+           (same (and old (equal text (plist-get old :text))))
+           (request (list :text text
+                          :key (if same (plist-get old :key)
+                                (emacsos-assist-web--new-idempotency-key))
+                          :posting t)))
+      (setq emacsos-assist-web--dispatch-request request)
+      (message "Dispatching…")
+      (condition-case nil
+          (emacsos-assist-web--request
+           "POST" "dispatch/message" `((message . ,text))
+           (lambda (value error)
+             (when (eq request emacsos-assist-web--dispatch-request)
+               (setf (plist-get request :posting) nil)
+               (let ((tid (alist-get 'thread_id value))
+                     (run-id (alist-get 'run_id value)))
+                 (cond
+                  ((or error
+                       (not (emacsos-assist-web--valid-id-p tid))
+                       (not (emacsos-assist-web--valid-id-p run-id)))
+                   (emacsos-assist-web--dispatch-retain text)
+                   (message (cond
+                             (error
+                              "Dispatch failed; acceptance unconfirmed; text retained; retry explicitly")
+                             ((alist-get 'http_status value)
+                              (format "Dispatch rejected (HTTP %d); text retained; retry explicitly"
+                                      (alist-get 'http_status value)))
+                             (t
+                              "Dispatch receipt carried no valid thread or run id; text retained; retry explicitly"))))
+                  (t
+                   (setq emacsos-assist-web--dispatch-request nil)
+                   (message "Dispatched")
+                   (emacsos-assist-web--show-thread
+                    `((id . ,tid) (description . "Dispatch")
+                      (repo_label . "dispatch"))))))))
+           `(("Idempotency-Key" . ,(plist-get request :key))) t)
+         ((error quit)
+          (when (eq request emacsos-assist-web--dispatch-request)
+            (setf (plist-get request :posting) nil)
+            (emacsos-assist-web--dispatch-retain text)
+            (message "Dispatch interrupted; text retained; retry unchanged to check acceptance"))))))))
+
+(defun emacsos-assist-web-dispatch-message ()
+  "Prompt for a dispatch MESSAGE.
+
+RET submits MESSAGE to the dispatch agent and opens its thread.  TAB opens
+a full-screen buffer for a larger query; C-c C-c there submits the whole
+buffer as the message.  The server resolves or creates the one dispatch
+thread, so the user sees exactly one dispatch thread."
+  (interactive)
+  (setq emacsos-assist-web--dispatch-long-p nil)
+  (let ((text (let ((minibuffer-local-map emacsos-assist-web--dispatch-minibuffer-map))
+                (read-string "Dispatch message: "))))
+    (cond
+     (emacsos-assist-web--dispatch-long-p
+      (emacsos-assist-web--dispatch-long-query))
+     ((and text (not (string-empty-p (string-trim text))))
+      (emacsos-assist-web--dispatch-send (string-trim text)))
+     (t
+      (user-error "No dispatch message")))))
+
+(defun emacsos-assist-web--dispatch-long-query ()
+  "Open a full-screen buffer for one larger dispatch query.
+An unsent draft in the dispatch buffer is never erased: when one exists the
+editor opens in a fresh uniquely-named buffer beside it."
+  (setq emacsos-assist-web--dispatch-long-p nil)
+  (let* ((existing (get-buffer emacsos-assist-web--dispatch-buffer-name))
+         (draft (and existing (> (buffer-size existing) 0)))
+         (buffer (if draft
+                     (generate-new-buffer emacsos-assist-web--dispatch-buffer-name)
+                   (get-buffer-create emacsos-assist-web--dispatch-buffer-name))))
+    (with-current-buffer buffer
+      (unless (derived-mode-p 'emacsos-assist-web--dispatch-query-mode)
+        (emacsos-assist-web--dispatch-query-mode))
+      (unless draft (erase-buffer)))
+    (delete-other-windows)
+    (switch-to-buffer buffer)
+    (message "Dispatch query: submit the whole buffer with C-c C-c.")))
+
+(defvar-keymap emacsos-assist-web--dispatch-query-mode-map
+  :parent text-mode-map
+  "C-c C-c" #'emacsos-assist-web-dispatch-submit)
+
+(define-derived-mode emacsos-assist-web--dispatch-query-mode text-mode
+  "Assist-Dispatch"
+  "Full-screen editable buffer for one larger dispatch message.
+
+C-c C-c submits the whole buffer to the dispatch agent and opens its thread.")
+
+(defun emacsos-assist-web-dispatch-submit ()
+  "Submit the whole buffer's text as one dispatch message."
+  (interactive)
+  (let ((text (string-trim
+               (buffer-substring-no-properties (point-min) (point-max)))))
+    (if (string-empty-p text)
+        (user-error "Dispatch buffer is empty")
+      (emacsos-assist-web--dispatch-send text))))
+
 (defun emacsos-assist-web--set-workspace-directory ()
   "Use this thread's existing checkout, or home when unavailable."
   (setq default-directory

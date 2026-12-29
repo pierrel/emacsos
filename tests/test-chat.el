@@ -66,7 +66,7 @@ Sets up the buffer so handlers operate against a realistic state."
                  (lambda () (interactive) (setq opened t)))
                 ((symbol-function 'emacsos-assist-web-new-thread)
                  (lambda () (interactive) (setq started t))))
-        (should (eq (key-binding (kbd "C-c a t"))
+        (should (eq (key-binding (kbd "C-c a t o"))
                     #'emacsos-command-open-thread))
         (should (eq (key-binding (kbd "C-c a n"))
                     #'emacsos-command-new-thread))))
@@ -75,7 +75,7 @@ Sets up the buffer so handlers operate against a realistic state."
     (should-not started))
   (let ((buf (emacsos--chat-buffer)))
     (with-current-buffer buf
-      (should (eq (key-binding (kbd "C-c a t"))
+      (should (eq (key-binding (kbd "C-c a t o"))
                   #'emacsos-command-open-thread))
       (should (eq (key-binding (kbd "C-c a n"))
                   #'emacsos-command-new-thread))

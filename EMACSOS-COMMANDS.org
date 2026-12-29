@@ -58,8 +58,10 @@ or =e=, to type either prefix.
 | Key | Action |
 |-----+--------|
 | =C-c a l= | Browse canonical threads |
-| =C-c a t= | Open a canonical thread by completion |
+| =C-c a t o= | Open a canonical thread by completion |
+| =C-c a t m= | Merge the current thread's repository |
 | =C-c a n= | New canonical thread |
+| =C-c a m= | Send a dispatch message |
 | =C-c a r= | Refresh thread list |
 | =C-c a g= | Refresh canonical thread and Git, or catalog |
 | =C-c a d= | Magit diff or status for current thread |
@@ -134,7 +136,7 @@ Notifications label opens retained reasons/timestamps and clears unread attentio
 unknown outcomes use generic alerts. =M-x emacsos-sms-show-status= still opens
 the current SMS proposal/result.  The primary platform label opens Network controls on generic
 systems and the combined Controls buffer on PinePhone/OpenRC.  Assist threads
-open through =C-c a l= or =C-c a t=.  Keyboard hide/show and device state live in the
+open through =C-c a l= or =C-c a t o=.  Keyboard hide/show and device state live in the
 Controls buffer.
 
 * Swipe learning (PinePhone/OpenRC only)
