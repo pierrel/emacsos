@@ -823,7 +823,10 @@ final-send grace period.  A reserved ordinary
 busy follower or initializing run returns =live_text=true=, but its SSE is a
 delta-empty status observation until the eventual worker starts.  Pi and
 journal saturation return =live_text=false=; an older Assist server visibly
-falls back to status-only observation.  Abort controls the currently observed server Run, not a pending HTTP submission.
+falls back to status-only observation. Once the Run reports =running=, a queued
+reply placeholder changes to =working; live text unavailable=. Incoming text
+replaces that notice; status updates preserve text already received.
+Abort controls the currently observed server Run, not a pending HTTP submission.
 Only HTTP 200 =cancelled= confirms cancellation;
 structured HTTP 409 =running= or =transitioning= truthfully detaches, and other
 terminal outcomes reconcile the canonical snapshot.  =awaiting_approval= is a

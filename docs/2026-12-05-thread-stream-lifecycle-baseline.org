@@ -1,0 +1,142 @@
+#+TITLE: Thread observer lifecycle baseline, 2026-12-05
+
+* Outcome and evidence boundary
+
+The recorded live phone client recovered the canonical final answer and retained
+the unsent draft in all sixteen requested lifecycle cases. Deep Agents also
+recovered its provisional text. Hermes did not publish provisional text at all;
+its running header left a misleading =queued= placeholder in the answer area.
+These are separate findings, not sixteen successful streaming cases.
+
+The ordinary desktop Emacs client completed the same sixteen actions. Fourteen
+cases reached the expected final display within the fifteen-second observation
+budget. Two kill/reopen cases, Deep Agents before first content and Hermes
+between steps, delivered their terminal events but delayed canonical completion
+until a short HTTP read timed out and the following read recovered. Their final
+answer and draft were retained. This delay remains under investigation.
+
+These are synthetic HTTPS/SSE tests on a real graphical Alpine virtual phone,
+with native keyboard input. No local model, production account, physical phone,
+production service or real message was used. The fixture controls the event
+boundaries explicitly. It projects the actual public API shapes; it does not
+execute either agent engine. Source inspection supplies the engine-publication
+evidence described below.
+
+* Exact sources and surfaces
+
+The tested application source is the recorded live EmacsOS commit
+=8f80b710dc219ae4f5d6a12c1e77be99ecca4e02=, tree
+=c505259ccc6d74e0499d7705fc446be84c0c54b9=. It was copied to an owned detached
+checkout and built through =deploy/virtual-phone/build=. Guest-installed
+=assist-web.el= SHA-256 =dc23a9f3b2b7137dcf95140fce5319e380bc2607dbd0edeb02da5d3b82560524=
+and =chat.el= SHA-256 =014da437d94e90e6fe11b185722173241ab04b27c9a2080162fff64f2cc43c93=
+equal the selected source files.
+
+Phone tests use E7's native thread list and Assist Web thread mode, not E3's
+legacy local-chat stream. Desktop tests use a separate =emacs -Q= process loading
+=assist-desktop.el= and the same E7 client, without =os.el= or the phone shell.
+They have separate synthetic API listeners, local caches and transient state.
+The desktop process is graphical Emacs under the guest's Sway compositor; it is
+not evidence from a physical laptop or another desktop operating system.
+
+The server publication inspection covers recorded Assist commit
+=eee8df91418b6220fd50e82046a940347b1064fd=. Its phone API reserves text journals
+only for Deep Agents. Hermes's worker supplies a final result through the native
+host adapter, which does not publish intermediate text into the phone journal.
+Consequently Hermes's actual phone wire shape is status-only until canonical
+final history becomes available. The fixture preserves this distinction.
+
+* Matrix
+
+Every case starts with a distinct synthetic thread, earlier answer, server-owned
+active Run and unsent draft. Switch means selecting the ordinary thread-list
+buffer, then returning through the same thread's native row. Kill means native
+=kill-current-buffer=, then reopening that same row. No Send or Abort command is
+used. The four boundaries are: before any event; after the first text/status
+event; after the second controlled step and before the next; and after final
+step readiness but before terminal delivery. Final history is checked after each.
+
+| Fixture | Engine | Action | Boundary | Phone observation | Desktop observation |
+|---------+--------+--------+----------+-------------------+---------------------|
+| case-1 | Deep Agents | Switch | Before first event | Final and draft retained | Timely final and draft retained |
+| case-2 | Deep Agents | Switch | During events | Later live text, final and draft retained | Timely live/final recovery |
+| case-3 | Deep Agents | Switch | Between steps | Later live text, final and draft retained | Timely live/final recovery |
+| case-4 | Deep Agents | Switch | Completion | Final and draft retained | Timely final and draft retained |
+| case-5 | Deep Agents | Kill/reopen | Before first event | Replay, final and draft retained | Terminal received; HTTP timeout before final recovery |
+| case-6 | Deep Agents | Kill/reopen | During events | Replay, final and draft retained | Timely replay/final recovery |
+| case-7 | Deep Agents | Kill/reopen | Between steps | Replay, final and draft retained | Timely replay/final recovery |
+| case-8 | Deep Agents | Kill/reopen | Completion | Final and draft retained | Timely final and draft retained |
+| case-9 | Hermes | Switch | Before first event | Status-only; final and draft retained | Status-only; timely final recovery |
+| case-10 | Hermes | Switch | During events | Running header, stale queued body; final retained | Same status-only limitation; timely final |
+| case-11 | Hermes | Switch | Between steps | Running header, stale queued body; final retained | Same status-only limitation; timely final |
+| case-12 | Hermes | Switch | Completion | Status-only; final and draft retained | Status-only; timely final recovery |
+| case-13 | Hermes | Kill/reopen | Before first event | Status-only; final and draft retained | Status-only; timely final recovery |
+| case-14 | Hermes | Kill/reopen | During events | Running header, stale queued body; final retained | Same status-only limitation; timely final |
+| case-15 | Hermes | Kill/reopen | Between steps | Running header, stale queued body; final retained | Terminal received; HTTP timeout before final recovery |
+| case-16 | Hermes | Kill/reopen | Completion | Status-only; final and draft retained | Status-only; timely final recovery |
+
+Phone final diagnostics show sixteen =ready= canonical snapshots, each complete
+answer exactly once, every typed draft unchanged, no retained observed Run or
+in-flight observer, zero active HTTP/SSE operations and configured limits of two
+SSE/five HTTP slots. The fixture audit has ordinary read-acknowledgment =/open=
+POSTs; it contains no message-submission POST or cancellation DELETE. Individual
+screenshots were inspected, including a contact sheet of all sixteen final views.
+
+* Demonstrated defects and repair boundary
+
+The queued-body defect is in =emacsos-assist-web--dispatch-event=: validated
+status events update the header but leave the initial assistant placeholder
+unchanged. The proposed small correction reuses the existing recognized working
+placeholder for a queued reply once its Run reports =running=. A reset's empty
+body must remain empty for its first delta; actual received text must survive
+later status events. Existing draft and Run ownership do not change.
+
+A causal regression fails on the old status branch and passes with the narrow
+correction. Independent review caught the ordinary server ordering
+=reset -> running -> first delta=: inserting a notice after reset contaminates
+that delta. The corrected helper distinguishes replacing known placeholders
+from replacing an empty body. A second RED/GREEN check covers that ordering.
+
+The two desktop completion delays are not resolved by the placeholder fix.
+For case-5, terminal delivery occurred at fixture monotonic time 1165.038;
+the exact Run GET arrived at 1165.129, but canonical GET did not follow until
+1199.355 after a failed read and next observation. This establishes a delayed
+reconciliation boundary; it does not yet establish which transport component
+failed. The first failing run and logs are retained before further diagnosis.
+
+Adding Hermes incremental text would require connecting its native callbacks
+to the existing bounded observation journal, enabling Hermes journal admission,
+and verifying replay, top-level/child ownership and final canonical replacement.
+That server behavior change is separate from the narrow client status fix and
+requires an explicit scope decision before implementation.
+
+* Reproduction and retained artifacts
+
+Use the repository's published virtual-phone build/start/operate workflow with
+an owned state directory and the exact source above. Run one loopback-only
+synthetic HTTPS fixture per client context. Seed only its synthetic API URL,
+token, test certificate and cache location. Use native =M-x= commands, thread-list
+search/row activation, text input and =kill-current-buffer= for the actions.
+The test controller advances a stage only at the requested boundary. Bounded
+client event-loop observation checks that the relevant text/status has actually
+rendered; it does not submit, switch or repair buffers.
+
+Private task artifacts are outside Git under the operator's lifecycle test
+artifact directory: =fixture.py=, =fixture-desktop.py=, =driver.py=,
+=driver-desktop.py=, =desktop-matrix.py=, native input traces, per-case screenshots,
+=phone-client-final.json=, =phone-events-final.json=,
+=desktop-events-final.json= and the two desktop failure captures. The source
+identity and hashes above make the application under test reproducible; these
+synthetic helpers do not replace the real server's engine behavior.
+
+The first image build completed provisioning but exhausted the temporary
+filesystem quota during its final ownership change. Only this task's state was
+moved to a disk-backed build directory; source/image/disk bytes were preserved
+and guest ownership recovered before startup. The desktop's first setup attempt
+encountered the synthetic certificate trust prompt before any thread opened;
+that failed setup is retained separately and is not a lifecycle result.
+
+* Historical supersessions
+
+None. This report records new observations and does not rewrite earlier
+streaming, connection-budget or deployment reports.
