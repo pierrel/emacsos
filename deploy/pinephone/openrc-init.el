@@ -223,6 +223,35 @@ every agent-config load."
   (symbol-function 'emacsos-pinephone-enforce-frame-layout)
   "Platform function run after each persistent agent-config load attempt.")
 
+(defun emacsos-pinephone-battery-status ()
+  "Return the PinePhone kernel's capacity for native battery display."
+  ;; AXP20X exposes capacity, not the full/now pair used by battery-linux-sysfs.
+  (list (cons ?p (condition-case nil
+                     (with-temp-buffer
+                       (insert-file-contents
+                        "/sys/class/power_supply/axp20x-battery/capacity")
+                       (string-trim (buffer-string)))
+                   (file-error "N/A")))))
+
+(defun emacsos-pinephone-status-title ()
+  "Refresh local time and battery together in the EmacsOS Sway tab."
+  (require 'time)
+  (require 'battery)
+  (setq display-time-format "%H:%M"
+        display-time-default-load-average nil
+        display-time-mail-function #'ignore
+        battery-status-function #'emacsos-pinephone-battery-status
+        battery-mode-line-format "%p%%"
+        frame-title-format '("EmacsOS " display-time-string battery-mode-line-string))
+  ;; The separate battery timer can remain triggered after an interrupted
+  ;; handler.  Use the clock's native update hook for both title values.
+  (display-battery-mode -1)
+  (add-hook 'display-time-hook #'battery-update)
+  (display-time-mode 1)
+  ;; EmacsOS sets an explicit frame name during window setup.  Clear it after
+  ;; that setup so native time/battery updates can refresh the Sway title.
+  (set-frame-parameter nil 'name nil))
+
 (defun emacsos-pinephone-load-agent-config (file)
   "Attempt to load agent config FILE, then restore the PinePhone layout."
   (let ((finalizer emacsos-agent-config-applied-function))
@@ -1397,9 +1426,22 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
     (emacsos-assist-web-show-thread-list))
   (get-buffer emacsos-assist-web--thread-list-buffer-name))
 
+(defun emacsos-pinephone-tramp-check-script-connection (vec &rest _args)
+  "Reconnect VEC before TRAMP checks its remote shell's script cache.
+TRAMP 2.7.1 checks that cache before its command sender detects a stale
+connection.  Reconnecting there loses the shell functions already checked."
+  (tramp-maybe-open-connection vec))
+
+(defun emacsos-pinephone-tramp-setup ()
+  "Keep native TRAMP shell helpers attached to their live connection."
+  (with-eval-after-load 'tramp-sh
+    (advice-add 'tramp-maybe-send-script :before
+                #'emacsos-pinephone-tramp-check-script-connection)))
+
 (when (display-graphic-p)
   (emacsos-pinephone-buffer-completion-setup)
   (emacsos-pinephone-calendar-setup)
+  (emacsos-pinephone-tramp-setup)
   (with-eval-after-load 'calendar
     (advice-add 'calendar-update-mode-line :after
                 #'emacsos-pinephone-calendar-notification-mode-line))
@@ -1444,6 +1486,7 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
   (require 'phone-assist-notifications)
   (emacsos-phone-notifications-start)
   (require 'os)
+  (add-hook 'window-setup-hook #'emacsos-pinephone-status-title 90)
   (add-hook 'emacsos-call-sms-added-functions #'emacsos-pinephone-sms-added)
   (emacsos-pinephone-register-sms-completion)
   (emacsos-pinephone-sms-alert-sync)

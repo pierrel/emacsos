@@ -2,9 +2,13 @@
 
 (require 'ert)
 (require 'cl-lib)
+(require 'tramp-sh)
+(require 'tramp-cache)
 (load-file (expand-file-name "../deploy/pinephone/openrc-init.el"
                              (file-name-directory load-file-name)))
 (require 'os)
+
+;;; Native Dired listing configuration
 
 (ert-deftest emacsos-openrc-dired-keeps-native-file-actions ()
   "Native phone columns retain Dired identities through file operations."
@@ -67,6 +71,155 @@
             (should-not (file-exists-p renamed))))
       (when (buffer-live-p buffer) (kill-buffer buffer))
       (delete-directory directory t))))
+
+(ert-deftest emacsos-openrc-tramp-first-revert-after-stale-shell ()
+  "Native revert reconnects before consulting the old shell's helper cache."
+  (let* ((directory (make-temp-file "emacsos-tramp-" t))
+         (path (expand-file-name "remote.txt" directory))
+         (remote (concat "/emacsostest:localhost:" path))
+         (tramp-methods
+          (cons '("emacsostest"
+                  (tramp-login-program "sh")
+                  (tramp-login-args (("-i")))
+                  (tramp-remote-shell "/bin/sh")
+                  (tramp-remote-shell-args ("-i" "-c")))
+                tramp-methods))
+         (vec (tramp-dissect-file-name remote))
+         (tramp-cache-data (make-hash-table :test #'equal))
+         (tramp-cache-data-changed nil)
+         (tramp-current-connection nil)
+         (tramp-persistency-file-name nil)
+         (tramp-histfile-override t)
+         (tramp-verbose 0)
+         buffer)
+    (unwind-protect
+        (progn
+          (emacsos-pinephone-tramp-setup)
+          (write-region "Original\n" nil path nil 'silent)
+          (setq buffer (find-file-noselect remote))
+          (with-current-buffer buffer
+            (write-region "Updated\n" nil path nil 'silent)
+            ;; The transport is still live until its next liveness probe.
+            ;; Its old shell helpers are cached, exactly as before suspend.
+            (tramp-send-command vec "echo () { exit; }")
+            (let ((old-process (tramp-get-connection-process vec)))
+              (should (process-live-p old-process))
+              (should (tramp-get-connection-property old-process "scripts"))
+              (tramp-set-connection-property old-process "last-cmd-time" '(0 0 0 0))
+              (revert-buffer-quick)
+              (should (equal (buffer-string) "Updated\n"))
+              (should-not (eq old-process (tramp-get-connection-process vec))))
+            ;; Healthy reverts retain the same connection.
+            (let ((process (tramp-get-connection-process vec)))
+              (revert-buffer-quick)
+              (should (eq process (tramp-get-connection-process vec))))
+            ;; Native confirmation still protects unsaved edits.
+            (goto-char (point-max))
+            (insert "Unsaved\n")
+            (cl-letf (((symbol-function 'yes-or-no-p) (lambda (&rest _) nil)))
+              (revert-buffer-quick))
+            (should (equal (buffer-string) "Updated\nUnsaved\n"))
+            (should (buffer-modified-p))
+            (set-buffer-modified-p nil)
+            ;; A genuinely missing file still fails and preserves the buffer.
+            (delete-file path)
+            (tramp-flush-file-properties vec path)
+            (should-error (revert-buffer-quick))
+            (should (equal (buffer-string) "Updated\nUnsaved\n"))))
+      (advice-remove 'tramp-maybe-send-script
+                     #'emacsos-pinephone-tramp-check-script-connection)
+      (tramp-cleanup-connection vec t)
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer (set-buffer-modified-p nil))
+        (kill-buffer buffer))
+      (delete-directory directory t))))
+
+(ert-deftest emacsos-openrc-tramp-setup-keeps-local-revert-native ()
+  "The shell-helper correction leaves local revert and its key binding native."
+  (let ((path (make-temp-file "emacsos-local-revert-"))
+        buffer)
+    (unwind-protect
+        (progn
+          (emacsos-pinephone-tramp-setup)
+          (write-region "Original\n" nil path nil 'silent)
+          (setq buffer (find-file-noselect path))
+          (with-current-buffer buffer
+            (write-region "Updated\n" nil path nil 'silent)
+            (should (eq (key-binding (kbd "C-x x g")) #'revert-buffer-quick))
+            (call-interactively (key-binding (kbd "C-x x g")))
+            (should (equal (buffer-string) "Updated\n"))))
+      (advice-remove 'tramp-maybe-send-script
+                     #'emacsos-pinephone-tramp-check-script-connection)
+      (when (buffer-live-p buffer) (kill-buffer buffer))
+      (delete-file path))))
+
+(ert-deftest emacsos-openrc-title-clock-replaces-stranded-battery-timer ()
+  "The native clock refreshes capacity after a stranded battery timer."
+  (require 'time)
+  (require 'battery)
+  (let* ((display-time-timer nil)
+         (display-time-hook nil)
+         (display-time-mode nil)
+         (display-time-format nil)
+         (display-time-default-load-average nil)
+         (display-time-load-average nil)
+         (rmail-after-get-new-mail-hook nil)
+         (display-time-mail-function #'ignore)
+         (display-time-string "")
+         (global-mode-string nil)
+         (frame-title-format nil)
+         (display-battery-mode t)
+         (battery-mode-line-format "%p%%")
+         (battery-mode-line-string "76%")
+         (battery-status-function nil)
+         (battery-update-functions nil)
+         (battery-update-timer (run-at-time 3600 60 #'battery-update-handler))
+         (stranded battery-update-timer)
+         (capacity "7\n"))
+    (unwind-protect
+        (cl-letf (((symbol-function 'insert-file-contents)
+                   (lambda (&rest _) (insert capacity)))
+                  ((symbol-function 'set-frame-parameter) #'ignore)
+                  ((symbol-function 'sit-for)
+                   (lambda (&rest _) (ert-fail "Title refresh must not yield"))))
+          (setf (timer--triggered stranded) t)
+          (emacsos-pinephone-status-title)
+          (should-not (memq stranded timer-list))
+          (should-not display-battery-mode)
+          (should (equal battery-mode-line-string "7%"))
+          (setq capacity "8\n")
+          (setf (timer--triggered display-time-timer) t)
+          (timer-event-handler display-time-timer)
+          (should (equal battery-mode-line-string "8%"))
+          (should-not (timer--triggered display-time-timer))
+          (emacsos-pinephone-status-title)
+          (should (= (cl-count #'battery-update display-time-hook) 1)))
+      (when display-time-timer (cancel-timer display-time-timer))
+      (cancel-timer stranded))))
+
+(ert-deftest emacsos-openrc-battery-title-uses-capacity-and-clears-stale-value ()
+  "Native battery updates read kernel capacity, including zero and read failure."
+  (require 'battery)
+  (let ((battery-status-function #'emacsos-pinephone-battery-status)
+        (battery-mode-line-format "%p%%")
+        (battery-mode-line-string "")
+        (battery-update-functions nil)
+        (capacity "73\n"))
+    (cl-letf (((symbol-function 'insert-file-contents)
+               (lambda (file &rest _)
+                 (should (equal file "/sys/class/power_supply/axp20x-battery/capacity"))
+                 (if capacity (insert capacity) (signal 'file-error '("Unavailable"))))))
+      (battery-update)
+      (should (equal battery-mode-line-string "73%"))
+      (setq capacity "0\n")
+      (battery-update)
+      (should (equal battery-mode-line-string "0%"))
+      (setq capacity "100\n")
+      (battery-update)
+      (should (equal battery-mode-line-string "100%"))
+      (setq capacity nil)
+      (battery-update)
+      (should (equal battery-mode-line-string "N/A%")))))
 
 (defmacro emacsos-test-with-notification-calendar (&rest body)
   "Run BODY in native Calendar with only a synthetic notification journal."
