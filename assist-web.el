@@ -3036,14 +3036,7 @@ back their input retain the original history at the outermost boundary."
     (setq emacsos-assist-web--prompt-marker (copy-marker before nil))
     (insert emacsos-assist-web--prompt)
     (set-marker-insertion-type emacsos-assist-web--prompt-marker t)
-    ;; A prompt field keeps ordinary line motion out of the protected prefix.
-    (add-text-properties before (point)
-                         '(read-only t field prompt front-sticky t rear-nonsticky t))
-    (with-silent-modifications
-      (emacsos-conversation--separator before t)
-      (put-text-property (1+ before) (point) 'display "")
-      (remove-text-properties before (point)
-                              '(line-prefix nil wrap-prefix nil font-lock-face nil)))
+    (emacsos-conversation--present-input before (point))
     (setq emacsos-assist-web--input-marker (copy-marker (point) nil))))
 
 (defun emacsos-assist-web--anchor-at (position)
@@ -3559,32 +3552,14 @@ Only true draws an indicator; legacy string yes is also accepted."
      (t status))))
 
 (defface emacsos-assist-web-thread-metadata-face
-  '((((class color) (background light)) :slant italic :foreground "#555555")
-    (((class color) (background dark)) :slant italic :foreground "#b0b0b0")
-    (t :inherit shadow :slant italic))
-  "Slightly gray italic face for the repo/status metadata line of a thread row.")
+  '((t :inherit emacsos-conversation-metadata-face))
+  "Metadata line of an Assist thread row.")
 
-(defun emacsos-assist-web--fit-list-line (text width)
-  "Fit TEXT into WIDTH frame columns with a visible truncation marker.
-The graphical phone measures proportional text against the same pixel budget."
-  (if (and (bound-and-true-p emacsos-proportional-button-labels)
-           (display-graphic-p))
-      (emacsos--fit-pixel-width text (* width (frame-char-width)))
-    (truncate-string-to-width text width nil nil "…")))
+(defalias 'emacsos-assist-web--fit-list-line #'emacsos-conversation--fit-list-line)
 
 (defun emacsos-assist-web--thread-row-position (id)
   "Return the first native list position whose stored thread ID equals ID."
-  (let ((position (point-min))
-        found)
-    (while (and (< position (point-max)) (not found))
-      (if (equal (get-text-property
-                  position 'emacsos-assist-web-thread-id)
-                 id)
-          (setq found position)
-        (setq position
-              (next-single-property-change
-               position 'emacsos-assist-web-thread-id nil (point-max)))))
-    found))
+  (emacsos-conversation--list-row-position 'emacsos-assist-web-thread-id id))
 
 (defvar emacsos-assist-web--thread-row-map
   (let ((map (make-sparse-keymap)))
@@ -3614,32 +3589,16 @@ The graphical phone measures proportional text against the same pixel budget."
 
 (defun emacsos-assist-web--insert-thread-row (record)
   "Insert one fitted, touch-sized thread-list RECORD with a gray metadata line."
-  (let* ((thread (plist-get record :thread))
-         (ordinal (plist-get record :ordinal))
-         (suffix (format " %4s" (if ordinal (format "#%d" ordinal) "")))
-         (metadata (plist-get record :metadata))
-         (start (point))
-         (metadata-start
-          (+ start
-             (length (emacsos-assist-web--isolate-display-text
-                      (plist-get record :description)))
-             1)))
-    (insert (emacsos-assist-web--isolate-display-text
-             (plist-get record :description))
-            "\n"
-            (emacsos-assist-web--isolate-display-text metadata)
-            suffix "\n\n")
-    (add-text-properties
-     metadata-start
-     (+ metadata-start (length (emacsos-assist-web--isolate-display-text metadata)))
-     (list 'face 'emacsos-assist-web-thread-metadata-face))
-    (add-text-properties
-     start (point)
+  (let ((thread (plist-get record :thread))
+        (ordinal (plist-get record :ordinal)))
+    (emacsos-conversation--insert-list-row
+     (emacsos-assist-web--isolate-display-text (plist-get record :description))
+     (emacsos-assist-web--isolate-display-text (plist-get record :metadata))
      (list 'emacsos-assist-web-thread-id (alist-get 'id thread)
            'keymap emacsos-assist-web--thread-row-map
-           'mouse-face 'highlight
-           'help-echo "Open this Assist thread"
-           'rear-nonsticky t))))
+           'help-echo "Open this Assist thread")
+     'emacsos-assist-web-thread-metadata-face
+     (format " %4s" (if ordinal (format "#%d" ordinal) "")))))
 
 (defun emacsos-assist-web--render-thread-list ()
   "Render the authoritative catalog in the native thread-list buffer."

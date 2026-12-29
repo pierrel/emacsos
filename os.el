@@ -70,6 +70,18 @@ The PinePhone startup enables this; ordinary desktop Emacs keeps its fonts.")
     map)
   "Assist integration commands under the C-c a prefix.")
 
+(defvar emacsos-sms-command-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "l") #'emacsos-sms-chat-catalog)
+    (define-key map (kbd "t") #'emacsos-sms-chat-open)
+    (define-key map (kbd "n") #'emacsos-sms-chat-open)
+    (define-key map (kbd "r") #'emacsos-sms-chat-refresh)
+    (define-key map (kbd "g") #'emacsos-sms-chat-refresh)
+    (define-key map (kbd "a") #'emacsos-sms-chat-acknowledge)
+    map)
+  "SMS counterparts of the Assist prefix, under C-c m.
+Acknowledgment applies to the current SMS conversation's unknown status.")
+
 (defvar emacsos-command-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "c") #'emacsos--chat-show-top-buffer)
@@ -85,6 +97,7 @@ The PinePhone startup enables this; ordinary desktop Emacs keeps its fonts.")
 (defvar emacsos-command-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "C-c a") emacsos-assist-command-map)
+    (define-key map (kbd "C-c m") emacsos-sms-command-map)
     (define-key map (kbd "C-c e") emacsos-command-map)
     map)
   "Global map for portable EmacsOS commands.")
@@ -229,7 +242,7 @@ built-in keyboard and utility row when `emacsos-use-internal-keyboard' is
 non-nil, or only a buffer-owned utility row when an external keyboard supplies
 text entry (with no control window when neither override is present).
 Call and outbound SMS confirmation buffers use temporary planes for local
-authorization controls; SMS conversations use a buffer-owned utility row.")
+authorization controls. Ordinary SMS conversations and catalogs have no override.")
 
 (defvar-local emacsos--keyboard-utility-row nil
   "Optional utility-row renderer for the top buffer.

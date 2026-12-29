@@ -117,7 +117,11 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
   [[file:../assist-web.el][Assist Web review]] brings a server draft to that
   same phone surface and ties its decision to the exact proposal and journal
   identity. [[file:../phone-sms-chat.el][phone-sms-chat.el]] presents local
-  history and conversations. Its configured local contacts YAML is read by
+  history and conversations. Conversation C-Return is final user send intent:
+  it uses the shared validation/proposal preparation and existing one-attempt
+  transport lifecycle without showing a confirmation screen. Sending/unknown
+  guards remain shared; the separately staged API retains its two-tap approval.
+  Its configured local contacts YAML is read by
   [[file:../phone-contacts.py][phone-contacts.py]] as an unprivileged, bounded
   PyYAML process. Labels decorate exact numbers; neither conversation keys nor
   sending proposals use contact identity. SMS Refresh rereads local files, with

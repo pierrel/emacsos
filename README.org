@@ -902,7 +902,7 @@ The current component and code map is [[file:docs/architecture.org][docs/archite
 
 - =os.el= — main init file (keyboard, frame setup)
 - =chat.el= — CHAT page, =*chat*= transcript, SEND wiring to =/chat=
-- =phone-sms.el= / =phone-sms-chat.el= — confirmed SMS transport and bounded native conversations
+- =phone-sms.el= / =phone-sms-chat.el= — SMS lifecycle, staged approval and bounded direct-send conversations
 - =server/= — emacsos-server (FastAPI + phone driver)
 - =docs/= — design docs for in-progress and planned features
 - =deploy/= — install artifacts (init snippet template)
@@ -1247,10 +1247,13 @@ suffix or alias guessing: =2025550123= and =+12025550123= are distinct keys.
 Numbers have 5–15 digits without spaces or punctuation. Repeated phone values
 are ambiguous and display only their number, including duplicates within one
 contact. A known default correspondent displays =Name (number)= in SMS
-conversations and their catalog. The exact number still identifies the
-conversation and sending confirmation; contacts never authorize a send.
+conversations and their catalog. In a native SMS conversation, =C-<return>= sends
+the current exact draft once without a confirmation screen. Active and unknown
+send outcomes prevent another attempt until resolved; acknowledgment never
+resends. The separate =emacsos-send-message= API still stages a proposal. The exact number still identifies the
+conversation and any staged sending confirmation; contacts never authorize a send.
 
-Tap SMS Refresh after editing or manually pulling the checkout. The asynchronous
+Use =C-c m r= after editing or manually pulling the checkout. The asynchronous
 reader replaces labels without restarting Emacs or changing drafts, messages or
 proposals. No Git command or network request is made by contact lookup. Missing,
 invalid or unavailable data falls back to numbers with a short notice. The reader

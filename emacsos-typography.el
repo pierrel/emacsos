@@ -24,7 +24,7 @@ fonts and text terminals retain the existing face; no fonts are downloaded."
   :group 'emacsos-typography)
 
 (defcustom emacsos-prose-typography t
-  "Whether to enable shared prose styling in Org, Markdown and Assist."
+  "Whether to enable shared prose styling in Org, Markdown, Assist and SMS."
   :type 'boolean
   :group 'emacsos-typography)
 

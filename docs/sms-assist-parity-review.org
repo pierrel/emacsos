@@ -1,0 +1,76 @@
+#+title: SMS and Assist presentation parity
+
+SMS conversations use the same message envelope, outgoing inset and face,
+message separators, input separator, raw-copy filter and prose typography as
+Assist. The SMS body remains literal: Markdown, links and render fences do not
+become active objects. Source role prefixes remain available to raw copying;
+the display hides them just as Assist does. Contact labels, exact phone numbers,
+status text and unknown-send warnings remain visible.
+
+The recipient catalog uses the shared fitted two-line row: a contact label (or
+number) above the exact number in gray italic metadata. The complete row accepts
+touch and Enter, =g= refreshes and selection survives redraw by recipient value.
+The native =C-c m= SMS prefix mirrors meaningful Assist counterparts: =l= lists
+recipients, =t= opens and =n= starts a conversation, =r= / =g= refresh local SMS
+history, and =a= acknowledges unknown delivery status in the current conversation.
+The existing =C-c e m= catalog command remains available. Conversation and catalog
+buffers have no utility-row override: the existing external-keyboard layout
+removes the control window and reclaims its space, just as it does for Assist.
+C-Return uses the shared conversation action registry in ordinary and OS command
+modes. It sends the current recipient's exact draft once without showing a
+confirmation screen. Shared preparation preserves number/body validation and
+in-flight/unknown guards; restored unacknowledged unknown history also blocks
+sending until =C-c m a=. The existing send lifecycle clears only the dispatched
+draft and records its outcome. A fresh user send action is required after a
+failed or acknowledged unknown outcome; nothing is resent automatically.
+The separately staged SMS API and call confirmation remain unchanged.
+
+* Comparison and design
+
+Previously SMS displayed =you>= / =bot>= prefixes and a visible =>= composer;
+Assist hid prefixes and used separators plus outgoing indentation and gray text.
+SMS catalog entries were underlined single-line buttons; Assist used two-line
+rows with secondary metadata and row-sized touch targets.
+
+Shared presentation lives in =chat.el=. Assist retains Markdown interpretation
+and attachment handling in its own presenter; SMS calls only the inert message
+inserter and envelope. Backend-specific row identity and activation stay in each
+catalog. Reusing the Assist renderer directly would interpret SMS bodies, so
+only the common presentation primitives were extracted.
+
+The architecture's E7 Assist client and E10 SMS UI retain their state, authority,
+transport and data-flow boundaries. This is presentation reuse within the phone
+client; the component diagrams need no new component or connection.
+
+* Synthetic verification
+
+=previews/sms-assist-parity/preview.el= uses only fictional contacts and messages.
+Load it in an isolated HOME or virtual phone and use ordinary commands:
+
+- =M-x emacsos-parity-preview-sms=: native SMS conversation.
+- =M-x emacsos-parity-preview-assist=: same prose through Assist's renderer.
+- =M-x emacsos-parity-preview-recipients=: native SMS catalog with two recipients.
+
+Compare wrapping, gray outgoing text and inset, separators and full-width
+composer. Enter and edit a draft; C-Return must dispatch it once, stay in the
+conversation and show its outcome. The fixture's recording platform stub cannot
+send a real SMS. Inspect =emacsos-parity-preview--dispatches= for exact number/body
+and count. Set =emacsos-parity-preview--sms-result= to ="unknown:time-limit"= in
+test setup to verify another send is blocked without a second dispatch.
+Use =C-c m l= for recipients and navigate rows
+using Enter and touch. =C-c m n= opens a new conversation, and =C-c m r= refreshes.
+Neither ordinary SMS surface should create a bottom control window.
+=emacsos-parity-preview-unknown= adds a fictional unknown outcome; =C-c m a=
+acknowledges it without a send.
+The fixture never invokes SMS hardware or a connected Assist server.
+
+ERT covers literal hostile-looking body text, raw copying, shared envelope and
+composer properties, untouched invalid/rejected drafts, C-Return dispatch in both
+keymap contexts, row activation and recipient selection after new model strings
+arrive. Direct-send coverage pins one dispatch, pending/unknown duplicate guards,
+terminal outcomes and protection of separately staged server proposals.
+Tests also cover the global SMS prefix, removal of the external-keyboard control
+window for both SMS modes, and unknown acknowledgment through the prefix.
+Existing SMS lifecycle tests cover confirmation, unknown outcomes and refresh.
+No model eval was added. Native virtual-phone validation must cover isolated and composed sources
+separately; unit assertions do not establish visual acceptance.
