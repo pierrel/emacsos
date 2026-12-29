@@ -165,6 +165,16 @@
        'fixed-pitch
      'variable-pitch)))
 
+(defun emacsos-pinephone-dired-setup ()
+  "Keep native size, modification date and filename columns on the phone."
+  (setq-local dired-hide-details-preserved-columns '(5 6)
+              truncate-lines t)
+  (dired-hide-details-mode 1))
+
+(with-eval-after-load 'dired
+  (setq dired-listing-switches "-alh --time-style=+%Y-%m-%d")
+  (add-hook 'dired-mode-hook #'emacsos-pinephone-dired-setup))
+
 (defun emacsos-pinephone-display-typography (frame)
   "Apply phone typography to every displayed buffer on FRAME.
 The global window-change hook receives a frame, including when a non-selected
