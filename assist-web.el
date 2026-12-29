@@ -4497,6 +4497,87 @@ The Send callback owns separation of the accepted prefix from unsent input."
     (message "Fetching repositories for a new Assist thread…")
     (emacsos-assist-web-refresh-threads))))
 
+(defvar emacsos-assist-web--dispatch-long-p nil
+  "Non-nil when the dispatch prompt's TAB requested the long-query buffer.")
+
+(defconst emacsos-assist-web--dispatch-buffer-name "*assist dispatch*")
+
+(defvar-keymap emacsos-assist-web--dispatch-minibuffer-map
+  :parent minibuffer-local-map
+  "TAB" #'emacsos-assist-web--dispatch-long)
+
+(defun emacsos-assist-web--dispatch-long ()
+  "Leave the dispatch prompt; TAB opens the full-screen long-query buffer."
+  (interactive)
+  (setq emacsos-assist-web--dispatch-long-p t)
+  (exit-minibuffer))
+
+(defun emacsos-assist-web--dispatch-send (text)
+  "Submit TEXT to the dispatch agent and open the thread it creates."
+  (message "Dispatching…")
+  (emacsos-assist-web--request
+   "POST" "threads"
+   `((message . ,text) (assistant . "dispatch-agent")
+     (harness . "deepagents"))
+   (lambda (value error)
+     (let ((tid (and (not error) (alist-get 'thread_id value))))
+       (if (emacsos-assist-web--valid-id-p tid)
+           (progn
+             (message "Dispatched")
+             (emacsos-assist-web--show-thread
+              `((id . ,tid) (description . "Dispatch")
+                (workspace (repo_label . "dispatch")))))
+         (message "Dispatch failed: %s" (or error "no thread id")))))))
+
+(defun emacsos-assist-web-dispatch-message ()
+  "Prompt for a dispatch MESSAGE.
+
+RET submits MESSAGE to the dispatch agent and opens its thread.  TAB opens
+a full-screen blank buffer for a larger query; C-c C-c there submits the
+whole buffer as the message."
+  (interactive)
+  (setq emacsos-assist-web--dispatch-long-p nil)
+  (let ((text (let ((minibuffer-local-map emacsos-assist-web--dispatch-minibuffer-map))
+                (read-string "Dispatch message: "))))
+    (cond
+     (emacsos-assist-web--dispatch-long-p
+      (emacsos-assist-web--dispatch-long-query))
+     ((and text (not (string-empty-p (string-trim text))))
+      (emacsos-assist-web--dispatch-send (string-trim text)))
+     (t
+      (user-error "No dispatch message")))))
+
+(defun emacsos-assist-web--dispatch-long-query ()
+  "Open a full-screen blank buffer for one larger dispatch query."
+  (setq emacsos-assist-web--dispatch-long-p nil)
+  (let ((buffer (get-buffer-create emacsos-assist-web--dispatch-buffer-name)))
+    (with-current-buffer buffer
+      (unless (derived-mode-p 'emacsos-assist-web--dispatch-query-mode)
+        (emacsos-assist-web--dispatch-query-mode))
+      (erase-buffer))
+    (delete-other-windows)
+    (switch-to-buffer buffer)
+    (message "Dispatch query: submit the whole buffer with C-c C-c.")))
+
+(defvar-keymap emacsos-assist-web--dispatch-query-mode-map
+  :parent special-mode-map
+  "C-c C-c" #'emacsos-assist-web-dispatch-submit)
+
+(define-derived-mode emacsos-assist-web--dispatch-query-mode special-mode
+  "Assist-Dispatch"
+  "Full-screen buffer for one larger dispatch message.
+
+C-c C-c submits the whole buffer to the dispatch agent and opens its thread.")
+
+(defun emacsos-assist-web-dispatch-submit ()
+  "Submit the whole buffer's text as one dispatch message."
+  (interactive)
+  (let ((text (string-trim
+               (buffer-substring-no-properties (point-min) (point-max)))))
+    (if (string-empty-p text)
+        (user-error "Dispatch buffer is empty")
+      (emacsos-assist-web--dispatch-send text))))
+
 (defun emacsos-assist-web--set-workspace-directory ()
   "Use this thread's existing checkout, or home when unavailable."
   (setq default-directory
