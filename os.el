@@ -56,15 +56,34 @@ The PinePhone startup enables this; ordinary desktop Emacs keeps its fonts.")
   (require 'assist-web)
   (call-interactively #'emacsos-assist-web-open-thread))
 
+(defun emacsos-command-open-thread-merge ()
+  "Merge the current thread's checked-out repository."
+  (interactive)
+  (require 'assist-web)
+  (call-interactively #'emacsos-assist-web-git-merge))
+
+(defun emacsos-command-dispatch-message ()
+  "Prompt for a dispatch message and open the dispatch thread.
+
+The message is sent to the dispatch agent, which creates its thread on
+first use.  TAB at the prompt instead opens a full-screen blank buffer
+for a larger query; C-c C-c there submits the whole buffer."
+  (interactive)
+  (require 'assist-web)
+  (emacsos-assist-web-dispatch-message))
+
 (defvar emacsos-assist-command-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "l") #'emacsos-command-list-threads)
-    (define-key map (kbd "t") #'emacsos-command-open-thread)
+    (define-key map (kbd "t") (let ((tm (make-sparse-keymap)))
+                                (define-key tm (kbd "o") #'emacsos-command-open-thread)
+                                (define-key tm (kbd "m") #'emacsos-command-open-thread-merge)
+                                tm))
     (define-key map (kbd "n") #'emacsos-command-new-thread)
     (define-key map (kbd "g") #'emacsos-assist-web-refresh-context)
     (define-key map (kbd "d") #'emacsos-assist-web-git-diff)
     (define-key map (kbd "h") #'emacsos-assist-web-git-status)
-    (define-key map (kbd "m") #'emacsos-assist-web-git-merge)
+    (define-key map (kbd "m") #'emacsos-command-dispatch-message)
     (define-key map (kbd "r") #'emacsos-assist-web-refresh-threads)
     (define-key map (kbd "f") #'emacsos-assist-new-file)
     map)
