@@ -1387,9 +1387,22 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
     (emacsos-assist-web-show-thread-list))
   (get-buffer emacsos-assist-web--thread-list-buffer-name))
 
+(defun emacsos-pinephone-tramp-check-script-connection (vec &rest _args)
+  "Reconnect VEC before TRAMP checks its remote shell's script cache.
+TRAMP 2.7.1 checks that cache before its command sender detects a stale
+connection.  Reconnecting there loses the shell functions already checked."
+  (tramp-maybe-open-connection vec))
+
+(defun emacsos-pinephone-tramp-setup ()
+  "Keep native TRAMP shell helpers attached to their live connection."
+  (with-eval-after-load 'tramp-sh
+    (advice-add 'tramp-maybe-send-script :before
+                #'emacsos-pinephone-tramp-check-script-connection)))
+
 (when (display-graphic-p)
   (emacsos-pinephone-buffer-completion-setup)
   (emacsos-pinephone-calendar-setup)
+  (emacsos-pinephone-tramp-setup)
   (with-eval-after-load 'calendar
     (advice-add 'calendar-update-mode-line :after
                 #'emacsos-pinephone-calendar-notification-mode-line))
