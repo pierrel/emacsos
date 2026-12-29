@@ -1,0 +1,42 @@
+#+title: Keyboard overlay: stay translucent while typing
+#+date: 2026-12-17
+
+* Interaction
+
+The overlay stays faint and leaves application space unreserved while the user
+types. Key presses, releases, modifiers and swipe feedback do not expand or
+make it opaque. The existing gesture engine still emits a tap once on release.
+An explicit handle tap restores solid typing and reserved space. Normal and
+Hide remain available; restart defaults off. The accepted thin rounded handle
+and its larger transparent touch target are unchanged.
+
+The keyboard rectangle receives input. Content outside the keyboard and handle
+remains interactive. To interact with content beneath that rectangle, use
+Normal collapse or Hide. No field detection or security-triggered mode switch
+is added; normal focused-input and password-masking behavior remain in force.
+
+* Native mechanism and checks
+
+Use the existing input state and renderer. Normal key callbacks accept either
+solid typing or the enabled faint overlay; active handle ownership and Normal
+collapse guards remain. Key input never invokes the explicit show transition.
+
+The renderer already accepts per-color alpha. Entering the overlay saves each
+original alpha once and applies a faint palette to every keyboard color in
+both schemes. Every feedback redraw uses that palette. Explicit show, Normal
+and hide/show restore original alphas, including custom transparency. The
+one-shot Cairo alpha mask is removed to prevent double fading. The handle's
+original mark and surround stay independent of the keyboard palette.
+
+Verify repeated taps and held feedback stay faint, input emits exactly once,
+modifiers and swipes work, and application size stays full height. Check
+palette restoration after Normal and hide/show, unchanged handle appearance,
+outside interaction and masking. Run both native source contexts before
+publication; physical comfort and audio remain separate acceptance.
+
+* Historical supersessions
+
+This replaces the automatic opaque restoration described in the User interaction
+and Native lifecycle sections of =2026-12-17-keyboard-overlay-key-activation.org=.
+Key-active input and the accepted handle appearance remain; ordinary typing
+now keeps the faint layout until an explicit mode action.

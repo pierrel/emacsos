@@ -1,0 +1,121 @@
+#+title: Keyboard visibility experiment
+#+date: 2026-12-17
+
+* Problem
+
+The PinePhone keyboard takes 300 logical pixels plus its 30-pixel handle from
+an approximately 360 by 720 logical-pixel screen. Reading a long answer while
+keeping the keyboard available leaves little room. Pierre proposed full-screen
+Emacs behind a translucent keyboard, made legible when used, and welcomed
+alternatives.
+
+* Native evidence
+
+The live keyboard source at =3ce72915de636ce863a84dfb6bd921a77d56befb=
+already has separate expanded, collapsed and fully hidden states. Dragging its
+handle down collapses the grid; tapping the bottom handle restores it. The
+keyboard releases its active input lifecycle on collapse and never takes the
+application's keyboard focus.
+
+The grid reserves its height plus the handle through layer-shell's exclusive
+zone. Its =--alpha= option changes background/key-fill alpha but does not remove
+that reservation or change touch routing. Alpha alone therefore reveals no
+additional Emacs content. Sway window opacity is not a replacement for changing
+the keyboard's own layer surface.
+
+The keyboard uses virtual-keyboard injection, with no text-input/input-method
+activation protocol. Automatic appearance on input-field focus and automatic
+recognition of password fields cannot be assumed. Making Emacs fullscreen would
+also put its minibuffer behind the keyboard. Existing maximized layout avoids
+that failure.
+
+The [[https://wayland.app/protocols/wlr-layer-shell-unstable-v1][layer-shell protocol]] separates exclusive zone, keyboard focus and touch
+input: an empty surface input region passes touches through; alpha does not.
+The protocol supports the proposed mechanism. Runtime behavior still needs
+native graphical checks.
+
+* Options
+
+| Option | Reading benefit | Interaction cost |
+|--------+-----------------+------------------|
+| Existing collapse handle | Recovers the entire grid area | Deliberate hide/show action; handle can be hard to discover |
+| Compact grid, e.g. 240 pixels | Recovers 60 pixels while typing | Smaller targets, same row count; no benefit behind the remaining grid |
+| Translucent reading overlay | Content fills the screen behind faint keys | Visual clutter and explicit read/type transition |
+| Show on input focus | Familiar automatic behavior | Requires application/protocol integration absent from this keyboard |
+
+* Recommended bounded prototype
+
+Try one default-off read-overlay mode in the existing keyboard engine. Retain
+its unmodified invocation as the recovery path.
+
+In reading state the keyboard is faint, reserves no grid space and has an empty
+input region. Ordinary taps and scrolling reach the application beneath it.
+The separate visible handle is the only keyboard activation target. A deliberate
+handle action restores the opaque typing keyboard and its reserved space;
+that action must emit no character. Existing key, modifier-swipe, word-swipe,
+candidate and dictation paths remain the typing path.
+
+Retain an explicit fully hidden state. No inactivity timer, first-key guessing,
+auto-focus watcher or second keyboard engine is proposed. Password entry uses
+the same opaque typing state and visible application prompt as ordinary typing;
+this experiment does not recognize secure fields or add text capture. It must
+not weaken existing swipe-learning authorization.
+
+The prototype uses a small keyboard-source change and a companion
+EmacsOS integration change. The prototype is implemented in the existing engine. It remains default-off
+until the user selects =Overlay= in the Keys row of Controls; select =Normal=
+to disable it. Drag the handle down after enabling to enter reading state. A
+UI restart restores the default. The same row retains =Hide/Show=. These are
+transient controls, with no persistent configuration or new launcher. Native
+graphical acceptance remains pending.
+
+* Native ownership and data flow
+
+Controls sends =SIGWINCH= to enable or =SIGURG= to disable, through the existing
+exact supervised-process validation. The keyboard signalfd loop owns the mode;
+stock =SIGUSR1= hide, =SIGUSR2= show and =SIGRTMIN= toggle are unchanged.
+Layer-shell owns placement and hit testing, and the existing virtual keyboard
+emits keys only in typing state. Emacs stays maximized, so changing the exclusive
+zone exposes reading space without moving a typing minibuffer behind the grid.
+No screenshot capture, input replay, focus watcher or new text sink is added.
+
+The feature fork starts from its configured target =d776e360=. The current live
+=3ce72915= includes dictation. Delivery must compose this delta with that live
+source and retain its =reset_input_lifecycle= cancellation, including dictation;
+installing the target-only fork would lose existing live behavior.
+
+* Checks so far
+
+The native host binary compiles with =-Wall=. The main lifecycle suite passes,
+including an input-region/reservation round trip and a real Cairo-pixel alpha
+check after fractional scaling. The bootstrap ERT file passes 99/99 tests,
+including its seven-line Controls layout and explicit reversible signals.
+Independent review found and corrected the fractional-scale redraw losing alpha.
+A separate documentation pass covered native capability claims.
+
+The full fork suite hits a glide-learning descriptor assertion, reproduced
+unchanged from target =d776e360= in an isolated build. That test failure is
+pre-existing and outside this rendering/input-routing delta. Host =clang-format= and
+=scdoc= are unavailable. These limitations and native runtime checks remain
+open; a successful binary build is not a graphical acceptance result.
+
+* Acceptance and limits
+
+First demonstrate one phone-sized native reading/typing transition with
+synthetic text, visible content behind the overlay, and a content tap which
+inserts no keyboard character. Then exercise normal scrolling, safe handle
+activation, ordinary typing, modifier/swipe input, hide/show and fallback.
+Check resize/rotation in reading state, plus the minibuffer and a synthetic
+secret prompt in typing state. Dictation
+requires its native entry action; audio recognition and physical finger target
+comfort remain hardware judgments.
+
+The virtual phone must run both the isolated candidate and an exact composition
+with currently deployed code before publication. Until those checks run, native
+mechanism inspection is feasibility evidence, not a working prototype or
+acceptance result. Current shared VM use and disk headroom prevent starting a
+new guest in this effort.
+
+* Historical supersessions
+
+None. This is a new experiment; existing dated keyboard records are unchanged.

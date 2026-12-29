@@ -1,0 +1,33 @@
+#+title: Keyboard white-bar hold for transparency
+#+date: 2026-12-17
+
+* User interaction
+
+The existing tap-and-slide hide/show behavior remains. Hold the white bar still
+for about 400 ms to switch the visible keyboard between continuous translucent
+and solid typing. The hold consumes its release, so it cannot also trigger a tap.
+Moving past the existing slide threshold disarms the hold and routes the gesture
+through the existing slide recognizer. Leaving or canceling the gesture rejects
+its actions. The accepted rounded reading handle keeps its appearance.
+
+A hold on an already collapsed bar selects the palette without revealing an absent
+grid; its next restoration uses that choice. No new visibility state, readback
+channel, setting or service is added. Keyboard contact ownership and the existing
+monotonic event-loop timing pattern handle the gesture. Completed holds retain
+ownership across their own same-geometry configuration, preventing overlapping
+keyboard contacts or their release from typing. True resize and cancellation
+retain their existing cancellation behavior.
+
+Controls replaces its stale Overlay/Normal toggle with an absolute Solid reset,
+using the existing ordered off command. It does not infer native bar state.
+The keyboard still starts solid; stock Hide/Show signals, ordinary key gestures,
+modifier/swipe behavior, dictionary traces and dictation remain separate paths.
+Native isolated and current-live composition checks must demonstrate both holds,
+release suppression, existing tap/slide restoration, key input and Solid reset.
+
+* Historical supersessions
+
+This updates the Interaction section of =2026-12-17-keyboard-continuous-overlay.org=:
+white-bar holds now directly select transparency, and Controls offers an absolute
+Solid reset. Ordinary typing remains continuously faint until an explicit action;
+the existing tap-and-slide visibility behavior is retained.

@@ -1,0 +1,30 @@
+#+title: Dismiss and restore the translucent keyboard
+#+date: 2026-12-18
+
+* Correction
+
+The phone could slide the solid keyboard down, but the same gesture could not
+dismiss the translucent grid. A visible translucent grid and an absent grid both
+used the collapsed state. The slide classifier consequently chose the hidden
+keyboard's upward direction even while translucent keys were visible.
+
+The classifier now uses the existing grid surface to distinguish shown from
+hidden. A downward slide hides either visible palette and retains that palette;
+the bottom bar remains available. A tap or upward slide there restores the chosen
+palette. An ordinary tap on a shown keyboard's bar does nothing in either mode.
+Stationary 400 ms holds still select transparent or solid, consume release and
+preserve visibility. No state enum, timer or input framework is added.
+
+The lifecycle regression first reproduces failed translucent dismissal, then
+checks actual touch callbacks remove the grid without emitting input. It checks
+bottom-tap restoration retains the faint palette and pointer dismissal also
+works. Existing hold, modifier, release, rendering and slide tests remain in the
+suite. Native isolated and exact current-live composition gates must demonstrate
+both hide/restore directions, faint typing and the unchanged hold behavior.
+
+* Historical supersessions
+
+This corrects the User interaction section of
+=2026-12-17-keyboard-bar-hold.org=: its claim that existing tap-and-slide behavior
+remained did not establish dismissal of the visible translucent grid. Both visible
+palettes now share hide/restore behavior; the hold contract is unchanged.

@@ -1,0 +1,96 @@
+#+title: Keyboard visibility experiment: current review guide
+
+* Current behavior
+
+Hold the white bar still for about 400 ms to switch between solid typing and
+the continuous faint overlay. The hold takes effect before release and consumes
+that release, without typing or triggering hide/show. Movement past the existing
+slide threshold disarms the hold and keeps the existing tap-and-slide behavior:
+drag the top handle down to collapse, then tap or slide the collapsed handle up
+to restore. No new visibility state is added.
+
+The keyboard starts solid after a UI restart. A hold also works on an already
+collapsed bar without revealing an absent grid; its next restore uses the selected
+palette. Controls keeps Hide/Show and offers an absolute Solid reset. It does not
+claim to display the native bar's current palette. Key input stays faint and
+unreserved in the overlay, with normal legend/icon opacity and existing gesture
+output on release. Downward slides hide either visible palette; a tap on a visible
+grid's bar does nothing. The bottom bar's tap or upward slide restores the selected
+palette. Holds, rather than ordinary taps, select transparency.
+
+Reading uses a faint, input-active grid with no reserved application space.
+The separate handle is a centered 92-by-30 logical-pixel layer surface with
+matching input bounds. Only a small rounded translucent surround is painted
+around the white bar; the rest of that target is transparent. Content outside
+the keyboard and handle remains touchable and scrollable. Typing
+and baseline collapse retain their full-width handle. The small reading
+handle still covers some content; a downward slide removes the translucent grid
+and leaves its small bottom handle for unobstructed reading. Solid collapse
+continues to remove the solid grid.
+
+Controls validates the exact supervised keyboard and invokes that installed
+binary with =--read-overlay PID off= for Solid, regardless of prior bar actions.
+The existing sender still supports explicit 0/1 payloads on one realtime signal,
+preserving command order and duplicate idempotence. A failed enqueue reports an
+error; successful enqueue is not a rendering acknowledgment.
+The old experimental SIGWINCH/SIGURG controls are retired in this successor.
+Deploy the matching bootstrap and keyboard together. Ordinary Hide/Show is unchanged.
+The keyboard event loop owns mode and input cancellation. Layer-shell owns
+placement and hit testing; the ordinary virtual keyboard emits typing input.
+Emacs remains maximized, so the reserved typing layout keeps its minibuffer
+visible. Stock hide/show/toggle signals and the existing modifier/swipe paths
+are unchanged. There is no field detection, inactivity timer or new text sink.
+
+* Evidence and remaining gates
+
+The [[file:2026-12-17-keyboard-visibility-experiment.org][initial comparison]] explains the alternatives. The
+[[file:2026-12-17-keyboard-visibility-native-preview.org][first native preview]] records exact sources and its limitations.
+A subsequent isolated 40-line fixture demonstrated readable text throughout
+the faint grid and confirmed that the original full-width reading band hid a
+complete line. That observation justified narrowing both the visible handle
+and its actual input surface; changing only its paint would leave an invisible
+full-width activation target. Earlier dated observations remain historical.
+
+The focused lifecycle suite checks reading width/anchor/reservation, restored
+full-width typing and baseline geometry, active Reading-key input, modifier cleanup,
+and real Cairo alpha after fractional scaling. Queued normal grid events are
+accepted in the faint overlay through ordinary contact ownership.
+Unchanged grid configuration preserves held-key and gesture feedback; real
+geometry changes redraw with the current palette and cancel the old contact.
+In the faint palette, each distinct traced key is painted once after a layout
+clear, so returning to a letter cannot accumulate swipe opacity. Normal painting
+and the complete decoder trace remain unchanged.
+Overlapping handle contacts and unmatched motion/release cannot initiate typing;
+repeated show requests wait for configuration before drawing. The deployment
+checker verifies the standalone manifest against both root-helper pins.
+The native signal regression queues both order directions and duplicate modes
+before reading any command, then checks every payload and resulting state.
+The bootstrap tests verify that every Solid request uses fixed local off
+arguments and reports enqueue failure. The native hold tests cover the 400 ms
+boundary, one palette action, matching release ownership across configuration,
+overlapping key rejection, movement and cancel, and an absent grid staying hidden.
+Tap/slide regressions cover both visible palettes, including translucent touch
+and pointer dismissal, retained palette and bottom-tap restoration. Both native contexts must show
+stationary holds in both directions, no release tap, existing slides and collapsed
+taps, normal typing and the absolute Solid fallback.
+Native successor checks must
+confirm first-key output exactly once while the grid stays faint and unreserved,
+outside-keyboard content interaction and explicit restoration from the handle,
+in isolated and exact current-live compositions before publication.
+Physical touch comfort and microphone behavior remain separate acceptance.
+
+* Historical supersessions
+
+The signal-control descriptions in =2026-12-17-keyboard-visibility-experiment.org=
+and =2026-12-17-keyboard-visibility-native-preview.org= describe the first preview.
+The ordered sender above replaces those mode-control descriptions. Their
+observed rendering/input evidence remains historical; it is not proof of the
+new protocol's native acceptance. An older deployed keyboard still uses its
+original SIGURG off control until the matching successor is installed.
+
+The [[file:2026-12-17-keyboard-overlay-key-activation.org][key-activation amendment]] supersedes the first design's read-only grid.
+Distinct key contacts after a completed handle gesture are intentional input;
+the earlier zero-output grid-tap check does not describe the current contract.
+The [[file:2026-12-17-keyboard-continuous-overlay.org][continuous-overlay amendment]] replaces automatic solid restoration with
+typing that stays faint until an explicit handle or mode action.
+The [[file:2026-12-17-keyboard-overlay-legend-contrast.org][legend-contrast correction]] retains original text alpha while fading fills.

@@ -1,0 +1,19 @@
+#+title: Keyboard overlay: retain readable legends
+#+date: 2026-12-17
+
+* Correction
+
+The continuous overlay keeps original legend and icon alpha while fading key
+background, fill, highlight and swipe colors. Fading text separately on already
+translucent fills made legends nearly invisible on a white page. Original text
+alpha preserves contrast without making the key backgrounds opaque. Custom
+alpha values are retained, and explicit mode transitions restore all originals.
+The accepted handle appearance, full-height content and continuous key input
+are unchanged. Native white-page captures must verify held feedback and text
+after release, alongside modifier and explicit solid-mode restoration.
+
+* Historical supersessions
+
+This corrects the all-color alpha treatment in the Native mechanism and checks
+section of =2026-12-17-keyboard-continuous-overlay.org=. Text and icons now retain
+their original alpha; the remaining continuous-overlay mechanism is unchanged.

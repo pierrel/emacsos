@@ -1,0 +1,128 @@
+#+title: Keyboard visibility native preview
+#+date: 2026-12-17
+
+* Result
+
+A native phone-sized preview worked at 13:39 UTC, before the 13:46 checkpoint.
+Reading expands Emacs behind faint keys. Content taps and wheel scrolling reach
+Emacs; tapping the keyboard handle restores opaque typing with reserved space.
+The existing keyboard remains the default and can be restored through Controls.
+This is preview evidence, not completion of both required native delivery gates.
+
+The practical tradeoff is visible: the handle still occupies a solid band
+across the text, and faint keys add visual clutter. Only the handle restores
+typing; touching content beneath the grid does not arm a key. Compact keys
+would recover less space and shrink targets. Existing collapse removes the
+visual clutter entirely. The experiment lets Pierre compare that difference
+without replacing the existing keyboard engine.
+
+* Exact sources and runtime
+
+Feature fork: =90e4789137e8d8e9a1dd62a65598d7949dd7394a=.
+Feature application: =05e980fa5ad5dc086a7acabc8eb35bca5cb70c32=.
+
+The preview used the delivery composition retaining live dictation and SMS:
+
+- Fork =57432f0e68f67fb7ab8c9fe0dbb06ccb131f8d83=,
+  tree =08830143f7012575fbc72015b0373d1163efe94a=.
+- Application =bb3dc678859c555e9bebbc1dd2cea5e7542e89bc=,
+  tree =59fd9aad0886b2c5f3f912022cff31412f84797a=.
+
+The fork was archived from that exact commit and compiled inside the retained
+Alpine guest with =make -j2 BIN=wvkbd-emacsos LAYOUT=mobintl wvkbd-emacsos=.
+Only the changed keyboard and exact composed bootstrap were installed for this
+preview, followed by an explicit supervised UI restart. The keyboard PID
+changed from 2036 to 2309. Readiness probes passed. The running executable's
+=/proc/2309/exe= digest matched the newly built binary:
+
+- Binary: =a2459dbc0018dadf164d1a760e85fdcd67370cb5fe11d1b003114ac429fb2a23=.
+- Bootstrap: =1a9e7da856073bb235fa7e77a1cccfd0bfd9d0a8841e5f33619ab556f146804e=.
+- Preserved native scale-2 Sway adapter:
+  =bbfcf25bc9829dac6519890a9df0b0e31ab4d207ebffd2db8e52479792aa088a=.
+
+No new guest image was built. The retained guest was released at 13:46 UTC,
+with mode off and typing expanded. Its modified buffer contained only synthetic
+preview text. No physical phone installation occurred.
+
+* Ordinary native input and captures
+
+Captures are retained outside Git as =keyboard-preview-*.png=. Commands below
+use the standard =deploy/virtual-phone/operate= helper with the granted guest
+state selected through =VIRTUAL_PHONE_STATE=.
+
+1. =keys -- -M alt -k x -m alt switch-to-buffer -k Return '*keyboard-preview*' -k Return=
+   opened a synthetic buffer. =text= inserted numbered reading instructions;
+   =keys -- -M ctrl -k Home -m ctrl= returned to its start. The typing screenshot
+   shows a solid keyboard and Emacs above it: =keyboard-preview-typing.png=.
+2. Ordinary M-x invoked =emacsos-pinephone-toggle-keyboard-read-overlay=.
+   Native QMP pointer reports pressed the handle at (360,810), moved to
+   (360,880), then released. The settled image shows text behind the faint grid
+   through the bottom of the screen: =keyboard-preview-reading-stable.png=.
+3. =tap 120 970= targeted content where a keyboard key would otherwise sit;
+   =scroll down 2= scrolled the text. The visible text contained no unexpected
+   key, and the viewport moved: =keyboard-preview-content-tap-scroll.png=.
+4. =tap 360 810= restored opaque keys and reserved application space:
+   =keyboard-preview-restored-typing.png=. =tap 36 1090= inserted the expected
+   visible q; Backspace removed it: =keyboard-preview-key-typed.png=.
+5. Ordinary M-x opened =emacsos-controls-show=. The seven-row surface retained
+   Hide and showed Normal for the enabled experiment:
+   =keyboard-preview-controls-settled.png=. Tapping Normal disabled it. Dragging
+   the handle then produced the existing bottom-only collapsed handle, with no
+   overlay; tapping that handle restored keys:
+   =keyboard-preview-baseline-collapse.png=.
+6. A real Emacs secret prompt was set up through ordinary evaluation of
+   =(read-passwd "Synthetic secret: ")=. An on-screen key tap appeared masked,
+   with the prompt visible above solid keys. C-g cancelled it:
+   =keyboard-preview-secret-prompt.png=. No actual secret was entered.
+7. A continuous native multitouch begin/update/end sequence on the
+   =emacsos-display= device swiped a upward from (72,1190) to (72,1120).
+   Point moved to line beginning, establishing the existing Control+a gesture:
+   =keyboard-preview-touch-modifier.png=.
+
+Each state was inspected visually. Immediate captures following M-x could show
+the command prompt or a frame awaiting resize; settled captures establish the
+result. A successful input command alone was not treated as acceptance.
+
+* Findings and limits
+
+The first mouse-pointer modifier probe typed plain a. This was the wrong input
+modality: pointer input directly presses keys, while touchscreen input owns
+modifier-swipe classification. The relevant pointer callback is byte-identical
+between the previously live =3ce72915= and the composed fork, as is touch-motion
+handling. Proper native touchscreen input passed. An exact =3ce72915= binary
+was also compiled for diagnosis but never installed; no runtime baseline swap
+was necessary after the source and native-input comparison resolved attribution.
+
+One coarse three-point touchscreen word trace produced no recognized word.
+That attempt is inconclusive; word recognition is not reported as passing.
+Audio recognition, microphone behavior and physical finger comfort remain
+unverified. No focused-field or password detection is implemented or claimed.
+
+The full isolated candidate gate and the standard exact current-live composition
+gate, each with separate synthetic state, remain pending before PR publication
+or physical deployment. This retained-guest preview does not replace them.
+A later SMS successor changes the current-live baseline; delivery must retain it.
+
+* Review and deterministic checks
+
+Two focused implementation rounds and separate documentation passes corrected
+one IMPORTANT defect: fractional scaling could redraw an opaque reading grid.
+The corrected callback reapplies alpha; a real Cairo-pixel assertion verifies
+that path. No remaining verified in-scope blocker was found in the reviewed
+source. A focused independent composition review preserved dictation lifecycle
+cancellation and checked all 61 manifest entries plus both installer pins.
+
+Feature bootstrap ERT passed 99/99 and its session tests passed 4/4. The native
+host binary and focused fork lifecycle suite passed. Root's composed run passed
+1001 ERT tests, strict manifest/pin checks and the merged fork lifecycle suite.
+The full fork suite encounters a glide-learning descriptor assertion reproduced
+unchanged from target =d776e360=. An unrelated broader keyboard-glide invocation
+made no output and was interrupted; it is not reported as passing. Host
+=clang-format= and =scdoc= were unavailable; formatting was inspected manually.
+
+* Historical supersessions
+
+The native-feasibility and preview results replace the pending first-preview
+status in [[file:2026-12-17-keyboard-visibility-experiment.org][Keyboard visibility experiment]], sections "Checks so far" and
+"Acceptance and limits". Its design comparison remains applicable. The full
+native delivery gates and physical acceptance remain pending as stated above.
