@@ -103,7 +103,7 @@ scp -q "$@" \
     "$phone_host:$stage/"
 scp -q "$@" \
     "$repo_dir/os.el" \
-    "$repo_dir/emacsos-typography.el" \
+    "$repo_dir/emacsos-typography.el" "$repo_dir/emacsos-tables.el" "$repo_dir/org-modern.el" "$repo_dir/org-modern-LICENSE" \
     "$repo_dir/chat.el" \
     "$repo_dir/assist-web.el" \
     "$repo_dir/assist-web-git.el" \

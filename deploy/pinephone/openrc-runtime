@@ -1,6 +1,6 @@
 # Reviewed runtime inputs shared by physical and virtual Alpine targets.
 # Source only after the physical installer's root snapshot passes its digest checks.
-runtime_packages='sway swayidle emacs-pgtk emacs-magit emacs-vterm git openssh-client-default grim wtype wvkbd seatd seatd-openrc firefox coreutils doas flock util-linux-misc py3-dbus py3-requests py3-yaml'
+runtime_packages='sway swayidle emacs-pgtk emacs-magit emacs-vterm ttf-dejavu git openssh-client-default grim wtype wvkbd seatd seatd-openrc firefox coreutils doas flock util-linux-misc py3-dbus py3-requests py3-yaml'
 # This software UI policy is provided by postmarketOS, not stock Alpine 3.22.
 browser_policy_packages='mobile-config-firefox'
 browser_policy_repository=https://mirror.postmarketos.org/postmarketos/v25.06
@@ -10,6 +10,9 @@ hardware_packages='waydroid pipewire-pulse alsa-ucm-conf eg25-manager modemmanag
 runtime_payload='
 0644 os.el os.el
 0644 emacsos-typography.el emacsos-typography.el
+0644 emacsos-tables.el emacsos-tables.el
+0644 org-modern.el org-modern.el
+0644 org-modern-LICENSE org-modern-LICENSE
 0644 chat.el chat.el
 0644 assist-web.el assist-web.el
 0644 assist-web-git.el assist-web-git.el

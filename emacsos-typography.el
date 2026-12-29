@@ -5,12 +5,15 @@
 ;; https://zzamboni.org/post/beautifying-org-mode-in-emacs/
 ;; The linked article and dot-emacs repository state no explicit code license.
 ;; This independent implementation uses buffer-local faces and built-in modes;
-;; it does not copy the example or download org-bullets, packages, or fonts.
+;; it does not copy the example. Org styling uses the bundled org-modern;
+;; responsive tables use source-preserving row overlays. No runtime downloads.
 
 ;;; Code:
 (require 'face-remap)
 (require 'jit-lock)
 (require 'seq)
+(require 'org-modern)
+(require 'emacsos-tables)
 
 (defgroup emacsos-typography nil
   "Shared phone and desktop prose presentation."
@@ -30,6 +33,7 @@ fonts and text terminals retain the existing face; no fonts are downloaded."
 
 (declare-function emacsos--chat-present-markdown-1 "chat" (beg end))
 (declare-function emacsos--chat-copy-raw "chat" (beg end delete))
+(declare-function emacsos-conversation--flush-images "chat" (&optional beg end))
 (defvar emacsos--chat-presentation-max-bytes)
 (defvar-local emacsos-typography--cookies nil)
 (defvar-local emacsos-markdown--styled-end nil)
@@ -73,6 +77,10 @@ saved face specs so a color-only active setting cannot mask saved font choices."
           emacsos-typography--cookies)
     (visual-line-mode 1)
     (when (derived-mode-p 'org-mode)
+      (setq-local org-modern-table nil
+                  org-modern-label-border nil)
+      (when (display-graphic-p) (org-modern-mode 1))
+      (unless emacsos-tables-mode (emacsos-tables-mode 1))
       (dolist (face '(org-block org-code org-verbatim org-table
                      org-meta-line org-document-info-keyword
                      org-special-keyword org-property-value))
@@ -111,6 +119,7 @@ Return the actual jit-lock coverage so display chunks do not repeat the work."
           (setq emacsos-markdown--styled-end (copy-marker (point-max))))
       (when emacsos-markdown--styled-end
         (emacsos-conversation--flush-images (point-min) emacsos-markdown--styled-end)
+        (emacsos-tables-forget (point-min) emacsos-markdown--styled-end)
         (with-silent-modifications
           (remove-text-properties
            (point-min) emacsos-markdown--styled-end

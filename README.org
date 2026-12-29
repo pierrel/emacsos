@@ -92,6 +92,11 @@ regard to case. This applies to the native buffer prompt, including
 =switch-to-buffer=; other completion categories and desktop defaults stay
 unchanged.
 
+Phone content buffers, including Help and native completion lists, reuse the
+existing content window. Native =q= and minibuffer exit restore the previous
+view. The keyboard's call/SMS authorization and utility controls remain input
+surfaces; desktop buffer display follows Emacs's normal rules.
+
 ** Virtual Keyboard
 
 A virtual keyboard is displayed in a dedicated window at the bottom of the frame. The layout follows the *Optimal-T9* design from [[https://doi.org/10.1145/3279778.3279786][Qin et al., ISS 2018]], a 3x3 multi-letter key layout optimized for clarity, speed, and learnability on small touchscreens.
@@ -398,7 +403,30 @@ cd emacsos
 make install-desktop
 #+end_src
 
-=make install-desktop= installs only the six Assist client files to
+<<inline-tables>>
+Org buffers use bundled, unmodified [[https://github.com/minad/org-modern/tree/0.8][org-modern 0.8]] (GPL-3.0-or-later;
+see =org-modern-LICENSE=). This standalone release needs no compatibility package.
+The shared =emacsos-tables.el= adapts [[https://gist.github.com/pierrel/0565252859a3f5585176b48398d5187d][Pierre's Org table wrapping example]],
+revision =b50513e2bd1123f2a3b9d6558d3d7bed4c1f9530=, for Org and Markdown.
+Tables stay inline with thin borders, wrapped cells, row navigation and a sticky
+header. Each window uses its own width. When a grid cannot fit, its cells stack
+vertically. In editable tables, Tab reveals source in place; moving out restores
+presentation. Sent message tables remain read-only and styled. Stored text,
+copy, saving and export retain the literal source. Text terminals retain native
+Org styling and Tab behavior, even when the same buffer also has a graphical
+view. Org link labels in graphical tables open through native Org handling.
+Presented tables use DejaVu Sans Mono for connected rules and matching cell
+metrics. Phone installation includes the font. On desktop, install it with the
+system font manager; if absent, Emacs substitutes another font and rule joins
+depend on that font. The table face can be customized through
+=emacsos-tables-fixed-pitch=. Editable source keeps its existing font.
+While table presentation is enabled, characters missing from installed fonts
+use native empty boxes throughout that buffer. These preserve character-column
+width, including in prose and raw editing; source and copy remain unchanged.
+Disabling presentation restores the previous missing-character display.
+Presentation changes do not install packages or fonts at runtime.
+
+=make install-desktop= installs the nine Assist client and bundled presentation files to
 =~/.local/share/emacsos-assist/=.  It preserves unrelated files and refuses
 an update if an installed client file was edited locally.  Installation also
 refuses adjacent client =.elc= files, which Emacs can load ahead of updated source.
@@ -620,15 +648,9 @@ Use the existing thread refresh (=C-c a g=) to fetch missing referenced assets o
 revalidate cached bytes. Editable workspace files take precedence and are never
 overwritten by asset downloads. Maps remain readable render-fence source.
 
-Complete pipe tables with a Markdown separator row become explicit table
-objects. Open one to see aligned fixed-pitch columns in an isolated view.
+Complete pipe tables with a Markdown separator row use the shared
+[[inline-tables][inline table presentation]], including per-window wrapping and sticky headers.
 Separator rows may omit the trailing pipe; short data rows get empty cells.
-The fixed header provides 40-pixel touch controls for Back, Left and Right; arrow keys scroll
-horizontally and =C-c b= returns. Conversation prose stays wrapped and copied,
-stored and unsent text stays unchanged. The table view is a snapshot, so reopen
-it after a conversation refresh. Back releases the temporary table buffer even if the source conversation was closed.
-Ordinary Org tables retain their existing
-Org behavior.
 
 Downloaded files are disposable local cache copies, separate from Git. Only
 refresh requests them; rendering and idle time make no asset requests or retries.
@@ -655,8 +677,7 @@ caches on redraw/removal/buffer close. Image snapshots flush their displayed
 raster before explicit Fit/1:1 and on close. Native zoom can retain intermediate
 cache variants. This is an admission limit, not an exact process
 memory ceiling. Byte/count/pixel limits still
-produce file links when exceeded. Larger or unsupported images remain file links. Oversized
-aligned table output falls back to its literal source in the table view.
+produce file links when exceeded. Larger or unsupported images remain file links.
 
 An offline native specimen is in
 =previews/conversation-rendering/preview.el=. Run it in a fresh isolated Emacs

@@ -1278,6 +1278,15 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
       '(:eval (emacsos-pinephone-controls-mode-line-string))
       emacsos-platform-mode-line-segments nil)
 
+(defun emacsos-pinephone-buffer-display-setup ()
+  "Display phone content in an existing window, with native quit history.
+Use the selected content window, or another existing window when completion
+is requested from the minibuffer.  The separate keyboard input plane is not
+a content display target.  Desktop clients do not load this phone bootstrap."
+  (add-to-list 'display-buffer-alist
+               '("." (display-buffer-same-window display-buffer-use-some-window)
+                 (inhibit-same-window . nil))))
+
 (defun emacsos-pinephone-buffer-completion-setup ()
   "Keep native buffer completion in recent-use order, ignoring name case."
   (require 'minibuffer)
@@ -1388,6 +1397,7 @@ Proportional rows fit STATUS to the pixels left after LABEL and action budgets."
   (get-buffer emacsos-assist-web--thread-list-buffer-name))
 
 (when (display-graphic-p)
+  (emacsos-pinephone-buffer-display-setup)
   (emacsos-pinephone-buffer-completion-setup)
   (emacsos-pinephone-calendar-setup)
   (with-eval-after-load 'calendar

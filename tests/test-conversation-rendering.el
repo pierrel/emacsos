@@ -49,72 +49,6 @@
         (kill-ring-save (point-min) (point-max))
         (should (equal (car kill-ring) source))))))
 
-(ert-deftest rendering-table-navigation-is-local-to-its-own-buffer ()
-  (require 'assist-web)
-  (save-window-excursion
-    (let ((special (generate-new-buffer " *render-unrelated-special*"))
-          (catalog (generate-new-buffer " *render-unrelated-catalog*"))
-          (source (generate-new-buffer " *render-map-source*")) view before)
-      (unwind-protect
-          (progn
-            (with-current-buffer special (special-mode))
-            (with-current-buffer catalog (emacsos-assist-web-thread-list-mode))
-            (setq before
-                  (mapcar (lambda (buffer)
-                            (with-current-buffer buffer
-                              (mapcar (lambda (key) (key-binding (kbd key)))
-                                      '("C-c b" "<left>" "<right>"))))
-                          (list special catalog)))
-            (switch-to-buffer source)
-            (emacsos-conversation--table-view rendering-test--table)
-            (setq view (current-buffer))
-            (should (eq (key-binding (kbd "<right>")) #'emacsos-conversation-table-scroll-right))
-            (emacsos-conversation-table-back)
-            (should-not (buffer-live-p view))
-            (should
-             (equal before
-                    (mapcar (lambda (buffer)
-                              (with-current-buffer buffer
-                                (mapcar (lambda (key) (key-binding (kbd key)))
-                                        '("C-c b" "<left>" "<right>"))))
-                            (list special catalog)))))
-        (dolist (buffer (list view source special catalog))
-          (when (buffer-live-p buffer) (kill-buffer buffer)))))))
-
-(ert-deftest rendering-example-table-aligns-unicode-and-keeps-return-draft ()
-  (save-window-excursion
-    (let ((source (generate-new-buffer " *render-conversation*")) view)
-      (unwind-protect
-          (progn
-            (switch-to-buffer source)
-            (emacsos--chat-enable-presentation)
-            (insert "bot> " rendering-test--table "\n> unfinished draft")
-            (let ((original (buffer-substring-no-properties (point-min) (point-max))))
-              (emacsos--chat-present-message 1 6 (- (point-max) 18) 'assistant)
-              (goto-char 6)
-              (should (eq (car (get-text-property (point) 'emacsos-conversation-object)) 'table))
-              (emacsos-conversation--open-object)
-              (setq view (current-buffer))
-              (should truncate-lines) (should-not word-wrap)
-              (should (equal (lookup-key (current-local-map) (kbd "C-c b")) #'emacsos-conversation-table-back))
-              (let (positions)
-                (goto-char (point-min))
-                (while (not (eobp))
-                  (let (columns)
-                    (while (search-forward "|" (line-end-position) t)
-                      (push (current-column) columns))
-                    (push (nreverse columns) positions))
-                  (forward-line 1))
-                (should (cl-every (lambda (row) (equal row (car positions))) positions)))
-              (emacsos-conversation-table-scroll-right)
-              (should (= (window-hscroll) 12))
-              (should header-line-format)
-              (emacsos-conversation-table-back)
-              (should (eq (current-buffer) source))
-              (should-not truncate-lines)
-              (should (equal original (buffer-substring-no-properties (point-min) (point-max))))))
-        (when (buffer-live-p view) (kill-buffer view)) (kill-buffer source)))))
-
 (ert-deftest rendering-fences-isolate-nested-objects-and-representation-refresh ()
   (with-temp-buffer
     (insert "```text\n```render\ntype: file\npath: notes.md\n```\n" rendering-test--table "\n" rendering-test--table)
@@ -122,10 +56,10 @@
     (goto-char (point-min)) (search-forward "type: file")
     (should-not (get-text-property (point) 'emacsos-conversation-object))
     (goto-char (point-min)) (search-forward "| Item")
-    (should (get-text-property (match-beginning 0) 'emacsos-conversation-object))
+    (should (emacsos-tables--bounds-at (match-beginning 0)))
     (let ((start (match-beginning 0)))
       (search-forward "| Item")
-      (should (get-text-property (match-beginning 0) 'emacsos-conversation-object))
+      (should (emacsos-tables--bounds-at (match-beginning 0)))
       (goto-char start)
       (delete-region start (progn (forward-line 1) (point)))
       (emacsos--chat-present-markdown-1 (point-min) (point-max))
@@ -317,30 +251,17 @@
               (should-not opened))))
       (delete-directory root t))))
 
-(ert-deftest rendering-huge-alignment-does-not-amplify-small-source ()
-  (save-window-excursion
-    (let* ((source (concat "| A | B |\n|---|---|\n| " (make-string 10000 ?a) " | b |\n"
-                           (apply #'concat (make-list 100 "| a | b |\n"))))
-           view)
-      (unwind-protect
-          (progn
-            (emacsos-conversation--table-view source)
-            (setq view (current-buffer))
-            (should (< (buffer-size) (+ (length source) 100)))
-            (should (string-prefix-p "Table exceeds alignment limit" (buffer-string))))
-        (when view (kill-buffer view))))))
-
 (ert-deftest rendering-markdown-budget-clears-old-native-display ()
   (with-temp-buffer
     (emacsos-markdown-mode)
     (insert rendering-test--table)
     (jit-lock-fontify-now)
-    (should (get-text-property 1 'display))
+    (should emacsos-tables--ranges)
     (goto-char (point-max))
     (insert (make-string emacsos--chat-presentation-max-bytes ?x))
     (jit-lock-fontify-now)
     (should-not (get-text-property 1 'display))
-    (should-not (get-text-property 1 'emacsos-conversation-object))))
+    (should-not emacsos-tables--ranges)))
 
 
 (ert-deftest rendering-indented-fence-keeps-separate-targets-and-prose ()
@@ -352,44 +273,6 @@
     (should-not (get-text-property (match-beginning 0) 'display))
     (search-forward "second.md")
     (should (equal (get-text-property (match-beginning 0) 'emacsos-conversation-object) '(file "second.md" nil)))))
-
-(ert-deftest rendering-table-header-controls-select-clicked-window ()
-  (save-window-excursion
-    (let ((prose (generate-new-buffer " *render-prose*")) view table-window prose-window)
-      (unwind-protect
-          (progn
-            (switch-to-buffer prose) (insert "wrapped prose")
-            (setq prose-window (selected-window))
-            (emacsos-conversation--table-view rendering-test--table)
-            (setq view (current-buffer) table-window (selected-window))
-            (setq prose-window (split-window table-window nil 'below))
-            (set-window-buffer prose-window prose)
-            (select-window prose-window)
-            (with-current-buffer view
-              (cl-loop for control in header-line-format
-                       for command in '(emacsos-conversation-table-back
-                                        emacsos-conversation-table-scroll-left
-                                        emacsos-conversation-table-scroll-right) do
-                       (should (equal (get-text-property 0 'display control)
-                                      '(space :width (20) :height (40))))
-                       (should (equal (get-text-property (1- (length control)) 'display control)
-                                      '(space :width (20) :height (40))))
-                       (dotimes (offset (length control))
-                         (let ((position (list table-window 'header-line '(0 . 0) 0
-                                               (cons control offset))))
-                           (should (eq (key-binding [header-line mouse-1] nil nil position)
-                                       command))))))
-            (let* ((control (with-current-buffer view (nth 2 header-line-format)))
-                   (last-input-event (list 'mouse-1
-                                           (list table-window 'header-line '(0 . 0) 0
-                                                 (cons control 0)))))
-              (call-interactively (key-binding [header-line mouse-1] nil nil
-                                               (event-start last-input-event))))
-            (should (eq (selected-window) table-window))
-            (should (= (window-hscroll table-window) 12))
-            (should (= (window-hscroll prose-window) 0))
-            (should-not auto-hscroll-mode))
-        (when view (kill-buffer view)) (kill-buffer prose)))))
 
 (ert-deftest rendering-real-local-opener-preserves-file-bytes-and-rejects-file-eval ()
   (require 'assist-web)
@@ -559,34 +442,6 @@
               (should (equal source (buffer-substring-no-properties 1 (point-max)))))))
       (delete-directory root t))))
 
-(ert-deftest rendering-table-keeps-open-separator-and-short-row-columns ()
-  (save-window-excursion
-    (let ((source (generate-new-buffer " *render-short-table*")) view)
-      (unwind-protect
-          (progn
-            (switch-to-buffer source)
-            (insert "| A | B | C |\n|---|---|---\n| a | b | c |\n| short |\n")
-            (let ((original (buffer-string)))
-              (emacsos--chat-present-markdown-1 1 (point-max))
-              (goto-char 1)
-              (should (get-text-property 1 'emacsos-conversation-object))
-              (emacsos-conversation--open-object)
-              (setq view (current-buffer))
-              (goto-char 1)
-              (let (positions)
-                (while (not (eobp))
-                  (let (columns)
-                    (while (search-forward "|" (line-end-position) t)
-                      (push (current-column) columns))
-                    (should (= (length columns) 4))
-                    (push (nreverse columns) positions))
-                  (forward-line 1))
-                (should (cl-every (lambda (row) (equal row (car positions))) positions)))
-              (emacsos-conversation-table-back)
-              (should (equal original (buffer-substring-no-properties 1 (point-max))))))
-        (when view (kill-buffer view)) (kill-buffer source)))))
-
-
 (ert-deftest rendering-compressed-file-link-preserves-bounded-stored-bytes ()
   (require 'assist-web)
   (require 'jka-compr)
@@ -668,29 +523,6 @@
         (when existing (kill-buffer existing))
         (kill-buffer source) (delete-directory root t)))))
 
-(ert-deftest rendering-table-back-releases-temporary-snapshot ()
-  (save-window-excursion
-    (let ((source (generate-new-buffer " *render-table-lifetime*")) view)
-      (unwind-protect
-          (progn
-            (switch-to-buffer source)
-            (insert rendering-test--table "\n> unsent draft")
-            (emacsos--chat-present-markdown-1 1 (point-max))
-            (goto-char 1)
-            (let ((original (buffer-substring-no-properties 1 (point-max)))
-                  (initial (cl-count-if (lambda (b) (string-prefix-p "*Assist table*" (buffer-name b))) (buffer-list))))
-              (dotimes (_ 20)
-                (emacsos-conversation--open-object)
-                (setq view (current-buffer))
-                (emacsos-conversation-table-back)
-                (should (eq (current-buffer) source))
-                (should-not (buffer-live-p view))
-                (should (= initial (cl-count-if (lambda (b) (string-prefix-p "*Assist table*" (buffer-name b))) (buffer-list)))))
-              (should (equal original (buffer-substring-no-properties 1 (point-max))))))
-        (when (buffer-live-p view) (kill-buffer view))
-        (kill-buffer source)))))
-
-
 (ert-deftest rendering-symlink-checks-never-invoke-remote-handlers ()
   (let ((root (make-temp-file "render-symlink-handler" t)) calls issue result)
     (unwind-protect
@@ -725,22 +557,5 @@
             (dolist (path '(".GIT/config" ".GiT/config" "/workspace/.GIT/config" "/user/.gIt/config"))
               (should-not (emacsos-conversation--local-file path)))))
       (delete-directory root t))))
-
-(ert-deftest rendering-table-back-releases-view-after-source-is-killed ()
-  (save-window-excursion
-    (let ((source (generate-new-buffer " *render-killed-source*")) view)
-      (unwind-protect
-          (progn
-            (switch-to-buffer source)
-            (insert rendering-test--table)
-            (emacsos-conversation--table-view rendering-test--table)
-            (setq view (current-buffer))
-            (kill-buffer source)
-            (should (markerp emacsos-conversation--return-marker))
-            (should-not (marker-buffer emacsos-conversation--return-marker))
-            (emacsos-conversation-table-back)
-            (should-not (buffer-live-p view)))
-        (when (buffer-live-p view) (kill-buffer view))
-        (when (buffer-live-p source) (kill-buffer source))))))
 
 (provide 'test-conversation-rendering)

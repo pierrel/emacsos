@@ -6,6 +6,67 @@
                              (file-name-directory load-file-name)))
 (require 'os)
 
+(ert-deftest emacsos-openrc-content-display-reuses-window-and-native-quit ()
+  "Phone Help replaces content and native quit restores its point."
+  (let ((display-buffer-alist nil)
+        (help-window-select t)
+        (source (generate-new-buffer " *phone-display-source*")))
+    (save-window-excursion
+      (unwind-protect
+          (progn
+            (delete-other-windows)
+            (switch-to-buffer source)
+            (insert "Synthetic draft remains here")
+            (goto-char 8)
+            (emacsos-pinephone-buffer-display-setup)
+            (describe-function 'forward-char)
+            (should (with-current-buffer (window-buffer)
+                      (derived-mode-p 'help-mode)))
+            (should (= (length (window-list)) 1))
+            (quit-window)
+            (should (eq (window-buffer) source))
+            (should (= (window-point) 8))
+            (should (with-current-buffer source
+                      (equal (buffer-string) "Synthetic draft remains here"))))
+        (kill-buffer source)))))
+
+(ert-deftest emacsos-openrc-content-display-overrides-other-window-request ()
+  "Phone callers requesting another window still reuse the content window."
+  (let ((display-buffer-alist nil))
+    (save-window-excursion
+      (delete-other-windows)
+      (emacsos-pinephone-buffer-display-setup)
+      (with-temp-buffer
+        (let ((window (selected-window)))
+          (should (eq (display-buffer (current-buffer)
+                                     '(display-buffer-pop-up-window
+                                       (inhibit-same-window . t)))
+                      window))
+          (should (= (length (window-list)) 1)))))))
+
+(ert-deftest emacsos-openrc-completions-reuse-content-from-minibuffer ()
+  "Native display falls back to existing content when minibuffer is selected."
+  (let ((display-buffer-alist nil))
+    (save-window-excursion
+      (delete-other-windows)
+      (emacsos-pinephone-buffer-display-setup)
+      (let ((content (selected-window)))
+        (with-temp-buffer
+          (select-window (minibuffer-window))
+          (should (eq (display-buffer (current-buffer)) content))
+          (should (= (length (window-list nil 'nomini)) 1)))))))
+
+(ert-deftest emacsos-openrc-desktop-display-still-splits ()
+  "Without phone setup, native buffer display retains desktop window behavior."
+  (let ((display-buffer-alist nil)
+        (display-buffer-base-action nil)
+        (pop-up-windows t))
+    (save-window-excursion
+      (delete-other-windows)
+      (with-temp-buffer
+        (display-buffer (current-buffer))
+        (should (= (length (window-list)) 2))))))
+
 (defmacro emacsos-test-with-notification-calendar (&rest body)
   "Run BODY in native Calendar with only a synthetic notification journal."
   `(progn

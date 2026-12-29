@@ -2,7 +2,8 @@
 
 ;;; Commentary:
 ;; Load this file from a checkout or alongside chat.el, assist-web.el,
-;; assist-web-git.el, emacsos-typography.el and assist-web-git-helper.py.  Configure the existing
+;; assist-web-git.el, emacsos-typography.el, emacsos-tables.el, bundled
+;; org-modern.el and its license, and assist-web-git-helper.py.  Configure the existing
 ;; emacsos-assist-web options in your private init before loading this file,
 ;; then use C-c a l or M-x emacsos-desktop-assist.  Loading enables the canonical
 ;; Assist shortcuts through emacsos-desktop-assist-mode.  See README.org for setup.
