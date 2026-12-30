@@ -63,8 +63,10 @@ Read =screen_unknown_seconds= and =active_unknown_seconds= alongside the
 totals. Retained history before the first display observation, after the last
 record, across boots, clock discontinuities and unexplained collector gaps
 cannot be filled in. Old battery logs have no historical screen-time evidence.
-Exit status 1 signals an evidence issue; it does not erase the available
-aggregate results. Rotations, private file checks and locked snapshots use the
+The suspend-coverage notice appears at most once, only when the requested
+window overlaps the unknown interval before a new display transition. Other
+retained-data warnings keep their existing scope. Exit status 1 signals an
+evidence issue; it does not erase the available aggregate results. Rotations, private file checks and locked snapshots use the
 same existing writer and reader as the battery report.
 
 * Review and acceptance
@@ -79,20 +81,20 @@ clock reversal and daylight-saving boundaries.
 Emacs checks use ordinary keyboard-command dispatch and the real bounded
 writer against disposable synthetic logs. They also check eligible touch and
 gesture events, F24 exclusion, delayed idle deadlines and startup idempotence.
-Virtual-phone checks passed for isolated source =a10a16a= and composition
-=5e95154d=: startup, keyboard input, two real 60-second idle periods, ignored
-F24, display power off/on, matching day/week/hour totals and appending beyond
-64 KiB. The composition also exercised native touch input. Virtual display
-transitions used a test adapter reading Sway output power. These results do
-not establish deep-sleep or energy behavior; those checks remain pending.
+Virtual-phone checks exercise startup, normal keyboard input, two completed
+input sessions, ignored F24, display blank/on, matching day/week/hour totals
+and appending beyond 64 KiB. The combined guest also exercises native touch.
+Virtual display transitions use a test adapter reading Sway output power.
+The [[https://github.com/pierrel/emacsos/pull/134][change's validation and deployment record]] identifies exact qualified
+source revisions and remaining deployment checks. These software checks do
+not establish deep-sleep or energy behavior.
+
 Installed composition =66c6f8e7= recorded two completed physical display-on
 intervals totaling 172.9 seconds and one closed Emacs input session totaling
 107.9 seconds including idle grace; hourly/day/week reports agree. The later
-missing wake exposed a separate reporting gap. These completed measurements
-do not establish deployment qualification of the successor correction, which
-remains pending. Report-only indexing changes preserve identical before/after
-CLI reports on retained-log fixtures. Subsequent virtual-phone checks passed
-for isolated source =866fcab6= and composition =3a08d9db=.
+missing wake exposed a separate reporting gap. Deployed composition =5e6c9071=
+replayed that historical interval as 172.9 seconds screen-on, 107.9 seconds
+estimated activity and 508.0 seconds unknown, matching all report views.
 
 A single readiness record resets any unfinished earlier input session and
 establishes coverage for the new Emacs session. Historical startup records

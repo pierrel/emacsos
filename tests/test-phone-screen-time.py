@@ -311,6 +311,37 @@ class ScreenTimeTests(unittest.TestCase):
         self.assertAlmostEqual(self.totals(clipped, 'screen_unknown_seconds'), 233.86, places=5)
         self.assertEqual(self.totals(clipped, 'screen_on_seconds'), 0)
 
+    def test_suspend_notice_is_query_scoped_and_coalesced_in_actual_cli(self):
+        points = [(0, 'screen-off'), (1, 'suspend-attempt'), (2, 'suspend-return'),
+                  (3, 'screen-on'), (4, 'screen-off'), (5, 'suspend-attempt'),
+                  (6, 'suspend-return'), (7, 'screen-on'), (8, 'screen-off'), (10, 'sample')]
+        rows = [self.stamp(t, event, **({'status': 77} if event == 'suspend-return' else {}))
+                for t, event in points]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / 'usage.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in rows))
+            # The affected query starts after the return, while display evidence is still unknown.
+            for start, end, expected_status, expected_unknown in [(8, 10, 0, 0), (2, 2.5, 1, .5), (0, 10, 1, 4)]:
+                with self.subTest(start=start, end=end):
+                    result = subprocess.run(
+                        ['python3', '-I', str(SOURCE), 'time-report', directory,
+                         '--from', datetime.fromtimestamp(self.origin + start, self.zone).isoformat(),
+                         '--to', datetime.fromtimestamp(self.origin + end, self.zone).isoformat(),
+                         '--timezone', str(self.zone), '--group', 'hour'],
+                        capture_output=True, text=True, timeout=3)
+                    self.assertEqual(result.returncode, expected_status, result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assertEqual(len(report['issues']), expected_status)
+                    self.assertAlmostEqual(self.totals(report, 'screen_unknown_seconds'), expected_unknown)
+                    if expected_status:
+                        self.assertIn('after suspend attempt', report['issues'][0])
+        # This change does not remove existing retained clock warnings outside the query.
+        older = [self.stamp(-3, 'sample'), self.stamp(-4, 'sample')] + rows
+        report = self.report(older, 10, start=self.origin + 8)
+        self.assertEqual(self.totals(report, 'screen_unknown_seconds'), 0)
+        self.assertTrue(any('wall clock moved backwards' in issue for issue in report['issues']))
+        self.assertFalse(any('after suspend attempt' in issue for issue in report['issues']))
+
     def test_suspend_attempt_does_not_prove_display_stays_off(self):
         rows = [self.stamp(0, 'screen-off'), self.stamp(10, 'suspend-attempt'),
                 self.stamp(20, 'sample')]

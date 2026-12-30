@@ -550,25 +550,33 @@ def time_report(directory, start, end, zone, group):
     add(start, end)
     screen = None
     boot = None
+    suspend_unknown = suspend_warned = False
     for index, row in enumerate(records[:-1]):
         if row['boot_id'] != boot:
             screen = None
+            suspend_unknown = False
             boot = row['boot_id']
         event = row['event']
         if event in ('collector-start', 'suspend-attempt'):
             screen = None
-            if event == 'suspend-attempt':
-                issues.append('display coverage after suspend attempt is unknown until a new transition')
+            suspend_unknown = event == 'suspend-attempt'
         elif event == 'screen-on':
             screen = True
+            suspend_unknown = False
         elif event == 'screen-off':
             screen = False
+            suspend_unknown = False
         elif event == 'screen-unknown':
             screen = None
+            suspend_unknown = False
             issues.append('display power observation unavailable; coverage is unknown')
         following = records[index + 1]
         if following['boot_id'] != boot:
             continue
+        if (suspend_unknown and not suspend_warned
+                and max(row['utc'], start) < min(following['utc'], end)):
+            issues.append('display coverage after suspend attempt is unknown until a new transition')
+            suspend_warned = True
         seconds = following['utc'] - row['utc']
         boot_seconds = following['boottime'] - row['boottime']
         awake = following['monotonic_after'] - row['monotonic_before']
