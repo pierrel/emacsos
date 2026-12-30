@@ -70,6 +70,19 @@ manifest_hash=$(sha256sum "$deploy_dir/openrc-manifest.sha256")
 manifest_hash=${manifest_hash%% *}
 grep -F "manifest_hash=$manifest_hash" "$deploy_dir/openrc-install-root" >/dev/null
 grep -F "manifest_hash=$manifest_hash" "$deploy_dir/openrc-update-root" >/dev/null
+python3 -I - "$deploy_dir" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+expected = {line.split()[1] for line in (root / 'openrc-manifest.sha256').read_text().splitlines()}
+for name in ('openrc-install-root', 'openrc-update-root'):
+    source = (root / name).read_text().split('snapshot=$(mktemp -d /var/tmp/emacsos-openrc-', 1)[1]
+    header = source.split('for name in ', 1)[1].split('; do', 1)[0]
+    copied = set(header.replace('\\\n', ' ').split())
+    missing = expected - copied
+    if missing:
+        raise SystemExit(f'{name}: snapshot excludes manifested payloads: {sorted(missing)}')
+PY
 grep -F 'wvkbd_lock=/run/wvkbd-emacsos-install.lock' "$deploy_dir/openrc-update-root" >/dev/null
 grep -F 'flock -n -x 7 || fail '\''keyboard install lock is busy'\''' \
     "$deploy_dir/openrc-update-root" >/dev/null
