@@ -70,9 +70,14 @@ clock reversal and daylight-saving boundaries.
 Emacs checks use ordinary keyboard-command dispatch and the real bounded
 writer against disposable synthetic logs. They also check eligible touch and
 gesture events, F24 exclusion, delayed idle deadlines and startup idempotence.
-These local checks do not establish physical-device behavior. The isolated
-candidate and the exact live composition still need their virtual-phone runs;
-deep sleep and hardware behavior require their appropriate device evidence.
+Virtual-phone checks passed for isolated source =a10a16a= and composition
+=5e95154d=: startup, keyboard input, two real 60-second idle periods, ignored
+F24, display power off/on, matching day/week/hour totals and appending beyond
+64 KiB. The composition also exercised native touch input. Virtual display
+transitions used a test adapter reading Sway output power. These results do
+not establish physical display, deep-sleep or energy behavior; those checks
+remain pending. Later report-only indexing changes have deterministic retained-log
+checks and identical before/after CLI reports; their integration recheck is pending.
 
 * Implementation and architecture
 

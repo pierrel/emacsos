@@ -4,6 +4,7 @@
 import fcntl
 import argparse
 import math
+from bisect import bisect_left, bisect_right
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import hashlib
@@ -364,6 +365,12 @@ def screen_startup(path):
 def activity_periods(records, issues):
     """Only matched burst outcomes establish duration; missing ends stay unknown."""
     closed, unknown, available = [], [], []
+    off_times = {}
+    for row in records:
+        if row['event'] == 'screen-off' or row.get('display_state') == 'blank':
+            off_times.setdefault(row['boot_id'], []).append(row['utc'])
+    for boundaries in off_times.values():
+        boundaries.sort()
     pending = ready = None
     boot = None
     last = None
@@ -403,10 +410,10 @@ def activity_periods(records, issues):
         elif event == 'activity-idle':
             if pending and pending[0] == row.get('activity_id') and when >= pending[1]:
                 stop = when
-                for boundary in records:
-                    if (boundary['boot_id'] == boot and (boundary['event'] == 'screen-off' or boundary.get('display_state') == 'blank')
-                            and pending[1] <= boundary['utc'] < stop):
-                        stop = boundary['utc']
+                boundaries = off_times.get(boot, ())
+                position = bisect_left(boundaries, pending[1])
+                if position < len(boundaries):
+                    stop = min(stop, boundaries[position])
                 closed.append((boot, pending[1], stop))
                 pending = None
             else:
@@ -421,10 +428,37 @@ def activity_periods(records, issues):
     return closed, unknown, available
 
 
+def index_periods(periods):
+    """Index starts and cumulative maximum ends, preserving overlapping evidence."""
+    indexed = {}
+    for boot, start, end in periods:
+        if end > start:
+            indexed.setdefault(boot, []).append((start, end))
+    for boot, rows in indexed.items():
+        rows.sort()
+        starts, maximum_ends = [], []
+        maximum = -math.inf
+        for start, end in rows:
+            starts.append(start)
+            maximum = max(maximum, end)
+            maximum_ends.append(maximum)
+        indexed[boot] = rows, starts, maximum_ends
+    return indexed
+
+
+def period_overlap(indexed, boot, left, right):
+    """Sum original overlap lengths, skipping evidence entirely outside the window."""
+    rows, starts, maximum_ends = indexed.get(boot, ((), (), ()))
+    first = bisect_right(maximum_ends, left)
+    last = bisect_left(starts, right)
+    return sum(max(0, min(right, end) - max(left, start)) for start, end in rows[first:last])
+
+
 def time_report(directory, start, end, zone, group):
     """Aggregate retained display and Emacs activity evidence, never old-history backfill."""
     records, issues, _ = read_records(directory)
     closed, unknown, available = activity_periods(records, issues)
+    closed, unknown, available = map(index_periods, (closed, unknown, available))
     if end <= start:
         raise ValueError('end must follow start')
     buckets = {}
@@ -473,11 +507,10 @@ def time_report(directory, start, end, zone, group):
                 if not screen:
                     row['active_observed_seconds'] += seconds
                 else:
-                    def overlap(periods):
-                        return sum(max(0, min(stop, end) - max(left, start))
-                                   for identity, start, end in periods if identity == boot)
-                    row['active_observed_seconds'] += max(0, overlap(available) - overlap(unknown))
-                    row['active_estimate_seconds'] += overlap(closed)
+                    row['active_observed_seconds'] += max(
+                        0, period_overlap(available, boot, left, stop)
+                        - period_overlap(unknown, boot, left, stop))
+                    row['active_estimate_seconds'] += period_overlap(closed, boot, left, stop)
             left = stop
 
     add(start, end)

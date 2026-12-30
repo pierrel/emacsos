@@ -136,6 +136,50 @@ class ScreenTimeTests(unittest.TestCase):
         self.assertEqual(self.totals(report, 'active_unknown_seconds'), 110)
         self.assertTrue(any('logging gap' in x for x in report['issues']))
 
+    def test_activity_boundary_index_avoids_repeated_full_log_visits(self):
+        class Visited(list):
+            visits = 0
+            def __iter__(self):
+                for row in super().__iter__():
+                    self.visits += 1
+                    yield row
+        rows = Visited()
+        for i in range(200):
+            rows.extend([self.activity(i * 70, 'activity-active', str(i)),
+                         self.activity(i * 70 + 60, 'activity-idle', str(i)),
+                         self.stamp(i * 70 + 61, 'screen-off')])
+        closed, _, _ = usage.activity_periods(rows, [])
+        self.assertEqual(len(closed), 200)
+        self.assertLessEqual(rows.visits, 3 * len(rows))
+
+    def test_time_report_indexes_periods_once(self):
+        origin = self.origin
+        class Visited:
+            visits = 0
+            def __iter__(self):
+                for i in range(1000):
+                    self.visits += 1
+                    yield 'synthetic-boot', origin + 2 * i, origin + 2 * i + 1
+        closed = Visited()
+        rows = [self.stamp(0, 'screen-on')]
+        rows += [self.stamp(t, 'sample') for t in range(100, 2001, 100)]
+        with patch.object(usage, 'activity_periods', return_value=(
+                closed, [], [('synthetic-boot', self.origin, self.origin + 2000)])):
+            result = self.report(rows, 2000)
+        self.assertEqual(self.totals(result, 'active_estimate_seconds'), 1000)
+        self.assertLessEqual(closed.visits, 2000)
+
+    def test_period_index_preserves_overlapping_and_invalid_interval_math(self):
+        periods = [('a', 0, 10), ('a', 5, 20), ('a', 30, 40),
+                   ('a', 8, 8), ('a', 12, 3), ('b', -20, 80)]
+        indexed = usage.index_periods(periods)
+        for boot in ('a', 'b', 'missing'):
+            for left in (-1, 0, 3, 5, 10, 19, 20, 35, 40):
+                right = left + 7
+                expected = sum(max(0, min(right, end) - max(left, start))
+                               for identity, start, end in periods if identity == boot)
+                self.assertEqual(usage.period_overlap(indexed, boot, left, right), expected)
+
     def test_call_idle_path_does_not_inherit_mmcli_output_limit(self):
         # Keep the actual shell limit and real writer; isolate root admission/DBus only.
         helper = (SOURCE.parent / 'openrc-call-root').read_text()
