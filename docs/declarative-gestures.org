@@ -3,9 +3,16 @@
 Phone startup enables =emacsos-gesture-mode=. Ordinary desktop startup leaves
 it disabled. Tap an Org heading's visible line to toggle its subtree, or tap
 the three checkbox characters on a list item to toggle it. Both endpoints
-must name the same heading line or checkbox. Heading links, text buttons,
-custom mouse bindings and ordinary prose retain native Emacs behavior.
-Checkbox labels are deliberately not a toggle target.
+must name the same heading line or checkbox. Without an explicit mark, heading links, text buttons, custom mouse bindings
+and ordinary prose retain native Emacs behavior. Checkbox labels are
+not a toggle target.
+
+Activate the mark with =C-SPC=. Each subsequent ordinary text-area touch moves
+point while retaining that mark, including taps on links, buttons and Org folds.
+Repeated taps can cross the anchor or return to it without ending selection.
+Escape (=ESC ESC ESC=), =C-g= or another native mark-deactivating command ends
+selection. Native hold/drag selection takes ownership when used; scrolling,
+multicontact input, desktop mouse input and normal taps keep their native paths.
 
 * Recognition and dispatch
 
@@ -55,10 +62,12 @@ adapter observes its contact ownership and advises its release handler.
 Only a single, uncanceled contact still classified as a native tap is offered
 to recognition. Multicontact sequences, drags, holds and special screen areas
 stay native. The adapter verifies both positions still belong to the original
-buffer and that neither endpoint has an overriding mouse binding, link or button.
-A handled tap clears the originating buffer's active selection, as native
-tap release does, then emits an =emacsos-gesture= command event. Every other release
-calls the original handler once. There is no custom read loop or replay.
+buffer. An explicitly activated mark takes precedence over target activation;
+the same command event extends it to the release position. Otherwise neither
+endpoint may have an overriding mouse binding, link or button. A handled
+semantic tap clears a prior implicit selection, as native tap release does,
+then emits an =emacsos-gesture= command event. Every other release calls the
+original handler once. There is no custom read loop or replay.
 
 The initial adapter supplies only the native tap sequence. The recognizer can
 also declare another sequence, for example:
@@ -83,6 +92,8 @@ translation function, then invoke the resulting keymap command. They cover
 folding, checkboxes, distinct semantic targets, origin-buffer dispatch,
 independent mode registration, native links, custom bindings, canceled and
 unhandled input, native scroll/hold/selection and multicontact rejection, incomplete input interrupted by an ordinary key, and a stale
-origin window. Synthetic position records make these deterministic; they do
+origin window. Explicit-mark tests run =C-SPC=, repeated native tap translations
+and Escape through the ordinary command loop, including links/buttons,
+zero-width selection, native hold takeover and mode disable. Synthetic position records make these deterministic; they do
 not establish compositor or hardware delivery. Virtual-phone acceptance and
 physical touch observations must be reported separately.

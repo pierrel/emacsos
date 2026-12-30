@@ -35,7 +35,11 @@ actions.
   E1 also supplies the [[file:declarative-gestures.org][declarative gesture definitions]]. Native Emacs
   touch tracking feeds mode-independent tap recognition; mode dispatch sees
   originating-buffer character positions and semantic targets. Phone startup
-  enables it; unmatched input retains native ownership. No model participates.
+  enables it; unmatched input retains native ownership. Explicit =C-SPC=
+  selection takes precedence over tap target activation within the existing
+  adapter. It retains the native mark until deactivation or native selection
+  takeover; no parallel recognizer or desktop mouse adapter is added.
+  No model participates.
 - *E2 Local chat client.* [[file:../chat.el][chat.el]] sends =POST /chat= and
   renders bounded NDJSON token/status events without blocking the UI.
   [[file:../emacsos-assist.el][emacsos-assist.el]] also supports file-backed

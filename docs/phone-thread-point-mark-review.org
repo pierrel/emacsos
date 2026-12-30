@@ -1,0 +1,88 @@
+#+title: Thread reading positions and explicit touch marks
+
+* Outcome and scope
+
+A newly opened Assist thread starts at its last message, from cache or after
+an asynchronous load. Returning to a live buffer preserves its reading point,
+mark and viewport even when a hidden refresh inserts history or new messages.
+Typing or moving before the first response cancels initial placement. Drafts,
+pagination, Send and existing follow behavior retain their contracts.
+
+With the phone's gesture mode active, =C-SPC= starts explicit selection.
+Ordinary native taps then move point around the original mark without opening
+links, pressing buttons or folding Org. Tapping across or directly onto the
+mark keeps it active. Native deactivation, including Escape, ends selection;
+a native hold/drag selection takes over normally. Desktop mouse input remains
+native. The adapter extends PR #124's existing native gesture boundary.
+
+* Source and review
+
+The independent main-based navigation commit is =7df684ac950caf0d004f29e6fb69f90fd6c07776=.
+The effort branch replays it onto PR #124's unchanged
+=fb63228785fab97cf39eb4fc37828c2d45b532fd= dependency. The effort PR targets
+=declarative-gestures= so its diff excludes that framework. Installed baseline
+comparison uses =eccf27f5=; source-only contract tests do not prove live state.
+
+The change stays within E7 presentation and E1 native input responsibilities.
+[[file:architecture.org][The architecture view]] explains ownership; no new component, service or
+transport is introduced. The [[file:../assist-web.el][renderer]] reuses logical message/input anchors
+for Emacs's saved hidden-buffer markers. One-time opening placement yields to
+user interaction. The [[file:../os.el][native adapter]] tracks explicit mark ownership through
+the command loop and emits the existing gesture event for qualifying taps.
+
+* Deterministic acceptance
+
+[[file:../tests/test-assist-web-navigation.el][Navigation tests]] call actual thread opening with missing, valid and
+invalid synthetic caches, then deliver deferred snapshot callbacks. They
+require initial point on the last message, preserve movement before a delayed
+response, and cover open, older-message movement, draft and mark, buffer exit,
+hidden changed snapshot and return with point/viewport/draft/mark retained.
+
+[[file:../tests/test-gestures.el][Gesture tests]] translate native touchscreen sequences and execute =C-SPC=,
+taps and Escape through the ordinary command loop. They require repeated
+selection across the anchor, links/buttons suppressed until exit, native hold
+takeover, and mode disable releasing ownership. Existing native fallback,
+implicit selection, drag, hold, scroll and multicontact tests remain in place.
+
+Run =make test-elisp= and =make test-desktop-assist=. The deployment shell
+contract test is =tests/test-pinephone-openrc-deploy.sh=. Installer transaction
+fixtures require Docker and belong to Root's authorized checks.
+
+* Real virtual-phone procedure
+
+Root runs both isolated candidate and exact installed composition using the
+[[file:../deploy/virtual-phone/README.md][standard virtual-phone commands]], separate synthetic guest state and exact
+source identities. Copy [[file:../tests/fixtures/thread-point-mark.el][the test-only setup]] into the guest, then load it
+through emacsclient. It replaces HTTP with synthetic delayed responses, so
+this validates real graphical navigation/input, not the real Assist service.
+No personal phone data, credentials or server account is needed.
+
+1. Run =M-x emacsos-navigation-fixture-setup=. Open the ordinary Assist thread
+   list and tap Navigation fixture. After the delayed response, require
+   =LAST ORIGINAL MESSAGE= visible with point there. Repeat with =C-u M-x
+   emacsos-navigation-fixture-setup= for cached entry.
+2. Scroll to an older reading line, tap it, place =C-SPC= and tap nearby to
+   select. Capture the reading line, cursor, selection and viewport.
+3. Diagnostic setup: set =emacsos-navigation-fixture-delay= to 8. Use ordinary
+   Refresh, switch to =*scratch*=, and invoke the synthetic
+   =emacsos-navigation-fixture-advance=. After response, reopen the same thread
+   through its list. Require the saved reading line, selection and viewport;
+   returning must not jump to =NEW MESSAGE AFTER REFRESH=.
+4. Repeat fresh setup with delay 8, open the loading view, then move point
+   before the response. Require the response to retain that movement.
+5. Switch ordinarily to =*Mark fixture*=. Place point in plain text with a
+   native touch, issue =C-SPC=, then use =operate touch= repeatedly on either
+   side of the anchor, the anchor, heading, checkbox, link and action button.
+   Require an unchanged mark, visibly changing selection, unfolded heading,
+   unchecked checkbox and no browser/action activation. Use actual native
+   touch reports, not =operate tap= mouse emulation.
+6. Escape and repeat a heading/checkbox/button tap. Require normal activation.
+   Verify native long hold/drag and scrolling remain available, and compare
+   ordinary desktop mouse behavior separately if that path is exercised.
+
+Inspect screenshots after transitions; record source, commands, coordinates,
+visible results and limits. Elisp evaluation may inspect point/mark/window
+anchors and set up data, but it cannot substitute for ordinary graphical input.
+Both guest contexts and physical touchscreen behavior are unverified until
+Root records their observations. No device, model, deployment, PR push or
+merge is performed by this acceptance fixture.

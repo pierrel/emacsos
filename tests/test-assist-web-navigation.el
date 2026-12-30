@@ -102,3 +102,27 @@
     (goto-char (point-min))
     (funcall (pop callbacks) (test-navigation--snapshot) nil)
     (should (= (point) (point-min)))))
+
+(ert-deftest test-navigation-refresh-keeps-explicit-touch-mark-ownership ()
+  (skip-unless (fboundp 'emacsos-gesture-mode))
+  (test-navigation--with-open nil
+    (emacsos-gesture-mode 1)
+    (unwind-protect
+        (progn
+          (funcall (pop callbacks) (test-navigation--snapshot) nil)
+          (goto-char (point-min))
+          (search-forward "reading line 25")
+          (execute-kbd-macro (kbd "C-SPC"))
+          (let ((anchor (emacsos-assist-web--anchor-at (mark))))
+            (emacsos-assist-web-refresh-thread)
+            (funcall (pop callbacks) (test-navigation--snapshot t) nil)
+            (should emacsos-gesture--explicit-mark)
+            (let ((target (- (point) 10)))
+              (execute-kbd-macro
+               (emacsos-test-gesture-translate
+                (emacsos-test-gesture-position target)
+                (emacsos-test-gesture-position target)))
+              (should (= (point) target))
+              (should mark-active)
+              (should (= (mark) (emacsos-assist-web--resolve-anchor anchor))))))
+      (emacsos-gesture-mode -1))))
