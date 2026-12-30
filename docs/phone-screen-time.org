@@ -76,8 +76,9 @@ F24, display power off/on, matching day/week/hour totals and appending beyond
 64 KiB. The composition also exercised native touch input. Virtual display
 transitions used a test adapter reading Sway output power. These results do
 not establish physical display, deep-sleep or energy behavior; those checks
-remain pending. Later report-only indexing changes have deterministic retained-log
-checks and identical before/after CLI reports; their integration recheck is pending.
+remain pending. Report-only indexing changes preserve identical before/after
+CLI reports on retained-log fixtures. Subsequent virtual-phone checks passed
+for isolated source =866fcab6= and composition =3a08d9db=.
 
 * Implementation and architecture
 
