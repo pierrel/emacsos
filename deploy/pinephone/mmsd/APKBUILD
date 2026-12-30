@@ -2,7 +2,7 @@
 # Maintainer: Clayton Craft <clayton@craftyguy.net>
 pkgname=mmsd-tng
 pkgver=2.6.3
-pkgrel=6
+pkgrel=7
 pkgdesc="daemon for receiving and managing GSM MMS messages"
 url="https://gitlab.com/kop316/mmsd"
 arch="all"
@@ -27,7 +27,6 @@ source="
 	emacsos-policy.h
 	test-policy.c
 	test-retrieve-cc.c
-	mmsd.desktop::https://gitlab.alpinelinux.org/alpine/aports/-/raw/aece825e5bae54f7b9016c70424b8fc4bda5c63e/community/mmsd-tng/mmsd.desktop
 	"
 subpackages="$pkgname-tools"
 builddir="$srcdir/${pkgname%%-tng}-$pkgver"
@@ -55,8 +54,6 @@ check() {
 
 package() {
 	DESTDIR="$pkgdir" meson install --no-rebuild -C output
-	install -Dm644 "$srcdir"/mmsd.desktop \
-		"$pkgdir"/etc/xdg/autostart/mmsd.desktop
 
 	install -Dm755 \
 		output/tools/create-hex-array \
@@ -77,5 +74,4 @@ e5022b3ba6de0b2a64ed4901f1ca23cbac82fe89e3e2dc5c9d3bf21930d170fb180a2142c6e85822
 703128ad8552a719e5777d56ad8d32e4546112da3c0b6032311457d8c9a0b5ef0cf84c31f56f4b6f9d3433a7e7896253c91af1a2e4355f5c8a1d2f8a025de98c  bounded-private-transport.patch
 0b600c433054e95b985fbe7f0a454ee53cc8847ea4b7da6871f1fe393db568e1d0bb7bb763c89566cbeb3cd527e1099e210a5245b784aaa54302f7df9f4b33f2  emacsos-policy.h
 ff83daaab82cb955f97f0646c2a6b91b21ff4a080d165cd501b2cedb17ac55ec77eaed007805ee586ae2a012a8057b4a0572302743c63daf551e53978ac556f8  mmsd-tng-2.6.3.tar.gz
-5d558e14baf0324ba1d7ddd7b89a558cc4570dd44cfba964bddcd03d6e68c514aaf8a25be927ff4e095f6e08b592307ebd333f41c8747ce1a13793420a6086d8  mmsd.desktop
 "

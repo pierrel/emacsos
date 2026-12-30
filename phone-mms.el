@@ -10,7 +10,14 @@
 
 (defun emacsos-mms-configured-p ()
   "Return non-nil when this user has explicitly configured local MMS."
-  (file-readable-p (expand-file-name "~/.config/emacsos/mms.json")))
+  (let ((default-directory "/"))
+    (file-readable-p (expand-file-name "~/.config/emacsos/mms.json"))))
+
+(defun emacsos-mms-history-p ()
+  "Keep the local MMS archive available when its configuration is removed."
+  (let ((default-directory "/"))
+    (or (emacsos-mms-configured-p)
+        (file-readable-p (expand-file-name "~/.local/share/emacsos/mms/messages.sqlite3")))))
 
 (defun emacsos-mms--changed (&rest _)
   "Refresh the local conversation page after a daemon message signal."
@@ -20,7 +27,8 @@
   "Send exact RECIPIENTS and BODY once through the local private helper."
   (if (not (emacsos-mms-configured-p))
       "not-sent:no-service"
-    (let ((buffer (generate-new-buffer " *MMS send*")) process)
+    (let ((default-directory "/")
+          (buffer (generate-new-buffer " *MMS send*")) process)
       (condition-case nil
           (progn
             (setq process

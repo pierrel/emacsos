@@ -4,6 +4,7 @@
 (require 'cl-lib)
 (require 'phone-sms-chat)
 
+
 (defvar test-sms-chat--window-buffer nil)
 (defvar emacsos--btn-gap 1)
 (defvar emacsos--btn-label-scale 1)
@@ -54,6 +55,7 @@
            (progn ,@body)
          (dolist (buffer (buffer-list))
            (when (or (string-prefix-p "*SMS " (buffer-name buffer))
+                     (string-prefix-p "*MMS " (buffer-name buffer))
                      (member (buffer-name buffer)
                              '("*SMS*" "*SMS conversations*" "test-sms-home")))
              (kill-buffer buffer)))))))
@@ -679,3 +681,45 @@
         (emacsos-sms-chat--rerender-all)
         (should (equal emacsos-sms--proposal-id identity))
         (should (equal emacsos-sms--number "+12025550123"))))))
+
+(ert-deftest emacsos-mms-sender-prefix-is-ordinary-sms-without-protocol ()
+  (test-sms-chat--with-state
+   (emacsos-sms-chat--apply-history
+    '((messages . (((id . "ordinary") (number . "mms:Info") (text . "ordinary SMS")
+                    (direction . "incoming") (status . "received"))
+                   ((id . "lookalike") (number . "mms:+12025550101,+12025550102")
+                    (text . "SMS lookalike") (direction . "incoming") (status . "received"))
+                   ((id . "group") (protocol . "mms") (number . "mms:+12025550101,+12025550102")
+                    (sender . "+12025550101") (replyable . t) (text . "actual group")
+                    (direction . "incoming") (status . "received")))) (truncated)))
+   (should (= (length emacsos-sms-chat--records) 3))
+   (should (= (length (emacsos-sms-chat--records-for "mms:+12025550101,+12025550102")) 1))
+   (should (= (length (emacsos-sms-chat--records-for '(mms "+12025550101" "+12025550102"))) 1))
+   (should-not (emacsos-sms-chat--mms-peers "mms:+12025550101,+12025550102"))))
+
+(ert-deftest emacsos-mms-oversized-body-keeps-marker-and-earlier-message ()
+  (test-sms-chat--with-state
+   (let ((key '(mms "+12025550101" "+12025550102")))
+     (dolist (body (list "earlier group text" (make-string 65536 ?x)))
+       (emacsos-sms-chat--admit
+        (make-emacsos-sms-chat-record :number key :body body :sender "+12025550101"
+                                      :direction 'incoming :state 'received :origin 'archive)))
+     (with-current-buffer (emacsos-sms-chat-open key)
+       (should (string-match-p "earlier group text" (buffer-string)))
+       (should (string-match-p "Message too large for this view" (buffer-string)))
+       (should-not (string-match-p "SMS MMS group" (buffer-string)))))))
+
+(ert-deftest emacsos-mms-processes-use-a-fixed-local-directory ()
+  (test-sms-chat--with-state
+   (let ((default-directory "/ssh:inaccessible.invalid:/gone/") seen)
+     (cl-letf (((symbol-function 'emacsos-mms-configured-p) (lambda () t))
+               ((symbol-function 'emacsos-mms-history-p) (lambda () t))
+               ((symbol-function 'emacsos-contacts-refresh) #'ignore)
+               ((symbol-function 'make-process)
+                (lambda (&rest _)
+                  (push default-directory seen)
+                  (error "synthetic launch failure"))))
+       (emacsos-mms-operation '("+12025550101") "hello" #'ignore)
+       (emacsos-sms-chat-refresh)
+       (should (equal seen '("/" "/")))
+       (should (equal default-directory "/ssh:inaccessible.invalid:/gone/"))))))

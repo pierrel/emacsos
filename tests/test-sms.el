@@ -375,3 +375,52 @@
      (should (equal sent '("+12025550101" "+12025550102"))))))
 
 ;;; test-sms.el ends here
+
+(ert-deftest emacsos-mms-invalid-restage-disarms-previous-proposal ()
+  (test-sms--with-ui
+   (emacsos-send-mms '("+12025550101" "+12025550102") "first")
+   (emacsos-sms--send-tap)
+   (should emacsos-sms--confirm-id)
+   (with-current-buffer "*SMS*" (should (string-prefix-p "MMS\n" (buffer-string))))
+   (should (string-prefix-p "error:" (emacsos-send-mms '("invalid") "second")))
+   (should-not emacsos-sms--confirm-id)))
+
+(ert-deftest emacsos-mms-terminal-notification-keeps-its-transport-label ()
+  (let ((emacsos-sms--recipients '("+12025550101")) recorded)
+    (cl-letf (((symbol-function 'emacsos-notifications--record)
+               (lambda (&rest value) (setq recorded value))))
+      (emacsos-sms--notification '(:event terminal :state unknown :proposal-id "fixture"))
+      (should (eq (car recorded) 'mms))
+      (should (equal (cadr recorded) "MMS status unknown; do not resend."))
+      (setq emacsos-sms--recipients nil)
+      (emacsos-sms--notification '(:event terminal :state failed :proposal-id "sms"))
+      (should (eq (car recorded) 'sms))
+      (should (equal (cadr recorded) "SMS not sent.")))))
+
+(ert-deftest emacsos-sms-native-pointer-down-does-not-consume-confirmation ()
+  "Pin the native down-command then completed Send-button event sequence."
+  (test-sms--with-ui
+    (let (sent)
+      (setq emacsos-sms-operation-function
+            (lambda (number body _completion)
+              (push (list number body) sent) "sent"))
+      (emacsos-send-message "+14155550123" "exact body")
+      (emacsos-sms--send-tap)
+      (emacsos-sms--post-command-disarm)
+      (let ((this-command 'mouse-drag-region)
+            (last-command-event '(down-mouse-1)))
+        (emacsos-sms--post-command-disarm))
+      (should emacsos-sms--confirm-id)
+      (should-not sent)
+      (emacsos-sms--send-tap)
+      (should (equal sent '(("+14155550123" "exact body")))))))
+
+(ert-deftest emacsos-sms-completed-drag-still-disarms ()
+  (test-sms--with-ui
+    (emacsos-send-message "+14155550123" "exact body")
+    (emacsos-sms--send-tap)
+    (emacsos-sms--post-command-disarm)
+    (let ((this-command 'mouse-set-region)
+          (last-command-event '(drag-mouse-1)))
+      (emacsos-sms--post-command-disarm))
+    (should-not emacsos-sms--confirm-id)))

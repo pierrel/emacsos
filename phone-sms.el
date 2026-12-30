@@ -70,9 +70,10 @@ from proposal authorization and transport.")
   (when (and (eq (plist-get event :event) 'terminal)
              (memq (plist-get event :state) '(failed unknown)))
     (emacsos-notifications--record
-     'sms (if (eq (plist-get event :state) 'unknown)
-              "SMS status unknown; do not resend."
-            "SMS not sent.")
+     (if emacsos-sms--recipients 'mms 'sms)
+     (if (eq (plist-get event :state) 'unknown)
+              (format "%s status unknown; do not resend." (if emacsos-sms--recipients "MMS" "SMS"))
+            (format "%s not sent." (if emacsos-sms--recipients "MMS" "SMS")))
      "recorded" (concat "sms-result:" (plist-get event :proposal-id)))))
 
 (add-hook 'emacsos-sms-lifecycle-functions #'emacsos-sms--notification)
@@ -167,6 +168,7 @@ from proposal authorization and transport.")
       (add-hook 'kill-buffer-query-functions #'emacsos-sms--may-kill nil t)
       (let ((inhibit-read-only t))
         (erase-buffer)
+        (when emacsos-sms--recipients (insert "MMS\n"))
         (insert (pcase emacsos-sms--state
                   ('proposed "Send message?\n")
                   ('sending "Sending…\n")
@@ -296,7 +298,7 @@ from proposal authorization and transport.")
       (if visible
           (emacsos-sms--show)
         (emacsos-sms--render)
-        (message "SMS status unknown; do not resend"))
+        (message "%s status unknown; do not resend" (if emacsos-sms--recipients "MMS" "SMS")))
       (emacsos-sms--notify 'terminal))))
 
 (defun emacsos-sms--start-send ()
@@ -404,7 +406,7 @@ from proposal authorization and transport.")
   "Acknowledge the current unknown result without touching the modem."
   (interactive)
   (if (not (eq emacsos-sms--state 'unknown))
-      (message "No unknown SMS result to acknowledge")
+      (message "No unknown %s result to acknowledge" (if emacsos-sms--recipients "MMS" "SMS"))
     (emacsos-sms--notify 'acknowledged)
     (emacsos-sms--dismiss)))
 
@@ -464,6 +466,7 @@ Other strings, symbols, integers, or nil retain ordinary local behavior."
 
 (defun emacsos-send-mms (recipients body &optional context)
   "Stage one MMS to exact E.164 RECIPIENTS, requiring two local Send taps."
+  (when (eq emacsos-sms--state 'proposed) (emacsos-sms--clear-confirm t))
   (if (not (and (listp recipients) (<= 1 (length recipients) 20)
                 (seq-every-p (lambda (number)
                                (and (stringp number)
@@ -474,8 +477,11 @@ Other strings, symbols, integers, or nil retain ordinary local behavior."
     (emacsos-sms--stage (car recipients) body context recipients)))
 
 (defun emacsos-sms--post-command-disarm ()
-  "Disarm Send after the first arming command or any unrelated command."
-  (when emacsos-sms--confirm-id
+  "Disarm on unrelated completed commands, retaining an intermediate mouse-down."
+  (when (and emacsos-sms--confirm-id
+             ;; Native taps run this down-command before the button's release.
+             (not (and (eq this-command 'mouse-drag-region)
+                       (eq (car-safe last-command-event) 'down-mouse-1))))
     (if emacsos-sms--skip-next-post-command-disarm
         (setq emacsos-sms--skip-next-post-command-disarm nil)
       (emacsos-sms--clear-confirm t))))

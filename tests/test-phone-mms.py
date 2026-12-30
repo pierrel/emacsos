@@ -2,6 +2,8 @@
 """Synthetic MMS adapter tests; no device, carrier, user HOME or real D-Bus."""
 
 import importlib.util
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -92,7 +94,7 @@ class MMSIntegration(unittest.TestCase):
       (should (= status 0))
       (funcall done (string-trim (buffer-string)))))
     "pending: synthetic MMS"))
-  (let ((buffer (emacsos-sms-chat-open "mms:+12025550101,+12025550102")))
+  (let ((buffer (emacsos-sms-chat-open '(mms "+12025550101" "+12025550102"))))
    (with-current-buffer buffer
     (should (string-match-p "MMS group:" (buffer-string)))
     (should (string-match-p "+12025550101:" (buffer-string)))
@@ -166,6 +168,68 @@ class MMSIntegration(unittest.TestCase):
             objects["modem"][name + ".Modem"]["OwnNumbers"] = []
             with self.assertRaises(ValueError):
                 MMS.verify_self(SELF)
+
+    def test_disabled_operations_leave_archive_readable_without_service_calls(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            directory = home / ".local/share/emacsos/mms"
+            db = MMS.journal(directory)
+            MMS.capture(db, "inbound", {"Status": "received", "Sender": ALICE,
+                        "Recipients": [SELF, BOB], "Modem Number": SELF}, SELF, home)
+            db.close()
+            config = {"enabled": False, "own_number": SELF}
+            with mock.patch.object(MMS.Path, "home", return_value=home), \
+                    mock.patch.object(MMS, "configuration", return_value=config), \
+                    mock.patch.object(MMS, "verify_self") as current, \
+                    mock.patch.object(MMS, "service") as api, \
+                    mock.patch.object(MMS.subprocess, "run", return_value=types.SimpleNamespace(
+                        stdout=b'{"messages":[],"truncated":false}')):
+                for operation in ("send", "collect", "history"):
+                    request = {"operation": operation}
+                    if operation == "send":
+                        request.update(id="disabled", recipients=[ALICE, BOB], text="never sent")
+                    output = io.StringIO()
+                    stdin = io.TextIOWrapper(io.BytesIO(json.dumps(request).encode()))
+                    with mock.patch.object(MMS.sys, "stdin", stdin), contextlib.redirect_stdout(output):
+                        MMS.main()
+                    if operation == "send":
+                        self.assertEqual(output.getvalue().strip(), "not-sent:no-service")
+                    elif operation == "history":
+                        page = json.loads(output.getvalue())
+                        self.assertEqual(len(page["messages"]), 1)
+                        self.assertFalse(page["messages"][0]["replyable"])
+                current.assert_not_called()
+                api.assert_not_called()
+
+    def test_service_calls_require_the_reviewed_serving_executable(self):
+        calls = []
+        daemon = types.SimpleNamespace(GetConnectionCredentials=lambda owner, timeout: {
+            "UnixUserID": os.geteuid(), "ProcessID": 123})
+        manager = types.SimpleNamespace(GetServices=lambda timeout: (
+            calls.append("services") or [("/org/ofono/mms/fixture", {})]))
+        bus = types.SimpleNamespace(get_name_owner=lambda _: ":1.10", get_object=lambda owner, _: (
+            daemon if owner == "org.freedesktop.DBus" else manager))
+        fake = types.SimpleNamespace(Interface=lambda obj, _: obj)
+        expected = types.SimpleNamespace(st_mode=0o100755, st_uid=0, st_dev=1, st_ino=2)
+        other = types.SimpleNamespace(st_mode=0o100755, st_uid=0, st_dev=1, st_ino=3)
+        with mock.patch.dict(sys.modules, {"dbus": fake}), \
+                mock.patch.object(MMS.os, "stat", return_value=expected), \
+                mock.patch.object(MMS.subprocess, "run", return_value=types.SimpleNamespace(
+                    stdout=b"old-unreviewed-policy\n")):
+            with self.assertRaises(ValueError):
+                MMS.service(bus)
+        self.assertEqual(calls, [])
+        with mock.patch.dict(sys.modules, {"dbus": fake}), \
+                mock.patch.object(MMS, "reviewed_transport", return_value=expected), \
+                mock.patch.object(MMS.os, "stat", return_value=other):
+            with self.assertRaises(ValueError):
+                MMS.service(bus)
+        self.assertEqual(calls, [])
+        with mock.patch.dict(sys.modules, {"dbus": fake}), \
+                mock.patch.object(MMS, "reviewed_transport", return_value=expected), \
+                mock.patch.object(MMS.os, "stat", return_value=expected):
+            self.assertIs(MMS.service(bus), manager)
+        self.assertEqual(calls, ["services"])
 
     def test_attachment_outside_store_and_oversized_text_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

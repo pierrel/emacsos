@@ -21,6 +21,7 @@ MAX_PEERS = 20
 NAME = "org.ofono.mms"
 SERVICE = NAME + ".Service"
 ROOT = "/org/ofono/mms"
+TRANSPORT = "/usr/bin/mmsdtng"
 
 
 def peers(sender, recipients, own):
@@ -127,9 +128,21 @@ def capture(db, path, properties, own, store):
 
 
 def service(bus):
-    """Capture one daemon owner and its sole MMS service without activation."""
+    """Bind one owner to the reviewed executable before any MMS service call."""
     import dbus
     owner = str(bus.get_name_owner(NAME))
+    daemon = dbus.Interface(bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus"),
+                            "org.freedesktop.DBus")
+    credentials = daemon.GetConnectionCredentials(owner, timeout=5)
+    if int(credentials.get("UnixUserID", -1)) != os.geteuid():
+        raise ValueError("MMS service user mismatch")
+    pid = int(credentials.get("ProcessID", -1))
+    if pid <= 0:
+        raise ValueError("MMS service process unavailable")
+    expected = reviewed_transport()
+    running = os.stat(f"/proc/{pid}/exe")
+    if (running.st_dev, running.st_ino) != (expected.st_dev, expected.st_ino):
+        raise ValueError("MMS service executable mismatch")
     manager = dbus.Interface(bus.get_object(owner, ROOT), NAME + ".Manager")
     services = manager.GetServices(timeout=5)
     if len(services) != 1:
@@ -227,6 +240,7 @@ def history(db, sms, own=None):
     for row in db.execute("SELECT * FROM messages ORDER BY rowid DESC LIMIT 100"):
         item = {key: row[key] for key in ("id", "number", "sender", "text", "direction", "status", "occurred_at")}
         item["replyable"] = row["account"] == own
+        item["protocol"] = "mms"
         rows.append(item)
     rows.extend(sms["messages"])
     def timestamp(row):
@@ -264,19 +278,31 @@ def configuration():
     return value
 
 
+def reviewed_transport():
+    """Check the fixed root-owned executable and its transport policy version."""
+    info = os.stat(TRANSPORT)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022):
+        raise ValueError("reviewed MMS executable required")
+    version = subprocess.run([TRANSPORT, "--transport-policy-version"],
+                             capture_output=True, timeout=5, check=True)
+    if version.stdout != b"emacsos-mms-policy-2\n":
+        raise ValueError("reviewed MMS transport required")
+    current = os.stat(TRANSPORT)
+    if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
+        raise ValueError("MMS executable changed during verification")
+    return info
+
+
 def daemon():
     """Launch only the reviewed transport, explicitly enabled by the operator."""
     config = configuration()
     if config.get("enabled") is not True:
         return 0
-    version = subprocess.run(["/usr/bin/mmsdtng", "--transport-policy-version"],
-                             capture_output=True, timeout=5, check=True)
-    if version.stdout != b"emacsos-mms-policy-2\n":
-        raise ValueError("reviewed MMS transport required")
+    reviewed_transport()
     env = dict(os.environ)
     # An unset origin blocks downloads while retaining notification PDUs locally.
     env["MMS_CONTENT_ORIGIN"] = str(config.get("content_origin", ""))
-    os.execve("/usr/bin/mmsdtng", ["/usr/bin/mmsdtng"], env)
+    os.execve(TRANSPORT, [TRANSPORT], env)
 
 
 def main():
@@ -297,16 +323,21 @@ def main():
     directory = Path.home() / ".local/share/emacsos/mms"
     db = journal(directory)
     sending = request.get("operation") == "send"
+    attempt_started = False
     try:
         if sending and set(request) != {"operation", "id", "recipients", "text"}:
             raise ValueError("invalid send request")
         if sending or request == {"operation": "collect"}:
-            import dbus
             config = configuration()
+            if config.get("enabled") is not True:
+                print("not-sent:no-service" if sending else '{"collected":false,"disabled":true}')
+                return 0
+            import dbus
             own = config["own_number"]
             verify_self(own)
             api = service(dbus.SessionBus())
             if sending:
+                attempt_started = True
                 print(send(db, api, request, own, directory))
             else:
                 partial = collect(db, api, own, Path.home() / ".mms")
@@ -316,10 +347,14 @@ def main():
             try:
                 import dbus
                 config = configuration()
-                verify_self(config["own_number"])
-                own = config["own_number"]
-                if collect(db, service(dbus.SessionBus()), own, Path.home() / ".mms"):
-                    notice = "MMS refresh partial; unsupported messages retained by service."
+                if config.get("enabled") is True:
+                    verify_self(config["own_number"])
+                    api = service(dbus.SessionBus())
+                    own = config["own_number"]
+                    if collect(db, api, own, Path.home() / ".mms"):
+                        notice = "MMS refresh partial; unsupported messages retained by service."
+                else:
+                    notice = "MMS disabled; showing local archive."
             except Exception:
                 notice = "MMS refresh unavailable; showing local archive."
             sms = subprocess.run(["/usr/bin/doas", "-n", "/usr/local/sbin/emacsos-openrc-sms"],
@@ -332,7 +367,7 @@ def main():
             raise ValueError("invalid operation")
     except Exception:
         if sending:
-            print("unknown:dbus-unavailable")
+            print("unknown:dbus-unavailable" if attempt_started else "not-sent:no-service")
         else:
             print("MMS local read unavailable.", file=sys.stderr)
             return 1
