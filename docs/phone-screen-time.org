@@ -14,9 +14,11 @@ under the existing power lock. The virtual session has no power worker and
 uses one bounded Sway readiness probe, accepting only an explicit output
 =power= boolean; an enabled/active output alone is not evidence. A collector
 restart or suspend attempt discards earlier display state until another
-transition is recorded. Repeated off records without an intervening on record
-leave the whole intervening display/activity interval unknown; they cannot
-prove that the screen stayed off. Earlier completed input sessions remain valid.
+transition is recorded. Within the same boot, repeated off records without an
+intervening on record, collector restart or =screen-unknown= leave the whole
+intervening display/activity interval unknown. A suspend attempt does not
+break that pairing. These records cannot prove that the screen stayed off.
+Earlier completed input sessions remain valid.
 Five-minute checkpoints read the local power state under the existing writer
 lock. They can contradict retained transitions but cannot establish an exact
 on/off time. A blank checkpoint before an input session ends, without an
@@ -83,8 +85,12 @@ F24, display power off/on, matching day/week/hour totals and appending beyond
 64 KiB. The composition also exercised native touch input. Virtual display
 transitions used a test adapter reading Sway output power. These results do
 not establish deep-sleep or energy behavior; those checks remain pending.
-Physical display transitions and readiness recording have been observed after
-installation; physical input-based activity remains unconfirmed. Report-only indexing changes preserve identical before/after
+Installed composition =66c6f8e7= recorded two completed physical display-on
+intervals totaling 172.9 seconds and one closed Emacs input session totaling
+107.9 seconds including idle grace; hourly/day/week reports agree. The later
+missing wake exposed a separate reporting gap. These completed measurements
+do not establish deployment qualification of the successor correction, which
+remains pending. Report-only indexing changes preserve identical before/after
 CLI reports on retained-log fixtures. Subsequent virtual-phone checks passed
 for isolated source =866fcab6= and composition =3a08d9db=.
 
