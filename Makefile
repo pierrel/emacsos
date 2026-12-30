@@ -39,7 +39,13 @@ test-wvkbd-build:
 local-connect-server:
 	ssh -t $(PINEPHONE_HOST) emacsclient -f server -t
 
-test-pinephone-scripts:
+.PHONY: test-phone-usage
+test-phone-usage:
+	python3 -B tests/test-phone-usage.py
+	python3 -B tests/test-phone-screen-time.py
+	emacs -Q --batch -L . -l tests/test-phone-usage.el -f ert-run-tests-batch-and-exit
+
+test-pinephone-scripts: test-phone-usage
 	tests/test-local-deploy-restart.sh
 	tests/test-pinephone-diagnostic-recovery.sh
 	tests/test-pinephone-openrc-deploy.sh

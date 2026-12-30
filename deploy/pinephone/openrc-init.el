@@ -1482,6 +1482,8 @@ connection.  Reconnecting there loses the shell functions already checked."
   (emacsos-pinephone-sms-alert-sync)
   (run-at-time 30 30 #'emacsos-pinephone-sms-alert-sync)
   (require 'swipe-learning)
+  (require 'phone-usage)
+  (emacsos-usage-start)
   (define-key emacsos-command-map (kbd "k") #'emacsos-pinephone-toggle-keyboard)
   (define-key emacsos-command-map (kbd "b") #'emacsos-firefox-start)
   (define-key emacsos-command-map (kbd "a") #'emacsos-android-start)

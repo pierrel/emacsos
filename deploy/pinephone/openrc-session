@@ -228,6 +228,9 @@ fi
 /usr/local/libexec/emacsos-wvkbd-launch &
 keyboard_pid=$!
 export EMACSOS_WVKBD_PID=$keyboard_pid
+# Optional collector remains in the existing UI service cgroup.
+/usr/bin/python3 -I "$root/usage" run &
+
 FONTCONFIG_FILE="$root/phone-fonts.conf" /usr/bin/emacs -Q --load "$root/init.el" &
 emacs_pid=$!
 
@@ -288,6 +291,16 @@ sleep 0.2
 kill -0 "$idle_pid" 2>/dev/null || fail 'swayidle exited during startup'
 kill -0 "$power_pid" 2>/dev/null || fail 'power monitor exited during startup'
 
+fi
+
+# Physical wake already records its transition under the power lock.
+# The virtual session has no power worker, so observe its output once.
+if [ "$virtual" -eq 1 ]; then
+    if probe_sway get_outputs; then
+        timeout -s TERM -k 1 1 /usr/bin/python3 -I "$root/usage" event screen-startup "$probe_file" || true
+    else
+        timeout -s TERM -k 1 1 /usr/bin/python3 -I "$root/usage" event screen-unknown || true
+    fi
 fi
 
 printf '%s\n' ready >"$runtime/.ready.tmp"

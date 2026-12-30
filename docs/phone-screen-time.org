@@ -1,0 +1,119 @@
+#+title: Screen time from the private usage log
+
+The phone should answer how much time its display was on and give a useful,
+clearly labeled estimate of active use for a day, week or time window. The
+existing battery/memory collector and its rotating private JSONL log provide
+the storage. There is no screen-time UI, network endpoint or separate service.
+
+* What the numbers mean
+
+=screen_on_seconds= uses completed display transitions, not awake time. The
+optional power hooks record an on/off observation only after the existing
+display operation succeeds. The physical startup wake records its transition
+under the existing power lock. The virtual session has no power worker and
+uses one bounded Sway readiness probe, accepting only an explicit output
+=power= boolean; an enabled/active output alone is not evidence. A collector
+restart or suspend attempt discards earlier display state until another
+transition is recorded. Within the same boot, repeated off records without an
+intervening on record, collector restart or =screen-unknown= leave the whole
+intervening display/activity interval unknown. A suspend attempt does not
+break that pairing. These records cannot prove that the screen stayed off.
+Earlier completed input sessions remain valid.
+Five-minute checkpoints read the local power state under the existing writer
+lock. They can contradict retained transitions but cannot establish an exact
+on/off time. A blank checkpoint before an input session ends, without an
+earlier exact display-off event, makes that session duration unknown.
+
+=active_estimate_seconds= covers Emacs input sessions. Touch/gesture commands
+and typing start a session; subsequent ordinary input extends its 60-second
+idle grace. Display-off truncates that session. Passive reading beyond the
+grace period, calls without input, Firefox and Android activity do not extend
+this estimate. A notification wake alone is screen time, not active use.
+The synthetic F24 wake key is ignored. This is an input-based estimate, not
+attention measurement or a log of individual actions.
+
+Only matched activity start/end evidence establishes a session duration. A
+missing end remains unknown even if ordinary collector samples continue.
+Delayed idle callbacks retain the last eligible input's actual idle deadline.
+New input after a stalled callback closes the old session before beginning a
+new one. No keys, commands, buffer contents, passcodes or app identities are
+written by these activity hooks. Bounded asynchronous writers preserve their
+order; a lost/overflowed transition attempts to record an evidence gap.
+
+* Ask for a period
+
+Run the command directly as the existing collection account. An administrator
+with already established access can run the equivalent read-only command. Do not loosen the log directory's permissions or copy private
+logs to another service. The time reporter returns aggregate numbers and
+evidence issues, without battery/process records or raw interaction events.
+
+#+begin_src sh
+/usr/bin/python3 -I /usr/local/share/emacsos-openrc/usage time-report \
+  /var/lib/emacsos-lab/.local/state/emacsos-usage \
+  --from 2026-12-27 --to 2026-12-29 --timezone America/Los_Angeles --group day
+#+end_src
+
+Use =--group week= for Monday-based weeks or =--group hour= for local hours.
+For a time-of-day window, supply timestamps such as =2026-12-27T08:00= and
+=2026-12-27T18:00=. The end is exclusive. Daylight-saving days have their real
+23/25-hour duration; repeated local hours are combined. An ambiguous or missing
+local query boundary requires an explicit UTC offset.
+
+Read =screen_unknown_seconds= and =active_unknown_seconds= alongside the
+totals. Retained history before the first display observation, after the last
+record, across boots, clock discontinuities and unexplained collector gaps
+cannot be filled in. Old battery logs have no historical screen-time evidence.
+The suspend-coverage notice appears at most once, only when the requested
+window overlaps the unknown interval before a new display transition. Other
+retained-data warnings keep their existing scope. Exit status 1 signals an
+evidence issue; it does not erase the available aggregate results. Rotations, private file checks and locked snapshots use the
+same existing writer and reader as the battery report.
+
+* Review and acceptance
+
+The local acceptance scenario writes a known timeline through the private
+writer, reads the resulting JSONL through the actual CLI, and verifies day,
+Monday-week and hourly totals across midnight: 90 seconds screen-on and 45
+seconds active estimate. Other deterministic cases cover delayed/missing idle,
+notification-only wakes, duplicate on events, old logs, boot/suspend gaps,
+clock reversal and daylight-saving boundaries.
+
+Emacs checks use ordinary keyboard-command dispatch and the real bounded
+writer against disposable synthetic logs. They also check eligible touch and
+gesture events, F24 exclusion, delayed idle deadlines and startup idempotence.
+Virtual-phone checks exercise startup, normal keyboard input, two completed
+input sessions, ignored F24, display blank/on, matching day/week/hour totals
+and appending beyond 64 KiB. The combined guest also exercises native touch.
+Virtual display transitions use a test adapter reading Sway output power.
+The [[https://github.com/pierrel/emacsos/pull/134][change's validation and deployment record]] identifies exact qualified
+source revisions and remaining deployment checks. These software checks do
+not establish deep-sleep or energy behavior.
+
+Installed composition =66c6f8e7= recorded two completed physical display-on
+intervals totaling 172.9 seconds and one closed Emacs input session totaling
+107.9 seconds including idle grace; hourly/day/week reports agree. The later
+missing wake exposed a separate reporting gap. Deployed composition =5e6c9071=
+replayed that historical interval as 172.9 seconds screen-on, 107.9 seconds
+estimated activity and 508.0 seconds unknown, matching all report views.
+
+A single readiness record resets any unfinished earlier input session and
+establishes coverage for the new Emacs session. Historical startup records
+remain readable. A failed write becomes unknown in the report only after a
+later logging-gap record persists. Until then, prior readiness can carry over
+across a failed restart. The next input boundary attempts that gap record;
+failed writes do not trigger background retries. Event writers defer collector/report-only imports
+until those operations are requested; their existing deadlines are unchanged.
+
+* Implementation and architecture
+
+[[file:architecture.org][E17 in the architecture map]] owns this local observation path.
+[[file:../phone-usage.el][The Emacs input-session hook]] keeps only in-memory burst state;
+[[file:../deploy/pinephone/openrc-session-power][the existing display transition helper]] adds bounded optional events.
+[[file:../deploy/pinephone/openrc-usage][The existing usage program]] retains collection, private rotation and local reports.
+Neither path changes root admission, power-button handling or suspend policy.
+
+The collector was deliberately omitted from the earlier ingestion-only source
+branch, as documented in
+[[file:2026-10-28-sms-ingestion-only-scope.org][the SMS source boundary]]. This feature restores only its independent payload
+and lifecycle integration against the current source; it does not import the
+other unmerged deployment features.

@@ -97,6 +97,13 @@ publish_state() {
     printf '%s\n' "$1" >"$state"
 }
 
+usage_event() {
+    timeout -s TERM -k 1 1 /usr/bin/python3 -I \
+        /usr/local/share/emacsos-openrc/usage event "$1" \
+        3>&- 4>&- 5>&- 8>&- 9>&- 10>&- 11>&- || \
+        printf '%s\n' 'emacsos-session-power: usage event was not recorded' >&2
+}
+
 sway() {
     timeout -s TERM -k 1 3 swaymsg -s "$sway_socket" "$@" >/dev/null
 }
@@ -106,6 +113,10 @@ publish_transition() {
     generation=$((generation + 1))
     printf '%s\n' "$generation" >"$generation_file"
     publish_state "$1"
+    case $1 in
+        active) usage_event screen-on ;;
+        blank) usage_event screen-off ;;
+    esac
 
 }
 
