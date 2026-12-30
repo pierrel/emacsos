@@ -25,6 +25,8 @@
   (declare (indent 1))
   `(let ((emacsos-assist-web-cache-directory (make-temp-file "navigation-" t))
          (emacsos-assist-web--thread-safety (make-hash-table :test #'equal))
+         (emacsos-assist-web--requests nil)
+         (emacsos--assist-active-surface nil)
          (callbacks nil)
          (cached ,cached)
          buffer)
@@ -132,8 +134,14 @@
       (emacsos-gesture-mode -1))))
 
 (ert-deftest test-navigation-cached-response-retains-user-reading-and-input ()
-  (dolist (action '(reading selection typing return return-before-response))
+  (dolist (observer '(nil t))
+   (dolist (action (if observer '(reading selection typing)
+                    '(reading selection typing return return-before-response)))
     (test-navigation--with-open t
+      (when observer
+        (emacsos-assist-web--observe-thread buffer)
+        ;; The observer supersedes the initial refresh while the user acts.
+        (pop callbacks))
       (pcase action
         ('typing
          (goto-char (point-max))
@@ -167,4 +175,24 @@
         (should (= (window-start) (emacsos-assist-web--resolve-anchor view)))
         (should (eq mark-active selection))
         (when mark-anchor
-          (should (= (mark) (emacsos-assist-web--resolve-anchor mark-anchor))))))))
+          (should (= (mark) (emacsos-assist-web--resolve-anchor mark-anchor)))))))))
+
+(ert-deftest test-navigation-cached-observation-follows-new-message ()
+  (test-navigation--with-open t
+    (let ((initial (pop callbacks))
+          (before (point)))
+      (should (text-property-any (point-min) (point-max)
+                                 'emacsos-assist-web-cached t))
+      (emacsos-assist-web--observe-thread buffer)
+      (should (= (length callbacks) 1))
+      ;; The real observer removes the cached label before it calls render.
+      (funcall (pop callbacks) (test-navigation--snapshot t) nil)
+      (should-not (text-property-any (point-min) (point-max)
+                                     'emacsos-assist-web-cached t))
+      (should-not (= (point) before))
+      (should (equal (get-text-property (point) 'emacsos-assist-web-message-id) "new"))
+      (should (equal (get-text-property (window-start) 'emacsos-assist-web-message-id)
+                     "new"))
+      ;; A delayed response from the superseded initial request cannot revert it.
+      (funcall initial (test-navigation--snapshot) nil)
+      (should (equal (get-text-property (point) 'emacsos-assist-web-message-id) "new")))))

@@ -6,7 +6,9 @@ A newly opened Assist thread starts at its last message, from cache or after
 an asynchronous load. An untouched cached view follows the newest message in
 its first fresh response. Returning to a live buffer preserves its reading point,
 mark and viewport even when a hidden refresh inserts history or new messages.
-Typing or moving before the first response cancels initial placement. Drafts,
+Typing or moving before the first response cancels initial placement.
+Removing the cached header label during ordinary observation retains logical
+message anchors even though their absolute recovery coordinates change. Drafts,
 pagination, Send and existing follow behavior retain their contracts.
 
 With the phone's gesture mode active, =C-SPC= starts explicit selection.
@@ -39,7 +41,9 @@ the command loop and emits the existing gesture event for qualifying taps.
 invalid synthetic caches, then deliver a newer first snapshot. They require
 initial point on the fresh last message, preserve older reading, selection,
 typing and buffer return after user interaction, preserve movement before a delayed
-response, and cover open, older-message movement, draft and mark, buffer exit,
+response, and exercise the actual observation callback removing the cached tag
+before a newer redraw, plus user reading/selection/typing controls on that path.
+They also cover open, older-message movement, draft and mark, buffer exit,
 hidden changed snapshot and return with point/viewport/draft/mark retained.
 
 [[file:../tests/test-gestures.el][Gesture tests]] translate native touchscreen sequences and execute =C-SPC=,

@@ -3163,6 +3163,20 @@ back their input retain the original history at the outermost boundary."
       (goto-char (emacsos-assist-web--resolve-anchor
                   (plist-get state :point))))))
 
+(defun emacsos-assist-web--same-render-view-p (left right)
+  "Compare logical LEFT and RIGHT views in the current pre-redraw buffer.
+Recovery fallback coordinates do not identify surviving message anchors."
+  (and (eq (plist-get left :window) (plist-get right :window))
+       (eq (plist-get left :mark-active) (plist-get right :mark-active))
+       (cl-every
+        (lambda (key)
+          (let ((a (plist-get left key)) (b (plist-get right key)))
+            (if (and a b)
+                (= (emacsos-assist-web--resolve-anchor a)
+                   (emacsos-assist-web--resolve-anchor b))
+              (equal a b))))
+        '(:point :mark :window-point :window-start))))
+
 (defvar-local emacsos-assist-web--opening-view nil
   "Unchanged initial view eligible for placement at the first fresh last message.")
 
@@ -3268,10 +3282,15 @@ Hidden, cached and failed views do not acknowledge unread notifications."
 (defun emacsos-assist-web--render (snapshot &optional stale)
   "Render SNAPSHOT in the current remote-thread buffer, marked STALE if needed.
 Return whether its independent editable draft was saved locally."
-  (let ((inhibit-read-only t)
+  (let* ((inhibit-read-only t)
         (inhibit-modification-hooks t)
         (draft (emacsos-assist-web--input))
-        (render-state (emacsos-assist-web--capture-render-state)))
+        (render-state (emacsos-assist-web--capture-render-state))
+        (opening-placement
+         (and emacsos-assist-web--opening-view
+              (or (eq emacsos-assist-web--opening-view t)
+                  (emacsos-assist-web--same-render-view-p
+                   emacsos-assist-web--opening-view render-state)))))
     (emacsos-assist-web--require-snapshot
      snapshot emacsos-assist-web--thread-id
      emacsos-assist-web--max-rendered-messages
@@ -3400,9 +3419,7 @@ Return whether its independent editable draft was saved locally."
         (emacsos-assist-web--write-prompt)
         (if draft (insert draft) (emacsos-assist-web--restore-draft))
         (emacsos-assist-web--restore-render-state render-state)
-        (when (and emacsos-assist-web--opening-view
-                   (or (eq emacsos-assist-web--opening-view t)
-                       (equal emacsos-assist-web--opening-view render-state)))
+        (when opening-placement
           (emacsos-assist-web--place-opening-view))
         (setq emacsos-assist-web--opening-view nil)
         (setq buffer-read-only nil)
