@@ -2,18 +2,12 @@
 """Awake-only PinePhone usage samples and bounded local reporting."""
 
 import fcntl
-import argparse
 import math
 from bisect import bisect_left, bisect_right
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
-import hashlib
-from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import stat
-import subprocess
 import sys
 import time
 
@@ -91,6 +85,8 @@ def append(event, **fields):
 
 
 def collect(previous=None):
+    import subprocess
+
     cpu = [int(value) for value in read(PROC / 'stat').splitlines()[0].split()[1:9]]
     total, busy = sum(cpu), sum(cpu) - cpu[3] - cpu[4]
     old_total, old_busy, old_processes = previous or (total, busy, {})
@@ -178,6 +174,8 @@ def collect(previous=None):
 
 
 def run():
+    import hashlib
+
     private_directory()
     with open_private(DIRECTORY / 'run.lock') as lock:
         try:
@@ -212,6 +210,8 @@ def open_reader(path):
 
 
 def read_records(directory):
+    from contextlib import ExitStack
+
     records = []
     issues = []
     with ExitStack() as resources:
@@ -344,6 +344,8 @@ def report(directory):
 
 
 def time_boundary(value, zone):
+    from datetime import datetime
+
     point = datetime.fromisoformat(value)
     if point.tzinfo is None:
         point = point.replace(tzinfo=zone)
@@ -463,23 +465,48 @@ def period_overlap(indexed, boot, left, right):
 
 def time_report(directory, start, end, zone, group):
     """Aggregate retained display and Emacs activity evidence, never old-history backfill."""
+    from datetime import datetime, timedelta
+
     records, issues, _ = read_records(directory)
     closed, unknown, available = activity_periods(records, issues)
     closed, unknown, available = map(index_periods, (closed, unknown, available))
     if end <= start:
         raise ValueError('end must follow start')
     buckets = {}
-    reversed_ranges = []
+    unknown_ranges = []
     for earlier, later in zip(records, records[1:]):
         if later['utc'] < earlier['utc']:
-            reversed_ranges.append((later['utc'], earlier['utc']))
+            unknown_ranges.append((later['utc'], earlier['utc']))
             issues.append('wall clock moved backwards; overlapping local time is unknown')
 
+    last_off = None
+    previous_boot = None
+    for row in records:
+        if row['boot_id'] != previous_boot or row['event'] in ('collector-start', 'screen-unknown', 'screen-on'):
+            last_off = None
+        previous_boot = row['boot_id']
+        if row['event'] == 'screen-off':
+            if last_off is not None and row['utc'] > last_off:
+                unknown_ranges.append((last_off, row['utc']))
+                issues.append('repeated display-off without retained display-on; intervening coverage is unknown')
+            last_off = row['utc']
+
+    blocked = []
+    for left, right in sorted(unknown_ranges):
+        if blocked and left <= blocked[-1][1]:
+            blocked[-1] = blocked[-1][0], max(blocked[-1][1], right)
+        else:
+            blocked.append((left, right))
+    blocked_ends = [right for _, right in blocked]
+
     def known_pieces(left, right):
-        for blocked_start, blocked_end in sorted(reversed_ranges):
+        for position in range(bisect_right(blocked_ends, left), len(blocked)):
+            blocked_start, blocked_end = blocked[position]
+            if blocked_start >= right:
+                break
             if left < blocked_start:
-                yield left, min(right, blocked_start)
-            left = max(left, blocked_end) if blocked_start < right else right
+                yield left, blocked_start
+            left = max(left, blocked_end)
             if left >= right:
                 return
         if left < right:
@@ -528,8 +555,10 @@ def time_report(directory, start, end, zone, group):
             screen = None
             boot = row['boot_id']
         event = row['event']
-        if event == 'collector-start':
+        if event in ('collector-start', 'suspend-attempt'):
             screen = None
+            if event == 'suspend-attempt':
+                issues.append('display coverage after suspend attempt is unknown until a new transition')
         elif event == 'screen-on':
             screen = True
         elif event == 'screen-off':
@@ -593,6 +622,9 @@ def main(arguments):
         else:
             raise ValueError('suspend return requires its helper status')
     elif arguments and arguments[0] == 'time-report':
+        import argparse
+        from zoneinfo import ZoneInfo
+
         parser = argparse.ArgumentParser(prog='usage time-report')
         parser.add_argument('directory', type=Path)
         parser.add_argument('--from', dest='start', required=True)

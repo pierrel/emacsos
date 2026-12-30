@@ -288,6 +288,55 @@ class ScreenTimeTests(unittest.TestCase):
                                      capture_output=True, check=True, timeout=5)
             self.assertTrue(0 < int(bounded.stdout) <= 128 * 1024)
 
+    def test_missing_wake_is_unknown_preserving_prior_closed_activity(self):
+        points = [(0, 'activity-ready'), (0, 'screen-on'), (61.6, 'screen-off'),
+                  (214.54, 'screen-on'), (217, 'activity-active'), (324.9, 'activity-idle'),
+                  (325.84, 'screen-off'), (510.28, 'suspend-attempt'),
+                  (833.86, 'screen-off'), (848.22, 'sample')]
+        rows = []
+        for when, event in points:
+            row = (self.activity(when, event) if event in ('activity-active', 'activity-idle')
+                   else self.stamp(when, event))
+            if when > 510.28:
+                row.update(monotonic_before=when - 313.58, monotonic_after=when - 313.58)
+            rows.append(row)
+        for group in ('hour', 'day', 'week'):
+            result = self.report(rows, 848.22, group)
+            self.assertAlmostEqual(self.totals(result, 'screen_on_seconds'), 172.9, places=5)
+            self.assertAlmostEqual(self.totals(result, 'active_estimate_seconds'), 107.9, places=5)
+            self.assertAlmostEqual(self.totals(result, 'screen_unknown_seconds'), 508.02, places=5)
+            self.assertAlmostEqual(self.totals(result, 'active_unknown_seconds'), 508.02, places=5)
+            self.assertTrue(any('repeated display-off' in issue for issue in result['issues']))
+        clipped = self.report(rows, 848.22, start=self.origin + 600)
+        self.assertAlmostEqual(self.totals(clipped, 'screen_unknown_seconds'), 233.86, places=5)
+        self.assertEqual(self.totals(clipped, 'screen_on_seconds'), 0)
+
+    def test_suspend_attempt_does_not_prove_display_stays_off(self):
+        rows = [self.stamp(0, 'screen-off'), self.stamp(10, 'suspend-attempt'),
+                self.stamp(20, 'sample')]
+        result = self.report(rows, 20)
+        self.assertEqual(self.totals(result, 'screen_unknown_seconds'), 10)
+        self.assertEqual(self.totals(result, 'active_unknown_seconds'), 10)
+        self.assertTrue(any('after suspend attempt' in issue for issue in result['issues']))
+
+    def test_repeated_display_boundary_controls(self):
+        cases = [
+            ([(0, 'screen-off'), (10, 'screen-off')], 10, 10, True),
+            ([(0, 'screen-off'), (3, 'screen-on'), (10, 'screen-off'), (20, 'sample')], 20, 0, False),
+            ([(0, 'screen-on'), (3, 'screen-on'), (10, 'sample')], 10, 0, False),
+            ([(0, 'screen-off'), (5, 'collector-start'), (10, 'screen-off'), (20, 'sample')], 20, 5, False),
+            ([(0, 'screen-off'), (5, 'screen-unknown'), (10, 'screen-off'), (20, 'sample')], 20, 5, False)]
+        for points, end, unknown, repeated in cases:
+            with self.subTest(points=points):
+                result = self.report([self.stamp(t, event) for t, event in points], end)
+                self.assertEqual(self.totals(result, 'screen_unknown_seconds'), unknown)
+                self.assertEqual(any('repeated display-off' in issue for issue in result['issues']), repeated)
+        rows = [self.stamp(0, 'screen-off'), self.stamp(10, 'screen-off', boot_id='next'),
+                self.stamp(20, 'sample', boot_id='next')]
+        self.assertFalse(any('repeated display-off' in issue for issue in self.report(rows, 20)['issues']))
+        rows = [self.stamp(10, 'screen-off'), self.stamp(5, 'screen-off'), self.stamp(15, 'sample')]
+        self.assertFalse(any('repeated display-off' in issue for issue in self.report(rows, 15)['issues']))
+
     def test_suspend_and_boot_do_not_infer_display_on(self):
         rows = [self.stamp(0, 'screen-on'), self.stamp(100, 'sample', monotonic_before=1,
                                                         monotonic_after=1),

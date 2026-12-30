@@ -13,7 +13,10 @@ display operation succeeds. The physical startup wake records its transition
 under the existing power lock. The virtual session has no power worker and
 uses one bounded Sway readiness probe, accepting only an explicit output
 =power= boolean; an enabled/active output alone is not evidence. A collector
-restart discards earlier display state until another transition is recorded.
+restart or suspend attempt discards earlier display state until another
+transition is recorded. Repeated off records without an intervening on record
+leave the whole intervening display/activity interval unknown; they cannot
+prove that the screen stayed off. Earlier completed input sessions remain valid.
 Five-minute checkpoints read the local power state under the existing writer
 lock. They can contradict retained transitions but cannot establish an exact
 on/off time. A blank checkpoint before an input session ends, without an
@@ -90,7 +93,8 @@ establishes coverage for the new Emacs session. Historical startup records
 remain readable. A failed write becomes unknown in the report only after a
 later logging-gap record persists. Until then, prior readiness can carry over
 across a failed restart. The next input boundary attempts that gap record;
-failed writes do not trigger background retries.
+failed writes do not trigger background retries. Event writers defer collector/report-only imports
+until those operations are requested; their existing deadlines are unchanged.
 
 * Implementation and architecture
 

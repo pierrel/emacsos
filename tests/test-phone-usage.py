@@ -200,7 +200,7 @@ class UsageTests(unittest.TestCase):
                 put(sys / 'class/net' / name / 'statistics/rx_bytes', '100')
                 put(sys / 'class/net' / name / 'statistics/tx_bytes', '200')
             with patch.object(usage, 'PROC', proc), patch.object(usage, 'SYS', sys), \
-                    patch.object(usage.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'enabled:disabled\n')):
+                    patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, 'enabled:disabled\n')):
                 result, previous = usage.collect()
                 put(proc / 'stat', 'cpu 150 0 30 550 10 0 0 0 0 0\n')
                 put(proc / '45/stat', '45 (new-worker) ' + ' '.join(fields))
