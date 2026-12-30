@@ -3111,13 +3111,24 @@ back their input retain the original history at the outermost boundary."
                (point-max))))))
 
 (defun emacsos-assist-web--capture-render-state ()
-  "Capture point, mark, and the one displayed phone window before a redraw."
+  "Capture logical point, mark, visible view and hidden window history."
   (when (and (markerp emacsos-assist-web--input-marker)
              (marker-buffer emacsos-assist-web--input-marker))
-    (let ((window (get-buffer-window (current-buffer))))
+    (let ((window (get-buffer-window (current-buffer))) history)
+      ;; Emacs uses these markers when returning to a hidden buffer.  Erasing
+      ;; the transcript collapses them just like the visible window's markers.
+      (walk-windows
+       (lambda (window)
+         (when-let ((entry (assq (current-buffer) (window-prev-buffers window))))
+           (push (list entry
+                       (emacsos-assist-web--anchor-at (marker-position (nth 1 entry)))
+                       (emacsos-assist-web--anchor-at (marker-position (nth 2 entry))))
+                 history)))
+       'no-minibuffer t)
       (list :point (emacsos-assist-web--anchor-at (point))
             :mark (and (mark t) (emacsos-assist-web--anchor-at (mark t)))
             :mark-active mark-active
+            :history history
             :window window
             :window-point (and window
                                (emacsos-assist-web--anchor-at
@@ -3127,9 +3138,14 @@ back their input retain the original history at the outermost boundary."
                                 (window-start window)))))))
 
 (defun emacsos-assist-web--restore-render-state (state)
-  "Restore logical point, mark, and phone viewport from STATE after a redraw."
+  "Restore logical STATE, including Emacs's saved views of hidden buffers."
   (if (not state)
       (goto-char (point-max))
+    (dolist (saved (plist-get state :history))
+      (set-marker (nth 1 (car saved))
+                  (emacsos-assist-web--resolve-anchor (nth 1 saved)))
+      (set-marker (nth 2 (car saved))
+                  (emacsos-assist-web--resolve-anchor (nth 2 saved))))
     (let ((window (plist-get state :window)))
       (when (plist-get state :mark)
         (set-mark (emacsos-assist-web--resolve-anchor (plist-get state :mark)))
@@ -3146,6 +3162,21 @@ back their input retain the original history at the outermost boundary."
           (plist-get state :window-start)) t))
       (goto-char (emacsos-assist-web--resolve-anchor
                   (plist-get state :point))))))
+
+(defvar-local emacsos-assist-web--opening-view nil
+  "Unchanged placeholder view eligible for initial placement at the last message.")
+
+(defun emacsos-assist-web--cancel-opening-view ()
+  "Leave initial placement to the user after their first command."
+  (setq emacsos-assist-web--opening-view nil))
+
+(defun emacsos-assist-web--place-opening-view ()
+  "Place an untouched initial view at the last canonical message."
+  (when-let ((last-message (car (last (emacsos-assist-web--imenu-index)))))
+    (goto-char (cdr last-message))
+    (when-let ((window (get-buffer-window (current-buffer))))
+      (set-window-point window (point))
+      (set-window-start window (point) t))))
 
 (defun emacsos-assist-web--retain-loaded-history (fresh previous)
   "Return FRESH with canonical messages already loaded in PREVIOUS retained.
@@ -3369,6 +3400,11 @@ Return whether its independent editable draft was saved locally."
         (emacsos-assist-web--write-prompt)
         (if draft (insert draft) (emacsos-assist-web--restore-draft))
         (emacsos-assist-web--restore-render-state render-state)
+        (when (and emacsos-assist-web--opening-view
+                   (or (eq emacsos-assist-web--opening-view t)
+                       (equal emacsos-assist-web--opening-view render-state)))
+          (emacsos-assist-web--place-opening-view))
+        (setq emacsos-assist-web--opening-view nil)
         (setq buffer-read-only nil)
         (set-buffer-modified-p nil)
         (prog1 (emacsos-assist-web--save-draft)
@@ -3733,11 +3769,12 @@ The graphical phone measures proportional text against the same pixel budget."
         (setq emacsos-assist-web--canonical-buffer-name-p t))
       (setq emacsos-assist-web--thread-id tid)
       (unless existing
-        (if-let ((cached (emacsos-assist-web--read-cache
-                          (emacsos-assist-web--snapshot-cache-name tid))))
-            (condition-case nil
-                (emacsos-assist-web--render cached t)
-              (error nil))
+        (setq emacsos-assist-web--opening-view t)
+        (unless (when-let ((cached (emacsos-assist-web--read-cache
+                                   (emacsos-assist-web--snapshot-cache-name tid))))
+                  (condition-case nil
+                      (progn (emacsos-assist-web--render cached t) t)
+                    (error nil)))
           (emacsos-assist-web--render
            `((thread . ((id . ,tid)
                         (description . ,(alist-get 'description thread))
@@ -3749,6 +3786,9 @@ The graphical phone measures proportional text against the same pixel budget."
           ;; claiming that a canonical transcript was cached.
           (setq emacsos-assist-web--snapshot nil)))
     (switch-to-buffer buffer)
+    (unless (or existing (alist-get 'messages emacsos-assist-web--snapshot))
+      (setq emacsos-assist-web--opening-view
+            (emacsos-assist-web--capture-render-state)))
     ;; Canonical refresh acknowledges only successfully
     ;; rendered settled snapshots; cached views and read-only probes do not.
     ;; Opening can fetch the branch while cached files remain usable.
@@ -4593,6 +4633,7 @@ ordinary interactive `find-file' prompt and navigation."
      (older . emacsos-assist-web-load-older)
      (open-object . emacsos-conversation--open-object)
      (catalog . emacsos-assist-web-refresh-threads)))
+  (add-hook 'pre-command-hook #'emacsos-assist-web--cancel-opening-view nil t)
   (add-hook 'after-change-functions #'emacsos-assist-web--after-change nil t)
   (add-hook 'post-command-hook #'emacsos-assist-web-git--sync-keys nil t)
   (add-hook 'post-command-hook #'emacsos-assist-web--remember-input-undo nil t)
