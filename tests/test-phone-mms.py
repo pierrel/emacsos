@@ -231,6 +231,32 @@ class MMSIntegration(unittest.TestCase):
             self.assertIs(MMS.service(bus), manager)
         self.assertEqual(calls, ["services"])
 
+    def test_failed_inventory_keeps_history_unreplyable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            db = MMS.journal(home / ".local/share/emacsos/mms")
+            MMS.capture(db, "inbound", {"Status": "received", "Sender": ALICE,
+                        "Recipients": [SELF, BOB], "Modem Number": SELF}, SELF, home)
+            db.close()
+            api = types.SimpleNamespace(GetMessages=mock.Mock(side_effect=RuntimeError("unavailable")))
+            output = io.StringIO()
+            stdin = io.TextIOWrapper(io.BytesIO(b'{"operation":"history"}'))
+            with mock.patch.object(MMS.Path, "home", return_value=home), \
+                    mock.patch.object(MMS, "configuration", return_value={"enabled": True, "own_number": SELF}), \
+                    mock.patch.object(MMS, "verify_self") as current, \
+                    mock.patch.object(MMS, "service", return_value=api), \
+                    mock.patch.dict(sys.modules, {"dbus": types.SimpleNamespace(SessionBus=lambda: object())}), \
+                    mock.patch.object(MMS.subprocess, "run", return_value=types.SimpleNamespace(
+                        stdout=b'{"messages":[],"truncated":false}')), \
+                    mock.patch.object(MMS.sys, "stdin", stdin), contextlib.redirect_stdout(output):
+                MMS.main()
+            current.assert_called_once_with(SELF)
+            api.GetMessages.assert_called_once_with(timeout=5)
+            page = json.loads(output.getvalue())
+            self.assertIn("unavailable", page["notice"])
+            self.assertEqual(len(page["messages"]), 1)
+            self.assertFalse(page["messages"][0]["replyable"])
+
     def test_attachment_outside_store_and_oversized_text_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

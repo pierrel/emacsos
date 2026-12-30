@@ -350,8 +350,9 @@ def main():
                 if config.get("enabled") is True:
                     verify_self(config["own_number"])
                     api = service(dbus.SessionBus())
+                    partial = collect(db, api, config["own_number"], Path.home() / ".mms")
                     own = config["own_number"]
-                    if collect(db, api, own, Path.home() / ".mms"):
+                    if partial:
                         notice = "MMS refresh partial; unsupported messages retained by service."
                 else:
                     notice = "MMS disabled; showing local archive."
