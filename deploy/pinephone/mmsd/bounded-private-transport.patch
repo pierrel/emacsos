@@ -1,0 +1,634 @@
+--- a/src/service.c
++++ b/src/service.c
+@@ -59,6 +59,7 @@
+ #include "dbus.h"
+ #include "wsputil.h"
+ #include "phone-utils.h"
++#include "emacsos-policy.h"
+ 
+ #define BEARER_SETUP_TIMEOUT    20      /* 20 seconds */
+ #define BEARER_IDLE_TIMEOUT     10      /* 10 seconds */
+@@ -153,6 +154,11 @@
+   guint16 attempt;
+   struct mms_service *service;
+   gulong soupmessage_network_event_signal_id;
++  SoupMessage *response_msg;
++  GCancellable *response_cancel;
++  GInputStream *response_stream;
++  GByteArray *response_body;
++  guint response_timeout;
+   mms_request_result_cb_t result_cb;
+   struct mms_message *msg;
+ };
+@@ -2868,6 +2874,7 @@
+ 
+   append_msg_subject (message_builder, msg->rc.subject);
+ 
++
+   from = g_strdup (msg->rc.from);
+ 
+   if (from != NULL)
+@@ -3348,80 +3355,60 @@
+ static gboolean
+ result_request_retrieve_conf (struct mms_request *request)
+ {
+-  struct mms_message *msg;
+   struct mms_service *service = request->service;
++  struct mms_message *msg = NULL;
++  struct mms_request *notify_request;
+   g_autofree char *uuid = NULL;
+-  GKeyFile *meta;
+   void *pdu;
+   size_t len;
+-  struct mms_request *notify_request;
+-  gboolean decode_success;
+-
+-  if (request->status != 200)
++  GKeyFile *meta;
++
++  if (request->status != 200 || !mmap_file (request->data_path, &pdu, &len))
+     return FALSE;
+ 
+-  if (mmap_file (request->data_path, &pdu, &len) == FALSE)
+-    return FALSE;
+-
+   uuid = mms_store_file (service->identity, request->data_path);
+-  if (uuid == NULL)
+-    goto exit;
+-
++  if (!uuid)
++    goto retry;
+   msg = g_try_new0 (struct mms_message, 1);
+-  if (msg == NULL)
+-    goto exit;
+-
+-  decode_success = mms_message_decode (pdu, len, msg);
+-
++  if (!msg || !mms_message_decode (pdu, len, msg))
++    goto retry;
+   msg->transaction_id = g_strdup (request->msg->transaction_id);
+-
+-  if (decode_success == TRUE)
+-    {
+-      msg->uuid = g_strdup (uuid);
+-
+-      meta = mms_store_meta_open (service->identity, uuid);
+-      if (meta == NULL)
+-        goto error;
+-
+-      g_key_file_set_boolean (meta, "info", "read", FALSE);
+-      g_key_file_set_string (meta, "info", "state", "downloaded");
+-
+-      mms_store_meta_close (service->identity, uuid, meta, TRUE);
+-
+-      notify_request = build_notify_resp_ind (service,
+-                                              MMS_MESSAGE_NOTIFY_STATUS_RETRIEVED,
+-                                              msg);
+-    }
+-  else {
+-      g_critical ("Failed to decode %s", request->data_path);
+-
+-      notify_request = NULL;
+-    }
+-
+-  /* Remove notify.ind pdu */
++  msg->uuid = g_strdup (uuid);
++  meta = mms_store_meta_open (service->identity, uuid);
++  if (!meta)
++    goto retry;
++  g_key_file_set_boolean (meta, "info", "read", FALSE);
++  g_key_file_set_string (meta, "info", "state", "downloaded");
++  {
++    g_autofree char *stored = mms_store_get_path (service->identity, uuid);
++    gsize metadata_length;
++    g_autofree char *metadata = g_key_file_to_data (meta, &metadata_length, NULL);
++    gboolean durable = mms_save_received (stored, pdu, len, metadata, metadata_length);
++    mms_store_meta_close (service->identity, uuid, meta, FALSE);
++    if (!durable)
++      goto retry;
++  }
++  notify_request = build_notify_resp_ind (service, MMS_MESSAGE_NOTIFY_STATUS_RETRIEVED, msg);
++  if (!notify_request)
++    goto retry;
++
++  /* The downloaded copy is durable and has its next owner before push removal. */
+   mms_store_remove (service->identity, request->msg->uuid);
+-  mms_message_free (request->msg);
+-
+-  service->notification_ind = service->notification_ind - 1;
+-  DBG ("Number of notifications: %i", service->notification_ind);
+-
+-  if (notify_request == NULL)
+-    goto error;
+-
+-  /* Prioritize the notify_request finishing */
++  mms_message_free (mms_request_steal_message (request));
++  service->notification_ind--;
+   g_queue_push_head (service->request_queue, notify_request);
+   activate_bearer (service);
+-
+-  if (decode_success == TRUE)
+-    goto exit;
+-
+- error:
+-  mms_store_remove (service->identity, uuid);
+-  mms_message_free (msg);
+-
+- exit:
+   munmap (pdu, len);
+   return TRUE;
++
++ retry:
++  /* Keep the original notification and request until a safe GET can finish. */
++  if (uuid)
++    mms_store_remove (service->identity, uuid);
++  if (msg)
++    mms_message_free (msg);
++  munmap (pdu, len);
++  return FALSE;
+ }
+ 
+ static gboolean
+@@ -3435,7 +3422,7 @@
+         {
+           DBG ("Reopening file....");
+           request->fd = open (request->data_path,
+-                              O_WRONLY | O_TRUNC,
++                              O_WRONLY | O_TRUNC | O_CREAT | O_NOFOLLOW,
+                               S_IWUSR | S_IRUSR);
+         }
+       if (request->fd < 0)
+@@ -3592,21 +3579,17 @@
+ }
+ 
+ static void
+-on_message_done (SoupSession  *session,
+-                 GAsyncResult *result,
+-                 gpointer      user_data)
+-{
+-  struct mms_request *request = user_data;
++finish_response (struct mms_request *request, GError *error)
++{
+   struct mms_service *service = request->service;
+   gsize written = 0;
+-  gsize body_length = 0;
+-  SoupMessage *msg;
+-  GBytes *body = NULL;
+-  g_autoptr(GError) error = NULL;
+-
+-  msg = soup_session_get_async_result_message (session, result);
+-  body = soup_session_send_and_read_finish (session, result, &error);
+-  body_length = g_bytes_get_size (body);
++  gsize body_length = request->response_body->len;
++  SoupMessage *msg = request->response_msg;
++  if (request->response_timeout)
++    g_source_remove (request->response_timeout);
++  request->response_timeout = 0;
++  g_clear_object (&request->response_stream);
++  g_clear_object (&request->response_cancel);
+   g_clear_object (&service->cancel_current_msg);
+ 
+   request->status = soup_message_get_status (msg);
+@@ -3621,12 +3604,13 @@
+   DBG ("status: %03u", request->status);
+   DBG ("data size = %zd", body_length);
+ 
+-  written = write (request->fd, g_bytes_get_data (body, &body_length), body_length);
+-
+-  if (written != g_bytes_get_size (body))
+-    g_warning ("only %zd/%zd bytes written\n", written, body_length);
+-
+-  g_bytes_unref (body);
++  if (!error && SOUP_STATUS_IS_SUCCESSFUL (request->status))
++    written = write (request->fd, request->response_body->data, body_length);
++
++  if (!error && written != body_length)
++    request->status = 007;
++
++  g_clear_pointer (&request->response_body, g_byte_array_unref);
+ 
+   /* Make sure the request is actually synced to disk */
+   fsync (request->fd);
+@@ -3639,10 +3623,18 @@
+        result_request_send_conf,
+        result_request_notify_resp);
+ 
+-  service->current_request_msg = NULL;
++  g_clear_object (&service->current_request_msg);
++  g_clear_object (&request->response_msg);
+ 
+   if (request->result_cb == NULL || request->result_cb (request) == TRUE)
+     mms_request_destroy (request);
++  else if (request->msg && request->msg->type == MMS_MESSAGE_TYPE_SEND_REQ)
++    {
++      /* A lost carrier response is unknown, never permission to repeat a send. */
++      emit_message_tx_rx_error (request, "", MMS_TX_RX_ERROR_HTTP);
++      unlink (request->data_path);
++      mms_request_destroy (request);
++    }
+   else {
+       g_warning ("Fail to get data (http status = %03u)", request->status);
+       if (mms_requeue_request (request) == TRUE)
+@@ -3671,12 +3663,12 @@
+                                         MMS_TX_RX_ERROR_HTTP);
+               g_timeout_add_seconds (120, service_activate_bearer, service);
+               deactivate_bearer (service);
+-              return;
++              goto done;
+             }
+           else {
+               DBG ("Requeued Message");
+               g_timeout_add_seconds (5, service_retry_process_request_queue, service);
+-              return;
++              goto done;
+             }
+         }
+       else {
+@@ -3686,6 +3678,73 @@
+     }
+ 
+   process_request_queue (service);
++ done:
++  mms_service_unref (service);
++}
++
++static void read_response_chunk (GObject *source, GAsyncResult *result, gpointer user_data);
++
++static void
++read_response_next (struct mms_request *request)
++{
++  g_input_stream_read_bytes_async (request->response_stream,
++                                   MIN (4096, MMS_RESPONSE_LIMIT + 1 - request->response_body->len),
++                                   G_PRIORITY_DEFAULT, request->response_cancel,
++                                   read_response_chunk, request);
++}
++
++static void
++read_response_chunk (GObject *source, GAsyncResult *result, gpointer user_data)
++{
++  struct mms_request *request = user_data;
++  g_autoptr(GError) error = NULL;
++  g_autoptr(GBytes) chunk = g_input_stream_read_bytes_finish (G_INPUT_STREAM (source), result, &error);
++  if (!error && !mms_append_response (request->response_body, chunk))
++    error = g_error_new_literal (G_IO_ERROR, G_IO_ERROR_NO_SPACE, "MMS response exceeds limit");
++  if (error || g_bytes_get_size (chunk) == 0)
++    {
++      finish_response (request, error);
++      return;
++    }
++  read_response_next (request);
++}
++
++static void
++on_response_headers (GObject *source, GAsyncResult *result, gpointer user_data)
++{
++  struct mms_request *request = user_data;
++  g_autoptr(GError) error = NULL;
++  request->response_stream = soup_session_send_finish (SOUP_SESSION (source), result, &error);
++  if (!error && soup_message_headers_get_content_length (
++        soup_message_get_response_headers (request->response_msg)) > MMS_RESPONSE_LIMIT)
++    error = g_error_new_literal (G_IO_ERROR, G_IO_ERROR_NO_SPACE, "MMS response exceeds limit");
++  if (error)
++    {
++      finish_response (request, error);
++      return;
++    }
++  read_response_next (request);
++}
++
++static gboolean
++response_deadline (gpointer user_data)
++{
++  struct mms_request *request = user_data;
++  request->response_timeout = 0;
++  g_cancellable_cancel (request->response_cancel);
++  return G_SOURCE_REMOVE;
++}
++
++static void
++start_response (struct mms_request *request, SoupMessage *msg)
++{
++  mms_service_ref (request->service);
++  request->response_msg = g_object_ref (msg);
++  request->response_cancel = g_object_ref (request->service->cancel_current_msg);
++  request->response_body = g_byte_array_new ();
++  request->response_timeout = g_timeout_add_seconds (MMS_RESPONSE_SECONDS, response_deadline, request);
++  soup_session_send_async (request->service->web, msg, G_PRIORITY_DEFAULT,
++                           request->response_cancel, on_response_headers, request);
+ }
+ 
+ static void
+@@ -3717,7 +3776,11 @@
+       if (return_code == 0)
+         DBG ("Socket is bound to %s", request->service->interface);
+       else
+-        DBG ("Socket could not be bound! Error: %d", return_code);
++        {
++          g_warning ("MMS cellular interface unavailable");
++          g_cancellable_cancel (request->response_cancel);
++          g_socket_close (msg_socket, NULL);
++        }
+ 
+       g_signal_handler_disconnect (msg,
+                                    request->soupmessage_network_event_signal_id);
+@@ -3879,7 +3942,7 @@
+     }
+ 
+   /* Make sure that the mesage connects on new socket */
+-  soup_message_set_flags (*msg, SOUP_MESSAGE_NEW_CONNECTION);
++  soup_message_set_flags (*msg, SOUP_MESSAGE_NEW_CONNECTION | SOUP_MESSAGE_NO_REDIRECT);
+ 
+   /*
+    * Some carriers depend on the Host: header being set to the
+@@ -3925,6 +3988,31 @@
+   if (request->data_path == NULL)
+     return NULL;
+ 
++  if (request->type == MMS_REQUEST_TYPE_GET &&
++      !mms_allowed_location (g_getenv ("MMS_CONTENT_ORIGIN"), request->location))
++    {
++      emit_message_tx_rx_error (request, "", MMS_TX_RX_ERROR_HTTP);
++      if (request->fd >= 0)
++        close (request->fd);
++      unlink (request->data_path);
++      mms_message_free (request->msg);
++      request->msg = NULL;
++      mms_request_destroy (request);
++      return NULL;
++    }
++
++  if (request->msg && request->msg->type == MMS_MESSAGE_TYPE_SEND_REQ)
++    {
++      g_autofree char *stored = mms_store_get_path (service->identity, request->msg->uuid);
++      g_autofree char *marker = g_strconcat (stored, ".attempted", NULL);
++      if (!mms_claim_attempt (marker))
++        {
++          emit_message_tx_rx_error (request, "", MMS_TX_RX_ERROR_HTTP);
++          mms_request_destroy (request);
++          return NULL;
++        }
++    }
++
+   append_transaction_id (request);
+ 
+   switch (request->type)
+@@ -3937,8 +4025,7 @@
+           return NULL;
+         }
+       service->cancel_current_msg = g_cancellable_new ();
+-      soup_session_send_and_read_async (request->service->web, msg, 0, service->cancel_current_msg,
+-                                        (GAsyncReadyCallback)on_message_done, request);
++      start_response (request, msg);
+       DBG ("GET from <%s>", request->location);
+       return msg;
+ 
+@@ -3989,8 +4076,7 @@
+       soup_message_set_request_body_from_bytes (msg, NULL, request_body);
+       g_bytes_unref (request_body);
+       service->cancel_current_msg = g_cancellable_new ();
+-      soup_session_send_and_read_async (request->service->web, msg, 0, service->cancel_current_msg,
+-                                        (GAsyncReadyCallback)on_message_done, request);
++      start_response (request, msg);
+       DBG ("POST %" G_GSIZE_FORMAT " bytes to %s", length, service->mmsc);
+       DBG ("Sending <%s>", request->data_to_post_path);
+ 
+@@ -4129,19 +4215,21 @@
+ 
+   g_string_free (hex, TRUE);
+ 
+-  /* PUSH pdu ? */
+-  if (pdu[1] != 0x06)
++  /* A truncated binary SMS is not a complete WAP push. */
++  if (len < 3 || pdu[1] != 0x06)
+     return FALSE;
+ 
+   /* Consume TID and Type */
+   nread = 2;
+ 
+-  if (wsp_decode_uintvar (pdu + nread, len,
++  if (wsp_decode_uintvar (pdu + nread, len - nread,
+                           &headerslen, &consumed) == FALSE)
+     return FALSE;
+ 
+   /* Consume uintvar bytes */
+   nread += consumed;
++  if (headerslen == 0 || headerslen > len - nread)
++    return FALSE;
+ 
+   /* Try to decode content-type */
+   if (wsp_decode_content_type (pdu + nread, headerslen, &ct,
+@@ -4151,7 +4239,9 @@
+   if (ct == NULL)
+     return FALSE;
+ 
+-  /* Consume Content Type bytes, including parameters */
++  /* Consume Content Type bytes, including parameters. */
++  if (consumed > headerslen || param_len > headerslen - consumed)
++    return FALSE;
+   consumed += param_len;
+   nread += consumed;
+ 
+@@ -4196,7 +4286,7 @@
+   return FALSE;
+ }
+ 
+-void
++gboolean
+ mms_service_push_notify (struct mms_service  *service,
+                          const unsigned char *data,
+                          int                  len)
+@@ -4208,13 +4298,16 @@
+   const char *expirystr;
+   GKeyFile *meta;
+ 
++  if (len < 3 || len > 65536)
++    return FALSE;
++
+   DBG ("Processing push notify");
+ 
+   msg = g_try_new0 (struct mms_message, 1);
+   if (msg == NULL)
+     {
+       g_critical ("Failed to allocate message");
+-      return;
++      return FALSE;
+     }
+ 
+   if (mms_push_notify (data, len, &nread) == FALSE)
+@@ -4245,7 +4338,7 @@
+ 
+       mms_store_remove (service->identity, msg->uuid);
+       mms_message_free (msg);
+-      return;
++      return TRUE;
+     }
+ 
+   if (msg->type != MMS_MESSAGE_TYPE_NOTIFICATION_IND)
+@@ -4266,13 +4359,26 @@
+   expirystr = time_to_str (&msg->ni.expiry);
+   g_key_file_set_string (meta, "info", "expiration", expirystr);
+ 
+-  mms_store_meta_close (service->identity, uuid, meta, TRUE);
++  {
++    g_autofree char *path = mms_store_get_path (service->identity, uuid);
++    gsize metadata_length;
++    g_autofree char *metadata = g_key_file_to_data (meta, &metadata_length, NULL);
++    gboolean durable = mms_save_received (path, data + nread, len - nread,
++                                               metadata, metadata_length);
++    mms_store_meta_close (service->identity, uuid, meta, FALSE);
++    if (!durable)
++      goto error;
++  }
+ 
+   request = create_request (MMS_REQUEST_TYPE_GET,
+                             result_request_retrieve_conf,
+                             msg->ni.location, service, msg);
+   if (request == NULL)
+-    goto out;
++    {
++      /* The durable notification can be recovered on daemon restart. */
++      mms_message_free (msg);
++      return TRUE;
++    }
+ 
+   /* Prioritize a new push notify */
+   g_queue_push_head (service->request_queue, request);
+@@ -4282,7 +4388,7 @@
+ 
+   activate_bearer (service);
+ 
+-  return;
++  return TRUE;
+ 
+  error:
+   mms_store_remove (service->identity, uuid);
+@@ -4291,6 +4397,7 @@
+   mms_message_free (msg);
+ 
+   g_critical ("Failed to handle incoming notification");
++  return FALSE;
+ }
+ 
+ void
+@@ -4344,8 +4451,7 @@
+     {
+       DBG ("Cancelling active message request!");
+       g_cancellable_cancel (service->cancel_current_msg);
+-      g_clear_object (&service->cancel_current_msg);
+-      g_clear_object (&service->current_request_msg);
++      /* Completion owns these slots until it closes the old request. */
+     }
+   g_clear_object (&service->web);
+   service->web = soup_session_new ();
+@@ -4442,8 +4548,7 @@
+     {
+       DBG ("Cancelling active message request!");
+       g_cancellable_cancel (service->cancel_current_msg);
+-      g_clear_object (&service->cancel_current_msg);
+-      g_clear_object (&service->current_request_msg);
++      /* Completion owns these slots until it closes the old request. */
+     }
+   g_clear_object (&service->web);
+   service->bearer_active = FALSE;
+--- a/src/service.h
++++ b/src/service.h
+@@ -51,7 +51,7 @@
+                                     mms_service_bearer_handler_func_t handler,
+                                     void                             *user_data);
+ 
+-void mms_service_push_notify (struct mms_service  *service,
++gboolean mms_service_push_notify (struct mms_service  *service,
+                               const unsigned char *data,
+                               int                  len);
+ 
+--- a/plugins/modemmanager.c
++++ b/plugins/modemmanager.c
+@@ -614,7 +614,8 @@
+       DBG ("Received SMS WAP!");
+       if (modem->modem_ready == TRUE)
+         {
+-          mms_service_push_notify (modem->service, data, data_len);
++          if (!mms_service_push_notify (modem->service, data, data_len))
++            return;
+           path = mm_sms_get_path (sms);
+           if (path)
+             {
+--- a/src/main.c
++++ b/src/main.c
+@@ -34,6 +34,7 @@
+ #include "version.h"
+ #include "mms.h"
+ #include "dbus.h"
++#include "emacsos-policy.h"
+ 
+ static GMainLoop *main_loop = NULL;
+ 
+@@ -53,11 +54,14 @@
+ }
+ 
+ static gboolean option_version = FALSE;
++static gboolean option_transport_policy = FALSE;
+ static gboolean global_debug = FALSE;
+ 
+ static GOptionEntry options[] = {
+   { "debug", 'd', 0, G_OPTION_ARG_NONE, &global_debug,
+     "Enable debugging output" },
++  { "transport-policy-version", 0, 0, G_OPTION_ARG_NONE, &option_transport_policy,
++    "Show the local transport policy version and exit" },
+   { "version", 'v', 0, G_OPTION_ARG_NONE, &option_version,
+     "Show version information and exit" },
+   { NULL },
+@@ -104,6 +108,8 @@
+   guint owner_id;
+   g_autofree char *mms_home_path = NULL;
+ 
++  g_log_set_default_handler (mms_private_log, NULL);
++
+   context = g_option_context_new (NULL);
+   g_option_context_add_main_entries (context, options, NULL);
+ 
+@@ -120,6 +126,12 @@
+     }
+ 
+   g_option_context_free (context);
++
++  if (option_transport_policy)
++    {
++      printf ("emacsos-mms-policy-2\n");
++      return 0;
++    }
+ 
+   if (option_version == TRUE)
+     {
+@@ -138,7 +150,10 @@
+     }
+ 
+   if (global_debug == TRUE)
+-    g_setenv ("G_MESSAGES_DEBUG", "all", TRUE);
++    {
++      g_printerr ("Debug logging is disabled for private MMS service.\n");
++      return 1;
++    }
+ 
+   main_loop = g_main_loop_new (NULL, FALSE);
+ 
+--- a/src/mmsutil.c
++++ b/src/mmsutil.c
+@@ -814,7 +814,7 @@
+     case MMS_HEADER_BCC:
+       return extract_encoded_text;
+     case MMS_HEADER_CC:
+-      return extract_encoded_text;
++      return extract_text_array_element;
+     case MMS_HEADER_CONTENT_LOCATION:
+       return extract_text;
+     case MMS_HEADER_CONTENT_TYPE:
+@@ -1242,6 +1242,8 @@
+                          MMS_HEADER_FROM,
+                          0, &out->rc.from,
+                          MMS_HEADER_TO,
++                         HEADER_FLAG_ALLOW_MULTI, &out->rc.to,
++                         MMS_HEADER_CC,
+                          HEADER_FLAG_ALLOW_MULTI, &out->rc.to,
+                          MMS_HEADER_SUBJECT,
+                          0, &out->rc.subject,

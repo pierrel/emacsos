@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Synthetic MMS adapter tests; no device, carrier, user HOME or real D-Bus."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("phone_mms", ROOT / "phone-mms.py")
+MMS = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(MMS)
+SELF = "+12025550100"
+ALICE = "+12025550101"
+BOB = "+12025550102"
+sys.modules["dbus"] = types.SimpleNamespace(
+    Array=lambda value, signature: value,
+    String=str,
+    Struct=lambda value, signature: value)
+
+
+class Service:
+    def __init__(self, output):
+        self.output = output
+
+    def SendMessage(self, recipients, smil, attachments, timeout):
+        assert timeout == 15
+        assert smil == ""
+        self.output.write_text(json.dumps({"recipients": recipients,
+                                          "text": Path(attachments[0][2]).read_text()}))
+        return "/org/ofono/mms/modemmanager/sent1"
+
+    def GetMessages(self, timeout):
+        return [("/org/ofono/mms/modemmanager/sent1", {"Status": "sent"})]
+
+
+def send_fixture(directory):
+    request = json.load(sys.stdin)
+    db = MMS.journal(directory / "journal")
+    try:
+        print(MMS.send(db, Service(directory / "sent.json"), request, SELF,
+                       directory / "journal"))
+    finally:
+        db.close()
+
+
+class MMSIntegration(unittest.TestCase):
+    def test_group_receive_restart_native_conversation_reply_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            store = directory / "store"
+            store.mkdir()
+            attachment = store / "message"
+            attachment.write_text("Hi both, lunch tomorrow?")
+            props = {"Status": "received", "Sender": ALICE,
+                     "Recipients": [BOB, SELF], "Modem Number": SELF,
+                     "Date": "2026-12-30T22:00:00Z",
+                     "Attachments": [("text", "text/plain", str(attachment), 0,
+                                      attachment.stat().st_size)]}
+            db = MMS.journal(directory / "journal")
+            MMS.capture(db, "/org/ofono/mms/modemmanager/incoming1", props, SELF, store)
+            props["Status"] = "read"
+            MMS.capture(db, "/org/ofono/mms/modemmanager/incoming1", props, SELF, store)
+            db.close()
+            db = MMS.journal(directory / "journal")
+            page = MMS.history(db, {"messages": [], "truncated": False}, SELF)
+            db.close()
+            self.assertEqual(len(page["messages"]), 1)
+            self.assertEqual(page["messages"][0]["number"], "mms:" + ALICE + "," + BOB)
+            (directory / "history.json").write_text(json.dumps(page))
+            elisp = r'''
+(test-sms-chat--with-state
+ (let ((fixture (getenv "MMS_FIXTURE")) (calls 0))
+  (emacsos-sms-chat--apply-history
+   (json-parse-string (with-temp-buffer
+      (insert-file-contents (expand-file-name "history.json" fixture)) (buffer-string))
+    :object-type 'alist :array-type 'list :false-object nil :null-object nil))
+  (setq emacsos-mms-operation-function
+   (lambda (recipients body done)
+    (setq calls (1+ calls))
+    (with-temp-buffer
+     (insert (json-encode `((id . ,emacsos-sms--attempt-id)
+                           (recipients . ,(vconcat recipients)) (text . ,body))))
+     (let ((status (call-process-region (point-min) (point-max)
+         "python3" t t nil "tests/test-phone-mms.py" "--send" fixture)))
+      (should (= status 0))
+      (funcall done (string-trim (buffer-string)))))
+    "pending: synthetic MMS"))
+  (let ((buffer (emacsos-sms-chat-open "mms:+12025550101,+12025550102")))
+   (with-current-buffer buffer
+    (should (string-match-p "MMS group:" (buffer-string)))
+    (should (string-match-p "+12025550101:" (buffer-string)))
+    (should (string-match-p "lunch tomorrow" (buffer-string)))
+    (goto-char (point-max)) (insert "Yes, noon works")
+    (emacsos-sms-chat-send))
+   (should (equal emacsos-sms--recipients '("+12025550101" "+12025550102")))
+   (should (= calls 0))
+   (emacsos-sms--send-tap)
+   (emacsos-sms--post-command-disarm)
+   (emacsos-sms--send-tap)
+   (emacsos-sms--send-tap)
+   (should (= calls 1))
+   (should (eq emacsos-sms--state 'sent))
+   (with-current-buffer buffer (should (equal (emacsos-sms-chat--draft) "")))
+   (princ "WITNESS: received group text persisted across restart; visible sender and both peers; two local taps produced one MMS to both peers excluding self.\n"))))
+'''
+            result = subprocess.run(
+                ["emacs", "-Q", "--batch", "-L", ".", "-L", "tests",
+                 "-l", "tests/test-sms-chat.el", "--eval", elisp], cwd=ROOT,
+                env={**os.environ, "HOME": temporary, "MMS_FIXTURE": temporary},
+                capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            sent = json.loads((directory / "sent.json").read_text())
+            self.assertEqual(sent, {"recipients": [ALICE, BOB], "text": "Yes, noon works"})
+            db = MMS.journal(directory / "journal")
+            after = MMS.history(db, {"messages": [], "truncated": False}, SELF)
+            self.assertEqual([row["direction"] for row in after["messages"]],
+                             ["incoming", "outgoing"])
+            db.close()
+            print(result.stdout.strip())
+
+    def test_missing_or_conflicting_self_cannot_capture_reply_targets(self):
+        for own in ("", "unknown", None):
+            with self.assertRaises(ValueError):
+                MMS.peers(ALICE, [SELF, BOB], own)
+        with self.assertRaises(ValueError):
+            MMS.peers(ALICE, ["hidden@example.invalid", SELF], SELF)
+
+    def test_unsupported_item_does_not_block_later_group(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            store = directory / "store"
+            store.mkdir()
+            props = {"Status": "received", "Sender": ALICE,
+                     "Recipients": [SELF, BOB], "Modem Number": SELF,
+                     "Attachments": []}
+            db = MMS.journal(directory / "journal")
+            api = types.SimpleNamespace(GetMessages=lambda timeout: [
+                ("bad", {**props, "Recipients": ["unknown@example.invalid"]}),
+                ("incomplete", {**props, "Recipients": []}),
+                ("valid", props)])
+            self.assertTrue(MMS.collect(db, api, SELF, store))
+            rows = MMS.history(db, {"messages": [], "truncated": False}, SELF)["messages"]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["number"], MMS.conversation([ALICE, BOB]))
+            db.close()
+
+    def test_current_modem_self_and_archive_account_must_agree(self):
+        name = "org.freedesktop.ModemManager1"
+        objects = {"modem": {name + ".Modem.Messaging": {},
+                             name + ".Modem": {"OwnNumbers": [SELF]}}}
+        manager = types.SimpleNamespace(GetManagedObjects=lambda timeout: objects)
+        bus = types.SimpleNamespace(get_name_owner=lambda _: ":1.10",
+                                    get_object=lambda *_: manager)
+        fake = types.SimpleNamespace(SystemBus=lambda: bus, Interface=lambda obj, _: obj)
+        with mock.patch.dict(sys.modules, {"dbus": fake}):
+            MMS.verify_self(SELF)
+            with self.assertRaises(ValueError):
+                MMS.verify_self(BOB)
+            objects["modem"][name + ".Modem"]["OwnNumbers"] = []
+            with self.assertRaises(ValueError):
+                MMS.verify_self(SELF)
+
+    def test_attachment_outside_store_and_oversized_text_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = root / "store"
+            store.mkdir()
+            outside = root / "private"
+            outside.write_text("secret")
+            for part in (("x", "text/plain", str(outside), 0, 6),
+                         ("x", "text/plain", str(store / "x"), 0, 65537)):
+                with self.assertRaises(ValueError):
+                    MMS.text_parts([part], store)
+
+    def test_duplicate_attempt_and_uncertainty_never_resubmit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            db = MMS.journal(directory / "journal")
+            db.execute("INSERT INTO messages VALUES ('inbound', ?, ?, 'hi', 'incoming', 'received', '', 'source', ?)",
+                       (MMS.conversation([ALICE, BOB]), ALICE, SELF))
+            db.commit()
+            request = {"id": "one", "recipients": [ALICE, BOB], "text": "hello"}
+            api = Service(directory / "sent.json")
+            self.assertEqual(MMS.send(db, api, request, SELF, directory), "sent")
+            (directory / "sent.json").unlink()
+            self.assertEqual(MMS.send(db, api, request, SELF, directory), "sent")
+            self.assertFalse((directory / "sent.json").exists())
+            db.execute("UPDATE messages SET status='unknown'")
+            db.commit()
+            self.assertEqual(MMS.send(db, api, request, SELF, directory), "unknown:time-limit")
+            self.assertFalse((directory / "sent.json").exists())
+            db.close()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--send":
+        send_fixture(Path(sys.argv[2]))
+    else:
+        unittest.main()

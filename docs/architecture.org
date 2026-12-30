@@ -126,6 +126,22 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
   PyYAML process. Labels decorate exact numbers; neither conversation keys nor
   sending proposals use contact identity. SMS Refresh rereads local files, with
   no Git/network operation.
+- *E18 Local MMS adapter.* [[file:../phone-mms.el][phone-mms.el]] uses the same
+  two-tap proposal for one explicit peer list. [[file:../phone-mms.py][phone-mms.py]]
+  copies mmsd's local D-Bus inventory into a separate private SQLite journal,
+  combines its history page with SMS history, and submits one MMS request.
+  Group keys contain the sorted union of sender, To and Cc recipients minus
+  the configured, verified self number. Incoming messages retain their sender.
+  Unsupported identities disable collection/reply rather than dropping a peer.
+  MMS records never enter E13 or E14 and are not forwarded to Assist.
+- *E19 MMS transport.* The [[file:../deploy/pinephone/mmsd/APKBUILD][pinned
+  mmsd-tng package]] owns binary WAP notifications, carrier retrieval and encoding.
+  E11 leaves binary SMS untouched. The package rejects unconfigured content
+  origins, redirects and failed cellular binding, bounds response bytes and
+  transfer time, and records a durable outgoing attempt before networking.
+  An uncertain outgoing request is not submitted again, including after restart.
+  The opt-in session launcher refuses the stock daemon and does not respawn it.
+  See [[file:2026-12-30-native-group-mms.org][the MMS design and qualification limits]].
 - *E17 Local contacts YAML.* A configured, UI-readable file in a private
   checkout maps contact keys to string fields. Default and typed phone fields
   supply display labels to E10; birthday and notes fields stay plain text in the

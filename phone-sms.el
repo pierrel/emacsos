@@ -6,6 +6,7 @@
 ;; agent's sms skill, not this deterministic layer.
 
 (require 'subr-x)
+(require 'seq)
 (require 'phone-notifications)
 
 (defconst emacsos-sms--number-re "\\`\\+?[0-9]\\{5,15\\}\\'"
@@ -41,6 +42,9 @@ failure to start may instead return one of those terminal results directly."
 (defvar emacsos-sms--state nil
   "Phone-global SMS state: nil, proposed, sending, sent, failed, or unknown.")
 (defvar emacsos-sms--number nil)
+(defvar emacsos-sms--recipients nil "Exact MMS peer list, or nil for SMS.")
+(defvar emacsos-mms-operation-function nil
+  "MMS function called with (RECIPIENTS BODY COMPLETION).")
 (defvar emacsos-sms--body nil)
 (defvar emacsos-sms--detail nil)
 (defvar emacsos-sms--previous-buffer nil)
@@ -170,7 +174,9 @@ from proposal authorization and transport.")
                   ('failed "Not sent\n")
                   ('unknown "Status unknown — do not resend\n")
                   (_ "Message\n"))
-                "\nTo: " (or emacsos-sms--number "") "\n\n"
+                "\nTo: " (if emacsos-sms--recipients
+                              (mapconcat #'identity emacsos-sms--recipients ", ")
+                            (or emacsos-sms--number "")) "\n\n"
                 (emacsos-sms--preview-body (or emacsos-sms--body "")))
         (when emacsos-sms--detail
           (insert "\n\n" emacsos-sms--detail))
@@ -256,7 +262,8 @@ from proposal authorization and transport.")
 (defun emacsos-sms--parse-result (status)
   "Return (STATE . DETAIL) for platform STATUS."
   (cond
-   ((equal status "sent") '(sent . "Modem accepted the message."))
+   ((equal status "sent")
+    (cons 'sent (if emacsos-sms--recipients "MMS service reports sent." "Modem accepted the message.")))
    ((and (stringp status)
          (string-match "\\`not-sent:\\(.+\\)\\'" status)
          (string-match-p emacsos-sms--terminal-code-re (match-string 1 status)))
@@ -296,6 +303,7 @@ from proposal authorization and transport.")
   "Consume confirmation and start the exact current proposal once."
   (let ((proposal-id emacsos-sms--proposal-id)
         (number emacsos-sms--number)
+        (recipients (mapcar #'copy-sequence emacsos-sms--recipients))
         (body emacsos-sms--body))
     (emacsos-sms--clear-confirm)
     (setq emacsos-sms--state 'sending
@@ -305,9 +313,11 @@ from proposal authorization and transport.")
     (let* ((finish (lambda (status)
                      (emacsos-sms--finished proposal-id status)))
            (status
-            (if emacsos-sms-operation-function
+            (if (if recipients emacsos-mms-operation-function emacsos-sms-operation-function)
                 (condition-case nil
-                    (funcall emacsos-sms-operation-function number body finish)
+                    (if recipients
+                        (funcall emacsos-mms-operation-function recipients body finish)
+                      (funcall emacsos-sms-operation-function number body finish))
                   (error "unknown:dbus-unavailable"))
               "not-sent:dbus-unavailable")))
       (unless (and (stringp status) (string-prefix-p "pending:" status))
@@ -399,15 +409,8 @@ from proposal authorization and transport.")
     (emacsos-sms--dismiss)))
 
 ;;;###autoload
-(defun emacsos-send-message (number body &optional context)
-  "Stage an exact outbound SMS to NUMBER containing BODY; never send it.
-Interactively prompt for both values, then show the immutable local proposal.
-CONTEXT correlates lifecycle events.  The reserved assist-sms: string prefix
-also binds server approval acknowledgment, cancellation, and journal identity.
-Other strings, symbols, integers, or nil retain ordinary local behavior; the
-two-argument API and result are unchanged."
-  (interactive (list (read-string "SMS number (+E164): ")
-                     (read-string "Message: ")))
+(defun emacsos-sms--stage (number body context recipients)
+  "Stage exact NUMBER/BODY with CONTEXT and optional MMS RECIPIENTS."
   ;; Any restage attempt invalidates an existing arm before validation.
   (when (eq emacsos-sms--state 'proposed) (emacsos-sms--clear-confirm t))
   (let ((result
@@ -436,8 +439,9 @@ two-argument API and result are unchanged."
                  (secure-hash 'sha256 (format "%S:%S:%S" (emacs-pid) (current-time) (random)))
                  emacsos-sms--attempt-id emacsos-sms--proposal-id
                  emacsos-sms--state 'proposed
-                 emacsos-sms--number number
-                 emacsos-sms--body body
+                 emacsos-sms--number (copy-sequence number)
+                 emacsos-sms--recipients (mapcar #'copy-sequence recipients)
+                 emacsos-sms--body (copy-sequence body)
                  emacsos-sms--context (emacsos-sms--copy-field context)
                  emacsos-sms--detail nil)
            (emacsos-sms--notify 'staged)
@@ -448,6 +452,26 @@ two-argument API and result are unchanged."
     (when (string-prefix-p "error:" result)
       (message "%s" result))
     result))
+
+(defun emacsos-send-message (number body &optional context)
+  "Stage an exact outbound SMS to NUMBER containing BODY; never send it.
+CONTEXT correlates lifecycle events.  The reserved assist-sms: string prefix
+binds server approval acknowledgment, cancellation, and journal identity.
+Other strings, symbols, integers, or nil retain ordinary local behavior."
+  (interactive (list (read-string "SMS number (+E164): ")
+                     (read-string "Message: ")))
+  (emacsos-sms--stage number body context nil))
+
+(defun emacsos-send-mms (recipients body &optional context)
+  "Stage one MMS to exact E.164 RECIPIENTS, requiring two local Send taps."
+  (if (not (and (listp recipients) (<= 1 (length recipients) 20)
+                (seq-every-p (lambda (number)
+                               (and (stringp number)
+                                    (string-match-p "\\`+[1-9][0-9]\\{4,14\\}\\'" number)))
+                             recipients)
+                (equal recipients (sort (delete-dups (copy-sequence recipients)) #'string<))))
+      "error: invalid MMS recipients"
+    (emacsos-sms--stage (car recipients) body context recipients)))
 
 (defun emacsos-sms--post-command-disarm ()
   "Disarm Send after the first arming command or any unrelated command."

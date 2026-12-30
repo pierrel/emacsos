@@ -12,6 +12,8 @@
   `(let ((test-sms--window-buffer (get-buffer-create "test-sms-home"))
          (emacsos-sms--state nil)
          (emacsos-sms--number nil)
+         (emacsos-sms--recipients nil)
+         (emacsos-mms-operation-function nil)
          (emacsos-sms--body nil)
          (emacsos-sms--detail nil)
          (emacsos-sms--previous-buffer nil)
@@ -355,4 +357,21 @@
       (should (eq emacsos-sms--state 'unknown)))))
 
 (provide 'test-sms)
+(ert-deftest emacsos-mms-proposal-copies-every-recipient-string ()
+  (test-sms--with-ui
+   (let* ((recipient (copy-sequence "+12025550101"))
+          (recipients (list recipient "+12025550102")) sent)
+     (setq emacsos-mms-operation-function
+           (lambda (numbers _body done)
+             (setq sent numbers)
+             (funcall done "sent")
+             "pending: synthetic"))
+     (emacsos-send-mms recipients "hello")
+     (aset recipient (1- (length recipient)) ?9)
+     (should (equal emacsos-sms--recipients '("+12025550101" "+12025550102")))
+     (emacsos-sms--send-tap)
+     (emacsos-sms--post-command-disarm)
+     (emacsos-sms--send-tap)
+     (should (equal sent '("+12025550101" "+12025550102"))))))
+
 ;;; test-sms.el ends here

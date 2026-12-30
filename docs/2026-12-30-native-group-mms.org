@@ -1,0 +1,108 @@
+#+title: Native group MMS: local integration and carrier qualification
+
+* Outcome and evidence
+
+The phone needs to receive a mixed iPhone group text in its existing message
+catalog, show who sent each message and everyone included, and reply once to
+the same visible group excluding itself. Ordinary SMS, calls, data and archives
+must remain usable. RCS and private-content forwarding are outside this effort.
+
+The initial synthetic witness passes: an mmsd-shaped received message is stored
+in a private SQLite archive, survives reopening, appears in the existing native
+conversation, and its two local Send taps cause one mocked MMS request to both
+other participants. The test proves the adapter/UI path, not a GUI or carrier
+exchange. It uses only fictional numbers and a disposable HOME. Duplicate
+receive/read observations produce one record; duplicate outgoing attempt IDs do
+not submit again. Incoming duplicate suppression uses the stable local daemon
+path; separate carrier pushes with different daemon identities are not claimed
+to collapse. SMS ERT and root-helper regressions remain separate checks.
+
+* Design
+
+Use mmsd-tng rather than implement another WAP/MMS codec. The Alpine 3.22 source
+recipe is pinned to aports =aece825e5bae54f7b9016c70424b8fc4bda5c63e=,
+upstream 2.6.3. Its package source hash is retained. The local revision is r6.
+The recipe and independent checks are in [[file:../deploy/pinephone/mmsd/][mmsd/]].
+
+The existing SMS root helper leaves binary payloads for mmsd; plaintext SMS
+keeps its existing archive, forwarding and cleanup behavior. A user-process
+MMS adapter reads only bounded plain-text attachment ranges inside the local
+mmsd store. Other attachments get an inert marker. It does not fetch URLs,
+interpret SMIL/HTML or forward content to Assist. The MMS journal is separate
+from the privileged SMS journal and server receipt stream. Incoming MMS retrieval notifications are deleted
+from ModemManager only after their PDU and metadata have a checked durable local
+copy. Truncated or malformed binary input remains with the modem.
+
+Groups use the sorted union of sender and recipients minus self, independent
+of which member sent the message. The small package correction includes Cc
+through the existing recipient decoder. Every peer must be a supported E.164
+number. The configured self number must match the daemon's modem number;
+missing/conflicting identity prevents capture/reply. The archive stores the
+account identity, and a changed account cannot submit an old group's reply.
+The exact peers and text appear in an immutable local two-tap proposal. The
+adapter writes its attempt before one daemon SendMessage call; it never falls
+back to individual SMS sends.
+
+* Carrier and privacy boundary
+
+The stock 2.6.3 daemon accepts the notification's arbitrary retrieval URL,
+follows redirects, buffers full responses, continues after cellular binding
+failure and logs private subject/location values. It also requeues outgoing
+sends after losing their carrier receipt, including across restart. Those
+defaults are unsuitable for this integration.
+
+The bounded package patch requires an explicitly configured retrieval origin,
+rejects credentials, fragments, scheme/host/port changes and all redirects,
+and cancels when binding its fresh socket to the cellular device fails.
+Responses stream into at most 1 MiB with a 60-second transfer deadline. That
+deadline begins after synchronous DNS. DNS failure can consume the durable
+attempt without transmitting, leaving a conservative unknown result.
+Fixed diagnostics omit private values, and debug logging is refused.
+
+An exclusive attempt marker is synced along with its parent directory before
+an outgoing network attempt. An ambiguous receipt does not requeue that send,
+and restart cannot reclaim its marker. Explicit MMSC rejection is not success.
+The local UI shows unknown status rather than authorizing an automatic resend.
+Successful carrier submission does not establish recipient handset delivery.
+
+Rejected retrieval origins leave the original notification PDU and metadata
+on disk. Configuring a privately verified origin and restarting can reprocess
+that notification. Never infer the content origin from the MMSC or a received
+link alone. Never widen the origin to a wildcard to make a test pass.
+
+* Operator setup and remaining acceptance
+
+Root installs only the exact reviewed/signed package and normal UI payload,
+preserving the live composition. This change does not add or switch APNs;
+compatibility with the existing data connection remains part of carrier
+qualification. An APN change is not authorized here.
+The private user configuration =~/.config/emacsos/mms.json= has mode 0600 and
+keys =own_number=, =enabled= and optional =content_origin=. The launcher only
+runs when explicitly enabled and when =mmsdtng --transport-policy-version=
+reports =emacsos-mms-policy-2=. An absent content origin blocks retrieval.
+The daemon shares the native session bus and exits with that UI session;
+there is no automatic crash/restart loop.
+
+Root configures the existing mmsd settings while it is stopped. Carrier MMSC,
+MMS APN, proxy, =AutoProcessSMSWAP= and =AutoProcessOnConnection= stay operator
+decisions until isolated package and transport tests establish their behavior.
+Do not enable automatic processing on hardware merely because packaging passed.
+
+Before publication or physical activation, Root must exercise both isolated
+and composed real virtual-phone GUI flows and record the exact sources and
+screenshots. Test catalog discovery, sender/member visibility, reply preview,
+two-tap authorization, unavailable transport and retained unknown status.
+Package tests cover strict origins, response limits, once-only attempt claims
+and actual To+Cc decoding. A real local HTTP/daemon boundary test must establish
+redirect rejection, bounded transfer/cancellation and no retransmission after
+a lost response or restart. Those are different from the mocked UI witness.
+
+Only Pierre initiates the final carrier messages. Privately verify the actual
+Mint download origin and complete iPhone group membership. Verify one reply
+arrives as one group MMS, with ordinary SMS/calls/data and suspend preserved.
+Until then, carrier compatibility and actual recipient delivery are unproven.
+
+* Historical supersessions
+
+No earlier dated design is superseded. This adds MMS alongside the existing
+SMS architecture; it does not rewrite prior SMS contracts or their history.

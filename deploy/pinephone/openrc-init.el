@@ -1476,6 +1476,8 @@ connection.  Reconnecting there loses the shell functions already checked."
   (require 'phone-assist-notifications)
   (emacsos-phone-notifications-start)
   (require 'os)
+  (require 'phone-mms)
+  (emacsos-mms-initialize)
   (add-hook 'window-setup-hook #'emacsos-pinephone-status-title 90)
   (add-hook 'emacsos-call-sms-added-functions #'emacsos-pinephone-sms-added)
   (emacsos-pinephone-register-sms-completion)

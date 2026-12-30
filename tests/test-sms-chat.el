@@ -23,6 +23,8 @@
          (emacsos-call--owner-generation 3)
          (emacsos-sms--state nil)
          (emacsos-sms--number nil)
+         (emacsos-sms--recipients nil)
+         (emacsos-mms-operation-function nil)
          (emacsos-sms--body nil)
          (emacsos-sms--context nil)
          (emacsos-sms--detail nil)
