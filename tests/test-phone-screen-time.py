@@ -4,6 +4,7 @@ import importlib.util
 from datetime import datetime
 from pathlib import Path
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -134,6 +135,36 @@ class ScreenTimeTests(unittest.TestCase):
         report = self.report(rows, 120)
         self.assertEqual(self.totals(report, 'active_unknown_seconds'), 110)
         self.assertTrue(any('logging gap' in x for x in report['issues']))
+
+    def test_call_idle_path_does_not_inherit_mmcli_output_limit(self):
+        # Keep the actual shell limit and real writer; isolate root admission/DBus only.
+        helper = (SOURCE.parent / 'openrc-call-root').read_text()
+        prefix = helper.split('\ntouch "$lock"', 1)[0]
+        prefix = prefix.replace('[ "$(id -u)" -eq 0 ]', 'true')
+        prefix = prefix.replace('[ -x /usr/bin/mmcli ]', 'true')
+        begin = prefix.index('import sys\nimport re\nimport dbus\n')
+        finish = prefix.index('\nCALLSTATE', begin)
+        probe = ('from importlib.machinery import SourceFileLoader\n'
+                 'from pathlib import Path\nimport os\n'
+                 'u=SourceFileLoader("limit_usage",os.environ["SCREEN_USAGE_SOURCE"]).load_module()\n'
+                 'u.DIRECTORY=Path(os.environ["SCREEN_LOG_DIR"])\n'
+                 'u.append("activity-ready")\n')
+        prefix = prefix[:begin] + probe + prefix[finish:]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            log = path / 'usage.jsonl'
+            log.write_text(' ' * (80 * 1024))
+            log.chmod(0o600)
+            environment = dict(os.environ, SCREEN_USAGE_SOURCE=str(SOURCE), SCREEN_LOG_DIR=directory)
+            idle = subprocess.run(['/bin/sh', '-c', prefix, 'fixture', 'idle-check'],
+                                  env=environment, text=True, capture_output=True, timeout=5)
+            self.assertEqual(idle.returncode, 0, idle.stderr)
+            self.assertGreater(log.stat().st_size, 80 * 1024)
+            bounded = subprocess.run(['/bin/sh', '-c', prefix +
+                                      '\n/usr/bin/python3 -I -c "import resource; print(resource.getrlimit(resource.RLIMIT_FSIZE)[0])"',
+                                      'fixture', 'mutation'], env=environment, text=True,
+                                     capture_output=True, check=True, timeout=5)
+            self.assertTrue(0 < int(bounded.stdout) <= 128 * 1024)
 
     def test_suspend_and_boot_do_not_infer_display_on(self):
         rows = [self.stamp(0, 'screen-on'), self.stamp(100, 'sample', monotonic_before=1,

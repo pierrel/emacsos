@@ -28,13 +28,14 @@
    (should (= (length (car events)) 3))))
 
 (ert-deftest usage-touch-and-gesture-eligible-synthetic-f24-excluded ()
-  (dolist (event '(?x (mouse-1) (touchscreen-begin)))
+  (dolist (event '(?x (mouse-1) (touchscreen-begin) (emacsos-gesture . private-match)))
     (usage-test-state
      (let ((this-command 'ordinary-phone-command) (last-command-event event))
        (cl-letf (((symbol-function 'emacsos-usage--event)
                   (lambda (&rest entry) (push entry events))))
          (emacsos-usage--input)))
-     (should (equal (caar events) "activity-active"))))
+     (should (equal (caar events) "activity-active"))
+     (should-not (string-match-p "private-match" (prin1-to-string events)))))
   (usage-test-state
    (dolist (event '(f24 (switch-frame synthetic-frame) focus-in))
      (let ((this-command 'ordinary-phone-command) (last-command-event event))

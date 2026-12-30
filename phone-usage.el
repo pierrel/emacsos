@@ -65,7 +65,7 @@
   (let ((basic (or (event-basic-type event) (if (consp event) (car event) event))))
     (and (not (memq basic '(f24 F24)))
          (or (characterp event) (mouse-event-p event)
-             (memq basic '(touchscreen-begin touchscreen-update touchscreen-end
+             (memq basic '(emacsos-gesture touchscreen-begin touchscreen-update touchscreen-end
                            mouse-1 mouse-2 mouse-3 wheel-up wheel-down
                            left right up down prior next home end backspace delete
                            insert return tab escape kp-enter))

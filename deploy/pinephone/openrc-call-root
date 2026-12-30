@@ -4,7 +4,6 @@
 set -eu
 PATH=/usr/bin:/usr/sbin:/bin:/sbin
 umask 077
-ulimit -f 128
 export PATH
 
 lock=/run/emacsos-openrc-call.lock
@@ -59,6 +58,9 @@ CALLSTATE
     then :; else exit 75; fi
     exit 0
 fi
+
+# Bound modem-command captures without passing that limit to idle/display work.
+ulimit -f 128
 
 touch "$lock"
 chown root:root "$lock"
