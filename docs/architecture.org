@@ -35,7 +35,11 @@ actions.
   E1 also supplies the [[file:declarative-gestures.org][declarative gesture definitions]]. Native Emacs
   touch tracking feeds mode-independent tap recognition; mode dispatch sees
   originating-buffer character positions and semantic targets. Phone startup
-  enables it; unmatched input retains native ownership. No model participates.
+  enables it; unmatched input retains native ownership. Explicit =C-SPC=
+  selection takes precedence over tap target activation within the existing
+  adapter. It retains the native mark until deactivation or native selection
+  takeover; no parallel recognizer or desktop mouse adapter is added.
+  No model participates.
 - *E2 Local chat client.* [[file:../chat.el][chat.el]] sends =POST /chat= and
   renders bounded NDJSON token/status events without blocking the UI.
   [[file:../emacsos-assist.el][emacsos-assist.el]] also supports file-backed
@@ -80,6 +84,13 @@ actions.
   canonical history replaces provisional text; unchanged history avoids
   redraw/cache/draft writes while settled read receipts remain revision-fenced.
   These additions use the merged PR #89 editable-draft runtime.
+  This branch places a newly opened thread at its last canonical message.
+  A cached or loading view retains that one-time placement through its first
+  fresh response, unless user interaction takes control.
+  Redraws preserve logical message/input anchors for point, mark, the visible
+  window and Emacs's hidden-buffer window history, so returning to a thread
+  retains its reading position. These are E7 presentation responsibilities;
+  no protocol, persistence or component boundary changes.
   E7 owns the shared catalog's startup claim and releases it on an interrupted
   launch; its existing bounded HTTP transport owns started-request completion
   and timeouts. Failed startup preserves the cached catalog and unrelated Run

@@ -1196,6 +1196,26 @@ Both run in the originating buffer.  First matching registration wins."
       (with-current-buffer (plist-get context :buffer)
         (funcall action target)))))
 
+(defvar-local emacsos-gesture--explicit-mark nil
+  "Whether the user activated the mark with `set-mark-command'.")
+
+(defun emacsos-gesture--remember-explicit-mark ()
+  "Remember an explicit mark command, independently of native touch selection."
+  (cond ((eq this-command 'set-mark-command)
+         (setq emacsos-gesture--explicit-mark mark-active))
+        ((memq this-command '(touch-screen-hold touch-screen-drag mouse-drag-region))
+         (setq emacsos-gesture--explicit-mark nil))))
+
+(defun emacsos-gesture--clear-explicit-mark ()
+  "Stop extending a mark after native deactivation."
+  (setq emacsos-gesture--explicit-mark nil))
+
+(defun emacsos-gesture--extend-mark (position)
+  "Move to POSITION while retaining the user's explicit mark."
+  (when (and emacsos-gesture--explicit-mark mark-active)
+    (goto-char position)
+    (setq deactivate-mark nil)))
+
 (defvar emacsos-gesture--touch-buffer nil
   "Buffer at the beginning of the native touch sequence.")
 (defvar emacsos-gesture--multiple-contacts nil
@@ -1221,8 +1241,9 @@ another contact disqualified this sequence from single-touch dispatch."
   "Offer a native tap to semantic dispatch, otherwise call ORIGINAL.
 POINT, PREFIX and CANCELED retain Emacs 30's native release contract.
 Only an undisturbed single touch in the text area qualifies.  Native
-scrolling, holding, selection, links and explicit mouse bindings retain
-ownership.  No input is buffered, reread or replayed here."
+scrolling, holding and implicit selection retain ownership.  With an explicit
+mark, a tap moves point without activating its target; other taps retain
+native links and explicit mouse bindings.  No input is buffered, reread or replayed here."
   (let* ((start (nth 4 touch-screen-current-tool))
          (end (cdr point))
          (window (and start (posn-window start)))
@@ -1240,21 +1261,24 @@ ownership.  No input is buffered, reread or replayed here."
              (integerp begin) (integerp finish)
              (not (posn-area start)) (not (posn-area end))
              (eq (car recognition) 'recognized)
-             (with-current-buffer emacsos-gesture--touch-buffer
-               (and (eq (key-binding [mouse-1] t nil start) 'mouse-set-point)
-                    (eq (key-binding [mouse-1] t nil end) 'mouse-set-point)
-                    (not (mouse-on-link-p start)) (not (mouse-on-link-p end))
-                    (not (get-char-property begin 'button))
-                    (not (get-char-property finish 'button))))
              (setq match
-                   (emacsos-gesture--match
-                    (cadr recognition)
-                    (list :buffer (window-buffer window) :window window
-                          :start begin :end finish))))
+                   (with-current-buffer emacsos-gesture--touch-buffer
+                     (let ((context (list :buffer (current-buffer) :window window
+                                          :start begin :end finish)))
+                       (if (and emacsos-gesture--explicit-mark mark-active)
+                           (list #'emacsos-gesture--extend-mark finish context)
+                         (and
+                          (eq (key-binding [mouse-1] t nil start) 'mouse-set-point)
+                          (eq (key-binding [mouse-1] t nil end) 'mouse-set-point)
+                          (not (mouse-on-link-p start)) (not (mouse-on-link-p end))
+                          (not (get-char-property begin 'button))
+                          (not (get-char-property finish 'button))
+                          (emacsos-gesture--match (cadr recognition) context)))))))
         (progn
-          ;; Native tap release clears selection before emitting its command.
+          ;; Ordinary semantic taps retain native selection-clearing behavior.
           (with-current-buffer emacsos-gesture--touch-buffer
-            (deactivate-mark))
+            (unless (and emacsos-gesture--explicit-mark mark-active)
+              (deactivate-mark)))
           (throw 'input-event (cons 'emacsos-gesture match)))
       (funcall original point prefix canceled))))
 
@@ -1266,9 +1290,15 @@ ownership.  No input is buffered, reread or replayed here."
             map)
   (if emacsos-gesture-mode
       (progn
+        (add-hook 'post-command-hook #'emacsos-gesture--remember-explicit-mark)
+        (add-hook 'deactivate-mark-hook #'emacsos-gesture--clear-explicit-mark)
         (advice-add 'touch-screen-handle-touch :around #'emacsos-gesture--observe-touch)
         (advice-add 'touch-screen-handle-point-up :around
                     #'emacsos-gesture--touch-release))
+    (dolist (buffer (buffer-list))
+      (with-current-buffer buffer (setq emacsos-gesture--explicit-mark nil)))
+    (remove-hook 'post-command-hook #'emacsos-gesture--remember-explicit-mark)
+    (remove-hook 'deactivate-mark-hook #'emacsos-gesture--clear-explicit-mark)
     (advice-remove 'touch-screen-handle-touch #'emacsos-gesture--observe-touch)
     (advice-remove 'touch-screen-handle-point-up
                    #'emacsos-gesture--touch-release)

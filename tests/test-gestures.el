@@ -243,3 +243,96 @@
        (should (equal (buffer-string) "Untouched other buffer")))
      (with-current-buffer origin
        (should (equal (buffer-string) "* Heading\n- [X] One\n- [ ] Two\n"))))))
+;;; Explicit marks through the ordinary command loop.
+
+(ert-deftest emacsos-gesture-explicit-mark-repeated-taps-cross-anchor ()
+  (emacsos-test-with-gestures
+   (insert "* Heading\n- [ ] One\nPlain text\n")
+   (goto-char 11)
+   (execute-kbd-macro (kbd "C-SPC"))
+   (should mark-active)
+   (dolist (target '(5 25 13 11 3))
+     (let ((keys (emacsos-test-gesture-translate
+                  (emacsos-test-gesture-position target)
+                  (emacsos-test-gesture-position target))))
+       (execute-kbd-macro keys))
+     (should (= (point) target))
+     (should mark-active)
+     (should (= (mark) 11))
+     (should-not (org-fold-folded-p 11))
+     (should (string-match-p "\\[ \\] One" (buffer-string))))
+   (execute-kbd-macro (kbd "ESC ESC ESC"))
+   (should-not mark-active)))
+
+(ert-deftest emacsos-gesture-explicit-mark-suppresses-link ()
+  (emacsos-test-with-gestures
+   (insert "* [[https://example.invalid][Link]] Heading\nPlain text\n")
+   (font-lock-ensure)
+   (goto-char (point-max))
+   (execute-kbd-macro (kbd "C-SPC"))
+   (let ((anchor (mark)) activated)
+     (cl-letf (((symbol-function 'browse-url) (lambda (&rest _) (setq activated t))))
+       (execute-kbd-macro
+        (emacsos-test-gesture-translate
+         (emacsos-test-gesture-position 30)
+         (emacsos-test-gesture-position 30))))
+     (should-not activated)
+     (should (= (point) 30))
+     (should (= (mark) anchor))
+     (should mark-active))))
+
+(ert-deftest emacsos-gesture-explicit-mark-suppresses-button-until-escape ()
+  (let ((transient-mark-mode t))
+   (emacsos-test-with-gestures
+   (let (activated)
+     (insert "Plain text\n")
+     (insert-text-button "Action" 'action (lambda (_) (setq activated t)))
+     (goto-char 1)
+     (execute-kbd-macro (kbd "C-SPC"))
+     (execute-kbd-macro
+      (emacsos-test-gesture-translate
+       (emacsos-test-gesture-position 12) (emacsos-test-gesture-position 12)))
+     (should-not activated)
+     (should (= (point) 12))
+     (should (= (mark) 1))
+     (should mark-active)
+     (execute-kbd-macro (kbd "ESC ESC ESC"))
+     (should-not mark-active)
+     (execute-kbd-macro
+      (emacsos-test-gesture-translate
+       (emacsos-test-gesture-position 12) (emacsos-test-gesture-position 12)))
+     (should activated)))))
+
+(ert-deftest emacsos-gesture-native-hold-replaces-explicit-selection ()
+  (emacsos-test-with-gestures
+   (insert "* Heading\nPlain words\n")
+   (goto-char 1)
+   (execute-kbd-macro (kbd "C-SPC"))
+   (should emacsos-gesture--explicit-mark)
+   (execute-kbd-macro
+    (vector (list 'touchscreen-hold (emacsos-test-gesture-position 15))))
+   (should mark-active)
+   (should-not emacsos-gesture--explicit-mark)
+   (execute-kbd-macro
+    (emacsos-test-gesture-translate
+     (emacsos-test-gesture-position 3) (emacsos-test-gesture-position 3)))
+   (should-not mark-active)
+   (should (org-fold-folded-p 11))))
+
+(ert-deftest emacsos-gesture-disable-releases-explicit-selection-ownership ()
+  (emacsos-test-with-gestures
+   (setq-local transient-mark-mode t)
+   (insert "* Heading\nPlain text\n")
+   (goto-char 1)
+   (execute-kbd-macro (kbd "C-SPC"))
+   (should emacsos-gesture--explicit-mark)
+   (local-set-key [f8] #'emacsos-gesture-mode)
+   (execute-kbd-macro [f8])
+   (should-not emacsos-gesture--explicit-mark)
+   (should mark-active)
+   (execute-kbd-macro [f8])
+   (execute-kbd-macro
+    (emacsos-test-gesture-translate
+     (emacsos-test-gesture-position 3) (emacsos-test-gesture-position 3)))
+   (should-not mark-active)
+   (should (org-fold-folded-p 11))))
