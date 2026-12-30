@@ -83,8 +83,10 @@ for isolated source =866fcab6= and composition =3a08d9db=.
 
 A single readiness record resets any unfinished earlier input session and
 establishes coverage for the new Emacs session. Historical startup records
-remain readable. A failed writer leaves coverage unknown; the next input
-boundary attempts a logging-gap record; failed writes do not trigger background retries.
+remain readable. A failed write becomes unknown in the report only after a
+later logging-gap record persists. Until then, prior readiness can carry over
+across a failed restart. The next input boundary attempts that gap record;
+failed writes do not trigger background retries.
 
 * Implementation and architecture
 
