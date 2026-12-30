@@ -162,6 +162,14 @@ done
 
 fi
 
+# A configured wake guard starts the output dark before any app is mapped.
+# This preserves an existing resume lock across a supervised compositor restart.
+: >"$runtime/deep-wake-output.conf"
+if [ -e /etc/emacsos-deep-wake-code.json ] ||
+   [ -L /etc/emacsos-deep-wake-code.json ] ||
+   [ -e /run/emacsos-deep-wake/state ]; then
+    printf '%s\n' 'output DSI-1 power off' >"$runtime/deep-wake-output.conf"
+fi
 /usr/bin/sway --config "$root/sway.config" &
 sway_pid=$!
 

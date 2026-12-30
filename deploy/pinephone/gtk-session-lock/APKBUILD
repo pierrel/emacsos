@@ -1,0 +1,28 @@
+# Build against the target Alpine base; do not add an edge repository to the phone.
+pkgname=gtk-session-lock
+pkgver=0.2.0
+pkgrel=0
+pkgdesc="GTK3 compositor session lock library with GObject introspection"
+url="https://github.com/Cu3PO42/gtk-session-lock"
+arch="all"
+license="GPL-3.0-or-later"
+depends="gtk+3.0 py3-gobject3"
+subpackages="$pkgname-dev"
+makedepends="meson ninja gtk+3.0-dev gobject-introspection-dev wayland-protocols wayland-dev"
+options="!check" # Compositor behavior is checked on the actual virtual-phone target.
+_commit=b9ddb2792b613d14622acada73c64f16a2635b40
+source="$pkgname-$_commit.tar.gz::https://github.com/Cu3PO42/gtk-session-lock/archive/$_commit.tar.gz"
+builddir="$srcdir/$pkgname-$_commit"
+
+build() {
+	abuild-meson -Dvapi=false -Dintrospection=true build
+	meson compile -C build
+}
+
+package() {
+	DESTDIR="$pkgdir" meson install --no-rebuild -C build
+}
+
+sha512sums="
+799fb2b1fdd0b3dce9472b777c83fee2f8faae0095cc8dcc85d6cacca4a39d10e2d20c64361d325c8a32889dcd898b95b4a7584c9220be8374e70c860686848b  gtk-session-lock-b9ddb2792b613d14622acada73c64f16a2635b40.tar.gz
+"

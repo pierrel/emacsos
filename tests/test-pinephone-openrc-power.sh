@@ -13,6 +13,7 @@ docker run --rm --network none --cap-add BLOCK_SUSPEND --cap-add SYS_PTRACE -i \
     -v "$source_dir/openrc-suspend-root:/source/suspend-root:ro" \
     -v "$repo_dir/deploy/pinephone/openrc-power-monitor:/source/power-monitor:ro" \
     -v "$source_dir/openrc-process-group:/source/process-group:ro" \
+    -v "$source_dir/deep-wake-state.py:/source/deep-wake-state.py:ro" \
     python:3.13-alpine /bin/sh -s <<'CONTAINER'
 set -eu
 
@@ -32,6 +33,7 @@ install -o root -g root -m 0755 /source/process-group \
 cp /source/suspend-root /tmp/suspend-root.test
 chmod 0755 /tmp/suspend-root.test
 ln -s /usr/local/bin/python3 /usr/bin/python3
+install -o root -g root -m 0644 /source/deep-wake-state.py /usr/local/share/emacsos-openrc/deep-wake-state.py
 
 mv /usr/bin/flock /usr/bin/flock.real
 printf '%s\n' \

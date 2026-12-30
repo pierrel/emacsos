@@ -27,7 +27,11 @@ case $# in
             request)
                 exec /usr/bin/loginctl --no-ask-password suspend
                 ;;
-            wake|press) ;;
+            settings|status|admin-disable|admin-change)
+                exec /usr/bin/timeout --foreground -s TERM -k 1 150 \
+                    /usr/bin/python3 -I /usr/local/share/emacsos-openrc/deep-wake-settings.py "$1"
+                ;;
+            wake|press|call-wake|call-blank|activity) ;;
             *) fail 'unknown guarded action' ;;
         esac
         # A ready eventfd registered with EPOLLWAKEUP holds a private kernel

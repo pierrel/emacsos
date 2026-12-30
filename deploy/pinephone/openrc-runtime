@@ -16,6 +16,12 @@ runtime_payload='
 0644 emacsos-assist.el emacsos-assist.el
 0644 network.el network.el
 0644 phone-call.el phone-call.el
+0644 phone-wake-code.el phone-wake-code.el
+0644 deep-wake-code.py deep-wake-code.py
+0644 deep-wake-state.py deep-wake-state.py
+0644 deep-wake-owner.py deep-wake-owner.py
+0644 deep-wake-settings.py deep-wake-settings.py
+0644 phone-lock-screen.py phone-lock-screen.py
 0644 phone-sms.el phone-sms.el
 0644 phone-sms-chat.el phone-sms-chat.el
 0644 phone-notifications.el phone-notifications.el

@@ -1474,6 +1474,7 @@ connection.  Reconnecting there loses the shell functions already checked."
   (emacsos-pinephone-apply-typography)
   (server-start)
   (require 'phone-assist-notifications)
+  (require 'phone-wake-code)
   (emacsos-phone-notifications-start)
   (require 'os)
   (add-hook 'window-setup-hook #'emacsos-pinephone-status-title 90)

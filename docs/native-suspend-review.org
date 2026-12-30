@@ -3,6 +3,15 @@
 This branch is an unmerged candidate, not a deployment. This scoped view maps
 only the phone power runtime; it does not replace the application/server map.
 
+The wake-code extension is described in [[file:deep-wake-code-review.org][its current review guide]]. It retains
+the existing unconfigured UID-drop monitor. With a saved code, an unprivileged
+parent supervises the privileged input/code owner through a private lifeline.
+The native writer obtains an acknowledged compositor lock before its final
+wakeup-count handshake, persists pending evidence before writing =mem=, then
+classifies a successful deep-path return using bracketed monotonic/boottime
+evidence and the kernel success counter. Veto/failure does not itself lock.
+The root-only control RPC never reacquires the writer's call/display locks.
+
 * Essential change
 
 P1 Swayidle requests suspend through P2 upstream elogind 257. The native owner

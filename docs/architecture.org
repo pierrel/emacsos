@@ -1,5 +1,15 @@
 #+title: EmacsOS architecture
 
+The current branch adds the proposed [[file:deep-wake-code-review.org][deep-wake code and restricted call surface]]
+to main =1ec8b865=. The changed power ownership and trust boundaries are mapped in
+[[file:phone-power-architecture.svg][the phone power view]] and its [[file:phone-power-architecture.dot][editable source]]. A configured UI-user
+monitor parent supervises a privileged physical-input/verifier child. That child
+controls a separate UI-user GTK session lock through private pipes; Emacs remains
+an ordinary, hidden application while locked. Private local setup and authenticated
+administrative recovery use fixed helpers. No Assist/model/server boundary changes.
+This candidate is not deployed; the existing views below describe their own
+application and device-service baseline.
+
 The merged baseline is =2b5b02285c78c3ecb7a1f4d676590112d1d7c0b9=, including
 PR #89's editable-draft client. This branch maps PR #93's unmerged
 whole-thread observer at E7, already deployed in a checked composition.

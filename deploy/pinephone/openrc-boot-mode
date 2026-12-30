@@ -130,6 +130,8 @@ check_service() {
             'permit nopass emacsos-lab as root cmd /usr/local/sbin/emacsos-openrc-suspend args wake' \
             'permit nopass emacsos-lab as root cmd /usr/local/sbin/emacsos-openrc-suspend args press' \
             'permit nopass emacsos-lab as root cmd /usr/local/sbin/emacsos-openrc-suspend args monitor' \
+            'permit nopass emacsos-lab as root cmd /usr/local/sbin/emacsos-openrc-suspend args settings' \
+            'permit nopass emacsos-lab as root cmd /usr/local/sbin/emacsos-openrc-suspend args status' \
             'permit nopass nolog emacsos-lab as root cmd /usr/local/sbin/emacsos-openrc-call' \
             'permit nopass nolog emacsos-lab as root cmd /usr/local/sbin/emacsos-openrc-sms args' \
             'permit nopass emacsos-lab as root cmd /usr/local/sbin/emacsos-openrc-network' \
