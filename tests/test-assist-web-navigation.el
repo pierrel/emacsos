@@ -63,11 +63,15 @@
     (test-navigation--with-open cache
       (when (eq cache t)
         (should (equal (get-text-property (point) 'emacsos-assist-web-message-id)
+                       "latest"))
+        (should (equal (get-text-property (window-start) 'emacsos-assist-web-message-id)
                        "latest")))
-      (funcall (pop callbacks) (test-navigation--snapshot) nil)
+      (funcall (pop callbacks) (test-navigation--snapshot t) nil)
       (should (equal (get-text-property (point) 'emacsos-assist-web-message-id)
-                     "latest"))
-      (should (= (window-point) (point))))))
+                     "new"))
+      (should (= (window-point) (point)))
+      (should (equal (get-text-property (window-start) 'emacsos-assist-web-message-id)
+                     "new")))))
 
 (ert-deftest test-navigation-return-after-hidden-refresh-retains-reading-view ()
   (test-navigation--with-open nil
@@ -126,3 +130,41 @@
               (should mark-active)
               (should (= (mark) (emacsos-assist-web--resolve-anchor anchor))))))
       (emacsos-gesture-mode -1))))
+
+(ert-deftest test-navigation-cached-response-retains-user-reading-and-input ()
+  (dolist (action '(reading selection typing return return-before-response))
+    (test-navigation--with-open t
+      (pcase action
+        ('typing
+         (goto-char (point-max))
+         (execute-kbd-macro "typed input"))
+        (_
+         (goto-char (point-min))
+         (search-forward "reading line 25")
+         (goto-char (match-beginning 0))
+         (set-window-start (selected-window) (line-beginning-position) t)
+         (execute-kbd-macro (kbd "C-f"))
+         (when (eq action 'selection)
+           (execute-kbd-macro (kbd "C-SPC C-f")))))
+      (let ((anchor (emacsos-assist-web--anchor-at (point)))
+            (view (emacsos-assist-web--anchor-at (window-start)))
+            (selection mark-active)
+            (mark-anchor (and (mark t) (emacsos-assist-web--anchor-at (mark t)))))
+        (when (memq action '(return return-before-response))
+          (local-set-key [f9] (lambda () (interactive) (switch-to-buffer "*scratch*")))
+          (execute-kbd-macro [f9]))
+        (when (eq action 'return-before-response)
+          (emacsos-assist-web--show-thread (alist-get 'thread (test-navigation--snapshot)))
+          (set-buffer (window-buffer)))
+        (funcall (pop callbacks) (test-navigation--snapshot t) nil)
+        (when (eq action 'return-before-response)
+          ;; Reopening starts a newer refresh; the first callback is stale.
+          (funcall (pop callbacks) (test-navigation--snapshot t) nil))
+        (when (eq action 'return)
+          (emacsos-assist-web--show-thread (alist-get 'thread (test-navigation--snapshot)))
+          (set-buffer (window-buffer)))
+        (should (= (point) (emacsos-assist-web--resolve-anchor anchor)))
+        (should (= (window-start) (emacsos-assist-web--resolve-anchor view)))
+        (should (eq mark-active selection))
+        (when mark-anchor
+          (should (= (mark) (emacsos-assist-web--resolve-anchor mark-anchor))))))))

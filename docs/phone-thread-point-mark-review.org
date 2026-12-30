@@ -3,7 +3,8 @@
 * Outcome and scope
 
 A newly opened Assist thread starts at its last message, from cache or after
-an asynchronous load. Returning to a live buffer preserves its reading point,
+an asynchronous load. An untouched cached view follows the newest message in
+its first fresh response. Returning to a live buffer preserves its reading point,
 mark and viewport even when a hidden refresh inserts history or new messages.
 Typing or moving before the first response cancels initial placement. Drafts,
 pagination, Send and existing follow behavior retain their contracts.
@@ -11,14 +12,16 @@ pagination, Send and existing follow behavior retain their contracts.
 With the phone's gesture mode active, =C-SPC= starts explicit selection.
 Ordinary native taps then move point around the original mark without opening
 links, pressing buttons or folding Org. Tapping across or directly onto the
-mark keeps it active. Native deactivation, including Escape, ends selection;
+mark keeps it active. =C-g= or Escape three times ends selection; a single
+Escape retains its native prefix behavior. Native deactivation also ends selection;
 a native hold/drag selection takes over normally. Desktop mouse input remains
 native. The adapter extends PR #124's existing native gesture boundary.
 
 * Source and review
 
-The independent main-based navigation commit is =7df684ac950caf0d004f29e6fb69f90fd6c07776=.
-The effort branch replays it onto PR #124's unchanged
+The original independent navigation commit is =7df684ac950caf0d004f29e6fb69f90fd6c07776=.
+The first-fresh cached-entry correction follows on this effort branch, which
+replays the original navigation change onto PR #124's unchanged
 =fb63228785fab97cf39eb4fc37828c2d45b532fd= dependency. The effort PR targets
 =declarative-gestures= so its diff excludes that framework. Installed baseline
 comparison uses =eccf27f5=; source-only contract tests do not prove live state.
@@ -33,8 +36,9 @@ the command loop and emits the existing gesture event for qualifying taps.
 * Deterministic acceptance
 
 [[file:../tests/test-assist-web-navigation.el][Navigation tests]] call actual thread opening with missing, valid and
-invalid synthetic caches, then deliver deferred snapshot callbacks. They
-require initial point on the last message, preserve movement before a delayed
+invalid synthetic caches, then deliver a newer first snapshot. They require
+initial point on the fresh last message, preserve older reading, selection,
+typing and buffer return after user interaction, preserve movement before a delayed
 response, and cover open, older-message movement, draft and mark, buffer exit,
 hidden changed snapshot and return with point/viewport/draft/mark retained.
 
@@ -60,7 +64,10 @@ No personal phone data, credentials or server account is needed.
 1. Run =M-x emacsos-navigation-fixture-setup=. Open the ordinary Assist thread
    list and tap Navigation fixture. After the delayed response, require
    =LAST ORIGINAL MESSAGE= visible with point there. Repeat with =C-u M-x
-   emacsos-navigation-fixture-setup= for cached entry.
+   emacsos-navigation-fixture-setup= for cached entry. For the cached-newer
+   case, prepare a cached fixture and delay 8, open it, then advance the synthetic
+   snapshot from diagnostic setup without sending user input to Emacs.
+   Require =NEW MESSAGE AFTER REFRESH= visible with point there on response.
 2. Scroll to an older reading line, tap it, place =C-SPC= and tap nearby to
    select. Capture the reading line, cursor, selection and viewport.
 3. Diagnostic setup: set =emacsos-navigation-fixture-delay= to 8. Use ordinary
@@ -76,7 +83,7 @@ No personal phone data, credentials or server account is needed.
    Require an unchanged mark, visibly changing selection, unfolded heading,
    unchecked checkbox and no browser/action activation. Use actual native
    touch reports, not =operate tap= mouse emulation.
-6. Escape and repeat a heading/checkbox/button tap. Require normal activation.
+6. Use =C-g= or Escape three times and repeat a heading/checkbox/button tap. Require normal activation.
    Verify native long hold/drag and scrolling remain available, and compare
    ordinary desktop mouse behavior separately if that path is exercised.
 

@@ -85,7 +85,8 @@ actions.
   redraw/cache/draft writes while settled read receipts remain revision-fenced.
   These additions use the merged PR #89 editable-draft runtime.
   This branch places a newly opened thread at its last canonical message.
-  A loading view retains that one-time placement only until user interaction.
+  A cached or loading view retains that one-time placement through its first
+  fresh response, unless user interaction takes control.
   Redraws preserve logical message/input anchors for point, mark, the visible
   window and Emacs's hidden-buffer window history, so returning to a thread
   retains its reading position. These are E7 presentation responsibilities;

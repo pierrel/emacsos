@@ -3164,7 +3164,7 @@ back their input retain the original history at the outermost boundary."
                   (plist-get state :point))))))
 
 (defvar-local emacsos-assist-web--opening-view nil
-  "Unchanged placeholder view eligible for initial placement at the last message.")
+  "Unchanged initial view eligible for placement at the first fresh last message.")
 
 (defun emacsos-assist-web--cancel-opening-view ()
   "Leave initial placement to the user after their first command."
@@ -3786,7 +3786,9 @@ The graphical phone measures proportional text against the same pixel budget."
           ;; claiming that a canonical transcript was cached.
           (setq emacsos-assist-web--snapshot nil)))
     (switch-to-buffer buffer)
-    (unless (or existing (alist-get 'messages emacsos-assist-web--snapshot))
+    (unless existing
+      ;; The cached render ran before this buffer had a window.
+      (emacsos-assist-web--place-opening-view)
       (setq emacsos-assist-web--opening-view
             (emacsos-assist-web--capture-render-state)))
     ;; Canonical refresh acknowledges only successfully
