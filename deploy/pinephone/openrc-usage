@@ -69,6 +69,13 @@ def append(event, **fields):
     private_directory()
     with open_private(DIRECTORY / 'write.lock') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if event == 'sample':
+            # Read the local checkpoint at append, not before intervening transitions.
+            try:
+                state = read(RUNTIME / 'power-state', 64)
+            except OSError:
+                state = None
+            fields['display_state'] = state if state in ('active', 'blank') else None
         with open_private(DIRECTORY / 'usage.jsonl') as current:
             if current.tell() >= MAX_BYTES:
                 for index in range(FILES - 1, 0, -1):
@@ -162,13 +169,7 @@ def collect(previous=None):
                 routes.append({'family': 'ipv6', 'interface': values[9], 'metric': int(values[5], 16)})
     except FileNotFoundError:
         pass
-    try:
-        display_state = read(RUNTIME / 'power-state', 64)
-    except OSError:
-        display_state = None
-    if display_state not in ('active', 'blank'):
-        display_state = None
-    fields = {'display_state': display_state, 'cpu_percent': (100 * (busy - old_busy) / elapsed if elapsed > 0 else None),
+    fields = {'cpu_percent': (100 * (busy - old_busy) / elapsed if elapsed > 0 else None),
               'memory_kib': {key: memory.get(key) for key in ('MemTotal', 'MemAvailable', 'SwapTotal', 'SwapFree')},
               'process_count': len(processes), 'process_scan_truncated': truncated, 'top_processes': rows[:10],
               'power_supplies': supplies, 'interfaces': interfaces, 'radios': radios,
@@ -365,11 +366,13 @@ def screen_startup(path):
 def activity_periods(records, issues):
     """Only matched burst outcomes establish duration; missing ends stay unknown."""
     closed, unknown, available = [], [], []
-    off_times = {}
+    off_times, blank_times = {}, {}
     for row in records:
-        if row['event'] == 'screen-off' or row.get('display_state') == 'blank':
+        if row['event'] == 'screen-off':
             off_times.setdefault(row['boot_id'], []).append(row['utc'])
-    for boundaries in off_times.values():
+        if row.get('display_state') == 'blank':
+            blank_times.setdefault(row['boot_id'], []).append(row['utc'])
+    for boundaries in (*off_times.values(), *blank_times.values()):
         boundaries.sort()
     pending = ready = None
     boot = None
@@ -412,7 +415,13 @@ def activity_periods(records, issues):
                 position = bisect_left(boundaries, pending[1])
                 if position < len(boundaries):
                     stop = min(stop, boundaries[position])
-                closed.append((boot, pending[1], stop))
+                checkpoints = blank_times.get(boot, ())
+                position = bisect_left(checkpoints, pending[1])
+                if position < len(checkpoints) and checkpoints[position] < stop:
+                    unknown.append((boot, pending[1], when))
+                    issues.append('blank checkpoint without an exact display-off; activity burst timing is unknown')
+                else:
+                    closed.append((boot, pending[1], stop))
                 pending = None
             else:
                 issues.append('activity end has no matching retained start; earlier duration is unknown')
@@ -519,7 +528,9 @@ def time_report(directory, start, end, zone, group):
             screen = None
             boot = row['boot_id']
         event = row['event']
-        if event == 'screen-on':
+        if event == 'collector-start':
+            screen = None
+        elif event == 'screen-on':
             screen = True
         elif event == 'screen-off':
             screen = False

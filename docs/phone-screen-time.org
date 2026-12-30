@@ -9,11 +9,15 @@ the storage. There is no screen-time UI, network endpoint or separate service.
 
 =screen_on_seconds= uses completed display transitions, not awake time. The
 optional power hooks record an on/off observation only after the existing
-display operation succeeds. One bounded Sway readiness probe establishes the
-startup state on both physical and virtual targets, accepting only an explicit
-output =power= boolean; an enabled/active output alone is not evidence.
-Five-minute samples can contradict a retained
-transition; they cannot invent when an unrecorded screen-on began.
+display operation succeeds. The physical startup wake records its transition
+under the existing power lock. The virtual session has no power worker and
+uses one bounded Sway readiness probe, accepting only an explicit output
+=power= boolean; an enabled/active output alone is not evidence. A collector
+restart discards earlier display state until another transition is recorded.
+Five-minute checkpoints read the local power state under the existing writer
+lock. They can contradict retained transitions but cannot establish an exact
+on/off time. A blank checkpoint before an input session ends, without an
+earlier exact display-off event, makes that session duration unknown.
 
 =active_estimate_seconds= covers Emacs input sessions. Touch/gesture commands
 and typing start a session; subsequent ordinary input extends its 60-second
@@ -29,7 +33,7 @@ Delayed idle callbacks retain the last eligible input's actual idle deadline.
 New input after a stalled callback closes the old session before beginning a
 new one. No keys, commands, buffer contents, passcodes or app identities are
 written by these activity hooks. Bounded asynchronous writers preserve their
-order; a lost/overflowed transition marks an evidence gap.
+order; a lost/overflowed transition attempts to record an evidence gap.
 
 * Ask for a period
 
@@ -76,8 +80,8 @@ F24, display power off/on, matching day/week/hour totals and appending beyond
 64 KiB. The composition also exercised native touch input. Virtual display
 transitions used a test adapter reading Sway output power. These results do
 not establish deep-sleep or energy behavior; those checks remain pending.
-Physical display transitions have been observed after installation; active-use
-readiness is unconfirmed. Report-only indexing changes preserve identical before/after
+Physical display transitions and readiness recording have been observed after
+installation; physical input-based activity remains unconfirmed. Report-only indexing changes preserve identical before/after
 CLI reports on retained-log fixtures. Subsequent virtual-phone checks passed
 for isolated source =866fcab6= and composition =3a08d9db=.
 

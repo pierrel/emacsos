@@ -133,6 +133,69 @@ class ScreenTimeTests(unittest.TestCase):
                 self.assertEqual(row['event'], expected)
                 self.assertNotIn('active', row)
 
+    def test_physical_startup_does_not_append_a_stale_probe(self):
+        source = SOURCE.with_name('openrc-session').read_text()
+        start = source.index('\nfi\n', source.index('idle_pid=$!')) + len('\nfi\n')
+        block = source[start:source.index("printf '%s\\n' ready", start)]
+        header = ('virtual=$1; capture=$2; root=/fixture; probe_file=/fixture/probe\n'
+                  'probe_sway() { printf "probe\\n" >>"$capture"; }\n'
+                  'timeout() { printf "%s\\n" "$*" >>"$capture"; }\n')
+        with tempfile.TemporaryDirectory() as directory:
+            capture = Path(directory) / 'calls'
+            for virtual in ('0', '1'):
+                capture.write_text('')
+                run = subprocess.run(['sh', '-c', header + block, 'startup-fixture',
+                                      virtual, str(capture)], capture_output=True, text=True, timeout=3)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                calls = capture.read_text()
+                if virtual == '0':
+                    self.assertEqual(calls, '')
+                else:
+                    self.assertIn('probe', calls)
+                    self.assertIn('event screen-startup', calls)
+
+    def test_append_rechecks_stale_checkpoint_before_final_report(self):
+        rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
+                self.activity(.1, 'activity-active'),
+                self.stamp(1, 'sample', display_state='blank'),
+                self.stamp(2, 'screen-on'), self.activity(60.1, 'activity-idle'),
+                self.stamp(61, 'sample')]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / 'power-state').write_text('active\n')
+            with patch.object(usage, 'DIRECTORY', path), patch.object(usage, 'RUNTIME', path):
+                for row in rows:
+                    fields = {k: row[k] for k in ('activity_id', 'observed_utc', 'display_state') if k in row}
+                    stamp = {k: row[k] for k in ('utc', 'boot_id', 'boottime', 'monotonic_before', 'monotonic_after')}
+                    with patch.object(usage, 'clock', return_value=stamp):
+                        usage.append(row['event'], **fields)
+            result = usage.time_report(path, self.origin, self.origin + 61, self.zone, 'day')
+            self.assertEqual(self.totals(result, 'active_estimate_seconds'), 60)
+            self.assertEqual(self.totals(result, 'screen_on_seconds'), 61)
+            self.assertFalse(result['issues'])
+
+    def test_blank_checkpoint_marks_missing_off_unknown_not_exact(self):
+        rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
+                self.activity(1, 'activity-active'), self.stamp(10, 'sample', display_state='blank'),
+                self.stamp(20, 'screen-on'), self.activity(61, 'activity-idle'),
+                self.stamp(70, 'sample', display_state='active')]
+        result = self.report(rows, 70)
+        self.assertEqual(self.totals(result, 'active_estimate_seconds'), 0)
+        self.assertEqual(self.totals(result, 'active_unknown_seconds'), 60)
+        self.assertTrue(any('burst timing is unknown' in issue for issue in result['issues']))
+        # A later checkpoint does not invalidate an exact earlier off transition.
+        exact = rows[:3] + [self.stamp(5, 'screen-off')] + rows[3:]
+        self.assertEqual(self.totals(self.report(exact, 70), 'active_estimate_seconds'), 4)
+
+    def test_collector_restart_discards_old_display_state_until_new_transition(self):
+        rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
+                self.stamp(60, 'collector-start'), self.stamp(180, 'sample')]
+        missing = self.report(rows, 180)
+        self.assertEqual(self.totals(missing, 'screen_unknown_seconds'), 120)
+        successful = self.report(rows[:3] + [self.stamp(61, 'screen-on')] + rows[3:], 180)
+        self.assertEqual(self.totals(successful, 'screen_unknown_seconds'), 1)
+        self.assertEqual(self.totals(successful, 'active_observed_seconds'), 179)
+
     def test_checkpoint_catches_lost_display_transition(self):
         rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
                 self.activity(1, 'activity-active'), self.stamp(60, 'sample', display_state='blank'),
