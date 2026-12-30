@@ -231,6 +231,41 @@ chown emacsos-lab:emacsos-lab /run/emacsos-ui/power-state
 as_lab idle-blank
 [ "$(cat /run/emacsos-ui/power-state)" = active ]
 
+# Exercise the real root wrapper umask and the lab user's marker visibility.
+python3 - <<'LOCKED_MARKER'
+import os,runpy
+os.umask(0o077)
+state=runpy.run_path('/usr/local/share/emacsos-openrc/deep-wake-state.py')
+state['initialize']()
+state['atomic_write'](state['DIRECTORY']/'state', {'status':'locked'})
+LOCKED_MARKER
+[ "$(stat -c '%u:%a' /run/emacsos-deep-wake)" = '0:711' ]
+su -s /bin/sh emacsos-lab -c \
+    '[ -f /run/emacsos-deep-wake/state ] && [ ! -r /run/emacsos-deep-wake/state ] && [ ! -w /run/emacsos-deep-wake/state ]'
+for current in active blank blanking; do
+    printf '%s\n' "$current" >/run/emacsos-ui/power-state
+    before=$(wc -l </tmp/swaymsg.log)
+    generation=$(cat /run/emacsos-ui/power-generation)
+    as_lab wake
+    [ "$(cat /run/emacsos-ui/power-state)" = "$current" ]
+    [ "$(wc -l </tmp/swaymsg.log)" -eq "$before" ]
+    [ "$(cat /run/emacsos-ui/power-generation)" = "$generation" ]
+done
+/tmp/suspend-root.test call-wake
+[ "$(cat /run/emacsos-ui/power-state)" = active ]
+before=$(wc -l </tmp/swaymsg.log)
+as_lab wake
+[ "$(wc -l </tmp/swaymsg.log)" -eq "$before" ]
+[ "$(cat /run/emacsos-ui/power-state)" = active ]
+/tmp/suspend-root.test call-blank
+as_lab wake
+[ "$(cat /run/emacsos-ui/power-state)" = blank ]
+rm /run/emacsos-deep-wake/state
+rmdir /run/emacsos-deep-wake
+as_lab wake
+[ "$(cat /run/emacsos-ui/power-state)" = active ]
+printf '%s\n' 'Locked marker permissions and delayed generic wake: OK'
+
 if as_lab unknown >/tmp/unknown.out 2>&1; then
     printf '%s\n' 'unknown power action was accepted' >&2
     exit 1

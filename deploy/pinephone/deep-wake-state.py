@@ -47,8 +47,17 @@ def safe_parent(path):
 
 def initialize():
     safe_parent(DIRECTORY.parent)
-    DIRECTORY.mkdir(mode=0o755, exist_ok=True)
-    safe_parent(DIRECTORY)
+    DIRECTORY.mkdir(mode=0o700, exist_ok=True)
+    fd = os.open(DIRECTORY, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != OWNER_UID or info.st_mode & 0o022:
+            raise ValueError('unsafe wake-code state directory')
+        # The UI user must stat the lock marker, but cannot list or read state.
+        # Explicit chmod also repairs an existing 0700 directory under umask 077.
+        os.fchmod(fd, 0o711)
+    finally:
+        os.close(fd)
 
 
 def atomic_write(path, value):

@@ -83,7 +83,8 @@ done
 WAYLAND_DISPLAY=${wayland_socket##*/}
 export WAYLAND_DISPLAY
 
-# The existing supervised worker owns trusted input protection only.
+# The supervised worker owns trusted input and, when configured at startup,
+# the deep-wake code and restricted-call lock.
 if [ "$1" = monitor ]; then
     exec doas -n /usr/local/sbin/emacsos-openrc-suspend monitor
 fi
@@ -112,8 +113,9 @@ publish_transition() {
 
 restore_active() {
     if { [ -e "$wake_lock" ] || [ -L "$wake_lock" ]; } && [ "$1" != call ]; then
-        enter_blank
-        return
+        # A delayed ordinary wake must preserve the owner's restricted call
+        # surface or the existing dark entry without changing output.
+        return 0
     fi
     publish_state waking
     output_ok=0

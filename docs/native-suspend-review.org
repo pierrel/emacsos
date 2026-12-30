@@ -44,7 +44,9 @@ The arrows show requests and ownership boundaries, not a complete call graph.
    cannot inherit its lock descriptors. The actual writer retains those locks.
    [[file:../deploy/pinephone/openrc-suspend-root][The fixed root dispatcher]] retains the software wake/press entry points.
 3. *P5 Input processing.* [[file:../deploy/pinephone/openrc-power-monitor::def main()][The monitor]] registers its own input queues before reporting ready, processes
-   press/wake synchronously and only then polls again. It preserves hardware
+   press/wake synchronously when unconfigured and only then polls again. The
+   [[file:deep-wake-code-review.org][configured wake-code owner]] dispatches bounded asynchronous helpers while
+   continuing input, call and control processing. It preserves hardware
    selection and overflow resynchronization. It does not retain input objects
    after monitor death or inspect another process's descriptors.
 4. *P6/P7 Existing coordination.* [[file:../deploy/pinephone/openrc-session-power][Display actions]], [[file:../deploy/pinephone/openrc-session][session startup]] and

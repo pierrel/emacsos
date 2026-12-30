@@ -206,6 +206,18 @@ class ExpiryAndRecovery(unittest.TestCase):
 
 
 class DeviceBurst(unittest.TestCase):
+    def test_known_charging_error_source_reaches_its_rebaseline_handler(self):
+        owner = owner_module.Owner.__new__(owner_module.Owner)
+        owner.guard = SimpleNamespace(poll=lambda *_: [(8, select.EPOLLERR)])
+        owner.inputs = {}
+        received = []
+        owner.extra_events = {8: received.append}
+        self.assertTrue(owner.read_input())
+        self.assertEqual(received, [select.EPOLLERR])
+        owner.inputs = {8: ('axp20x-pek', 116)}
+        with self.assertRaises(RuntimeError):
+            owner.read_input()
+
     def test_unlocked_ring_wake_wins_over_same_batch_power_toggle(self):
         power_read, power_write = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
         ring_read, ring_write = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)

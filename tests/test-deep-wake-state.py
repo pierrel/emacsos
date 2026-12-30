@@ -4,6 +4,9 @@ import importlib.util
 import os
 from pathlib import Path
 import tempfile
+import socket
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -38,6 +41,47 @@ class PrivateState(unittest.TestCase):
         state.initialize()
         # Synthetic sequence includes POWER; never a product default or secret.
         self.code = (116, 115, 116, 114)
+
+    def test_wrapper_umask_allows_marker_stat_but_keeps_state_and_control_private(self):
+        state.DIRECTORY.rmdir()
+        previous = os.umask(0o077)
+        try:
+            for existing in (False, True):
+                if existing:
+                    state.DIRECTORY.chmod(0o700)
+                state.initialize()
+                self.assertEqual(state.DIRECTORY.stat().st_mode & 0o777, 0o711)
+            state.atomic_write(state.DIRECTORY / 'state', {'status': 'locked'})
+            self.assertEqual((state.DIRECTORY / 'state').stat().st_mode & 0o777, 0o600)
+            if os.geteuid() == 0:
+                with socket.socket(socket.AF_UNIX) as control:
+                    control.bind(str(state.DIRECTORY / 'control'))
+                    (state.DIRECTORY / 'control').chmod(0o600)
+                    self.root.chmod(0o755)
+                    script = '''import os,socket,sys
+from pathlib import Path
+root=Path(sys.argv[1]); os.setgroups([]); os.setgid(65534); os.setuid(65534)
+assert (root/'state').is_file()
+for action in (lambda:list(root.iterdir()),lambda:(root/'state').read_bytes(),
+               lambda:(root/'state').unlink(),lambda:socket.socket(socket.AF_UNIX).connect(str(root/'control'))):
+ try:action()
+ except PermissionError:pass
+ else:raise AssertionError('private state/control was accessible')
+'''
+                    subprocess.run([sys.executable, '-I', '-c', script, str(state.DIRECTORY)], check=True)
+        finally:
+            os.umask(previous)
+
+    def test_initialize_rejects_unsafe_existing_directory_without_chmod(self):
+        state.DIRECTORY.chmod(0o777)
+        with self.assertRaises(ValueError):
+            state.initialize()
+        self.assertEqual(state.DIRECTORY.stat().st_mode & 0o777, 0o777)
+        state.DIRECTORY.chmod(0o711)
+        state.DIRECTORY.rmdir()
+        state.DIRECTORY.symlink_to(self.power, target_is_directory=True)
+        with self.assertRaises(OSError):
+            state.initialize()
 
     def test_configuration_contains_verifier_and_all_three_symbols_work(self):
         state.enroll(self.code)

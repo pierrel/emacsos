@@ -75,13 +75,23 @@ residency. A dead writer's pidfd triggers locked reconciliation. A dead GTK
 client causes output-off and one replacement attempt; failure stays locked
 without a retry loop. A new deliberate physical attempt can request recovery.
 
-Only configured sessions retain the minimal privileged child. Its signalable
+Sessions configured at startup retain the minimal privileged child until that
+session ends, including after code removal. Unconfigured startup uses the
+ordinary unprivileged monitor. The configured child's signalable
 UI-user parent closes all input copies after fork and owns a private lifeline;
 parent death closes it, the child drains bounded jobs and exits without unlock.
 GTK, Sway and application clients run as the UI user. Root modules are installed
 from the verified payload and loaded by absolute paths with Python isolated
 mode. The root-only Unix control socket and state live outside user-owned UI
-runtime. No network listener or master code is added.
+runtime. The verified root-owned state directory is explicitly =0711= even
+under the root wrapper's =077= umask: the UI user can stat the known lock marker
+without listing the directory, reading its =0600= files, changing entries or
+connecting to the =0600= control socket. No network listener or master code is added.
+
+Ordinary wake requests during a lock leave output unchanged: they cannot light
+a dark entry or blank the owner's restricted call surface. Extra charging
+descriptors retain their own error
+handlers, including netlink overflow rebaselining; evdev errors still fail closed.
 
 * Private setup, activation and recovery
 

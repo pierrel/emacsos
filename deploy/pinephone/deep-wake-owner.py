@@ -577,12 +577,12 @@ class Owner:
     def read_input(self):
         ready = self.guard.poll(0, 16)
         for fd, flags in ready:
-            if flags & (select.EPOLLERR | select.EPOLLHUP):
-                raise RuntimeError('trusted physical input disappeared')
             if fd not in self.inputs:
                 if fd not in self.extra_events:
                     raise ValueError('unhandled configured monitor source')
                 self.extra_events[fd](flags)
+            elif flags & (select.EPOLLERR | select.EPOLLHUP):
+                raise RuntimeError('trusted physical input disappeared')
         # Power and volume use distinct kernel queues. Merge by the common
         # monotonic timestamp before interpreting a burst, rather than making
         # epoll descriptor order part of the code.
