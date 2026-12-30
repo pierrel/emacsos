@@ -24,6 +24,9 @@ digraph EmacsOS {
   E8 [label="E8  Assist Web service\ncanonical threads + Runs (external)", fillcolor="#f3f3f3"];
   E9 [label="E9  Model endpoint\nOpenAI-compatible HTTP", fillcolor="#f3f3f3"];
 
+  E17 [label="E17  Private usage evidence\nrotating local log + time reports"];
+  E1 -> E17 [xlabel="display + input-session boundaries"];
+
   E1 -> E2 [xlabel="local chat"];
   E2 -> E3 [xlabel="POST /chat"];
   E3 -> E4 [xlabel="build + stream turn"];

@@ -233,6 +233,13 @@ unexpected helper failure retains upstream native fallback. Install that
 provider and configuration before starting this UI version; see that directory's
 README for cutover and rollback ordering. Carrier SMS/call wake still requires an actual coordinated phone test.
 
+* Private usage and screen time
+
+The optional usage collector keeps bounded private battery/memory observations
+and event-driven display/input-session evidence in one rotating JSONL log.
+Use its local aggregate reporter for day, Monday-week or hourly screen time
+and a labeled Emacs activity estimate. See [[file:docs/phone-screen-time.org][definitions, commands and evidence limits]].
+
 * PinePhone microphone default
 
 Installation and ordinary UI updates install a native WirePlumber fragment at

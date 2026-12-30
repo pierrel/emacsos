@@ -1,0 +1,178 @@
+"""Private log-to-CLI time accounting, including incomplete activity evidence."""
+from importlib.machinery import SourceFileLoader
+import importlib.util
+from datetime import datetime
+from pathlib import Path
+import json
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
+SOURCE = Path(__file__).resolve().parents[1] / 'deploy/pinephone/openrc-usage'
+loader = SourceFileLoader('screen_usage', str(SOURCE))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+usage = importlib.util.module_from_spec(spec)
+loader.exec_module(usage)
+
+
+class ScreenTimeTests(unittest.TestCase):
+    zone = ZoneInfo('America/Los_Angeles')
+    origin = datetime(2026, 12, 27, 23, 58, 59, tzinfo=zone).timestamp()
+
+    def stamp(self, seconds, event, **fields):
+        return {'utc': self.origin + seconds, 'boot_id': 'synthetic-boot',
+                'boottime': seconds, 'monotonic_before': seconds,
+                'monotonic_after': seconds, 'event': event, **fields}
+
+    def activity(self, seconds, event, identity='1.1', observed=None):
+        return self.stamp(seconds, event, activity_id=identity,
+                          observed_utc=self.origin + (seconds if observed is None else observed))
+
+    def report(self, records, end, group='day', zone=None, start=None):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / 'usage.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in records))
+            return usage.time_report(path, self.origin if start is None else start,
+                                     self.origin + end, zone or self.zone, group)
+
+    def totals(self, report, field):
+        return sum(row[field] for row in report['buckets'].values())
+
+    def test_actual_private_append_and_cli_day_week_hour(self):
+        timeline = [self.stamp(0, 'screen-off'), self.stamp(0, 'activity-ready'),
+                    self.stamp(1, 'screen-on'), self.activity(16, 'activity-active'),
+                    self.stamp(61, 'screen-off'), self.stamp(62, 'screen-on'),
+                    self.activity(76, 'activity-idle'), self.stamp(92, 'screen-off'),
+                    self.stamp(122, 'sample')]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            with patch.object(usage, 'DIRECTORY', path):
+                for row in timeline:
+                    fields = {k: row[k] for k in ('activity_id', 'observed_utc') if k in row}
+                    with patch.object(usage, 'clock', return_value=row):
+                        usage.append(row['event'], **fields)
+            results = {}
+            for group in ('day', 'week', 'hour'):
+                run = subprocess.run(['python3', '-I', str(SOURCE), 'time-report', directory,
+                                      '--from', '2026-12-27T23:58:59', '--to', '2026-12-28T00:01:01',
+                                      '--timezone', str(self.zone), '--group', group],
+                                     text=True, capture_output=True, check=True)
+                result = json.loads(run.stdout)
+                self.assertEqual(self.totals(result, 'screen_on_seconds'), 90)
+                self.assertEqual(self.totals(result, 'active_estimate_seconds'), 45)
+                self.assertNotIn('first_sample', result)
+                self.assertNotIn('top_processes', run.stdout)
+                results[group] = result
+            self.assertEqual(results['day']['buckets']['2026-12-27']['screen_on_seconds'], 60)
+            self.assertEqual(results['day']['buckets']['2026-12-28']['screen_on_seconds'], 30)
+            self.assertEqual(results['week']['buckets']['2026-12-21']['active_estimate_seconds'], 45)
+            self.assertEqual((path / 'usage.jsonl').stat().st_mode & 0o777, 0o600)
+
+    def test_missing_idle_never_accrues_active_forever(self):
+        rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
+                self.activity(1, 'activity-active')]
+        rows += [self.stamp(t, 'sample') for t in range(100, 701, 100)]
+        report = self.report(rows, 700)
+        self.assertEqual(self.totals(report, 'active_estimate_seconds'), 0)
+        self.assertEqual(self.totals(report, 'active_unknown_seconds'), 699)
+        self.assertTrue(any('no retained end' in x for x in report['issues']))
+
+    def test_delayed_idle_uses_actual_inactivity_deadline(self):
+        rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
+                self.activity(1, 'activity-active')]
+        rows += [self.stamp(t, 'sample') for t in range(100, 1001, 100)]
+        rows += [self.activity(1000, 'activity-idle', observed=61), self.stamp(1100, 'sample')]
+        self.assertEqual(self.totals(self.report(rows, 1100), 'active_estimate_seconds'), 60)
+
+    def test_notification_wake_and_duplicate_on_do_not_extend_activity(self):
+        rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
+                self.activity(1, 'activity-active'), self.stamp(10, 'screen-on'),
+                self.stamp(20, 'screen-off'), self.stamp(50, 'screen-on'),
+                self.activity(100, 'activity-idle', observed=61), self.stamp(110, 'sample')]
+        report = self.report(rows, 110)
+        self.assertEqual(self.totals(report, 'active_estimate_seconds'), 19)
+        self.assertEqual(self.totals(report, 'screen_on_seconds'), 80)
+
+    def test_old_records_and_query_edges_are_unknown(self):
+        rows = [self.stamp(10, 'sample'), self.stamp(20, 'sample')]
+        report = self.report(rows, 30)
+        self.assertEqual(self.totals(report, 'screen_unknown_seconds'), 30)
+        self.assertEqual(self.totals(report, 'active_unknown_seconds'), 30)
+
+    def test_startup_uses_actual_power_boolean_not_active(self):
+        for value, expected in [(True, 'screen-on'), (False, 'screen-off'),
+                                (None, 'screen-unknown')]:
+            with self.subTest(power=value), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory)
+                probe = path / 'outputs.json'
+                output = {'active': True}
+                if value is not None:
+                    output['power'] = value
+                probe.write_text(json.dumps([output]))
+                with patch.object(usage, 'DIRECTORY', path):
+                    usage.screen_startup(probe)
+                row = json.loads((path / 'usage.jsonl').read_text())
+                self.assertEqual(row['event'], expected)
+                self.assertNotIn('active', row)
+
+    def test_checkpoint_catches_lost_display_transition(self):
+        rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
+                self.activity(1, 'activity-active'), self.stamp(60, 'sample', display_state='blank'),
+                self.stamp(90, 'screen-on'), self.activity(100, 'activity-idle', observed=61),
+                self.stamp(120, 'sample', display_state='active')]
+        report = self.report(rows, 120)
+        self.assertEqual(self.totals(report, 'screen_on_seconds'), 31)
+        self.assertEqual(self.totals(report, 'active_estimate_seconds'), 0)
+        self.assertTrue(any('checkpoint contradicts' in x for x in report['issues']))
+
+    def test_writer_loss_marks_coverage_unknown_from_observed_gap(self):
+        rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
+                self.activity(100, 'activity-gap', identity='0', observed=10),
+                self.stamp(120, 'sample')]
+        report = self.report(rows, 120)
+        self.assertEqual(self.totals(report, 'active_unknown_seconds'), 110)
+        self.assertTrue(any('logging gap' in x for x in report['issues']))
+
+    def test_suspend_and_boot_do_not_infer_display_on(self):
+        rows = [self.stamp(0, 'screen-on'), self.stamp(100, 'sample', monotonic_before=1,
+                                                        monotonic_after=1),
+                self.stamp(101, 'sample', boot_id='next-boot'),
+                self.stamp(110, 'sample', boot_id='next-boot')]
+        report = self.report(rows, 110)
+        self.assertEqual(self.totals(report, 'screen_on_seconds'), 0)
+        self.assertEqual(self.totals(report, 'screen_unknown_seconds'), 110)
+
+    def test_backwards_clock_never_double_counts_local_time(self):
+        rows = [self.stamp(0, 'screen-on'), self.stamp(30, 'sample'),
+                self.stamp(15, 'screen-on', boottime=60, monotonic_before=60, monotonic_after=60),
+                self.stamp(45, 'sample', boottime=90, monotonic_before=90, monotonic_after=90)]
+        report = self.report(rows, 45)
+        self.assertEqual(self.totals(report, 'screen_observed_seconds'), 30)
+        self.assertEqual(self.totals(report, 'screen_unknown_seconds'), 15)
+
+    def test_dst_days_and_repeated_local_hour(self):
+        zone = ZoneInfo('America/New_York')
+        for day, following, seconds in [('2026-03-08', '2026-03-09', 23 * 3600),
+                                         ('2026-11-01', '2026-11-02', 25 * 3600)]:
+            with self.subTest(day=day):
+                start, end = usage.time_boundary(day, zone), usage.time_boundary(following, zone)
+                rows = [{'utc': start + t, 'boot_id': 'dst-boot', 'boottime': t,
+                         'monotonic_before': t, 'monotonic_after': t,
+                         'event': 'screen-off' if t == 0 else 'sample'}
+                        for t in range(0, seconds + 1, 300)]
+                with tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory)
+                    (path / 'usage.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+                    report = usage.time_report(path, start, end, zone, 'hour')
+                self.assertEqual(self.totals(report, 'seconds'), seconds)
+                self.assertEqual(self.totals(report, 'screen_unknown_seconds'), 0)
+                if seconds == 25 * 3600:
+                    self.assertEqual(report['buckets']['2026-11-01 01:00']['seconds'], 7200)
+        with self.assertRaises(ValueError):
+            usage.time_boundary('2026-11-01T01:30', zone)
+
+
+if __name__ == '__main__':
+    unittest.main()
