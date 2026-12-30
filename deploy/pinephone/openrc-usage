@@ -388,7 +388,7 @@ def activity_periods(records, issues):
         if not math.isfinite(when) or when > last + 2:
             issues.append('invalid activity boundary; duration is unknown')
             continue
-        if event in ('activity-startup', 'activity-gap'):
+        if event in ('activity-startup', 'activity-gap', 'activity-ready'):
             if event == 'activity-gap':
                 issues.append('activity logging gap; coverage is unknown')
             if pending:
@@ -396,10 +396,8 @@ def activity_periods(records, issues):
                 issues.append('activity burst has no retained end; duration is unknown')
             if ready is not None:
                 available.append((boot, ready, when))
-            pending = ready = None
-        elif event == 'activity-ready':
-            if ready is None:
-                ready = when
+            pending = None
+            ready = when if event == 'activity-ready' else None
         elif event == 'activity-active':
             if pending:
                 unknown.append((boot, pending[1], when))

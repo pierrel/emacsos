@@ -71,6 +71,21 @@ class ScreenTimeTests(unittest.TestCase):
             self.assertEqual(results['week']['buckets']['2026-12-21']['active_estimate_seconds'], 45)
             self.assertEqual((path / 'usage.jsonl').stat().st_mode & 0o777, 0o600)
 
+    def test_single_readiness_resets_unfinished_burst_and_preserves_old_startup(self):
+        rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
+                self.activity(1, 'activity-active', '1.1'),
+                self.stamp(100, 'activity-ready'),
+                self.activity(101, 'activity-active', '2.1'),
+                self.activity(161, 'activity-idle', '2.1'), self.stamp(200, 'sample')]
+        result = self.report(rows, 200)
+        self.assertEqual(self.totals(result, 'active_estimate_seconds'), 60)
+        self.assertEqual(self.totals(result, 'active_unknown_seconds'), 99)
+        self.assertTrue(any('no retained end' in issue for issue in result['issues']))
+        historical = rows[:3] + [self.stamp(100, 'activity-startup')] + rows[3:]
+        self.assertEqual(result, self.report(historical, 200))
+        duplicate = rows[:4] + [self.stamp(100, 'activity-ready')] + rows[4:]
+        self.assertEqual(result, self.report(duplicate, 200))
+
     def test_missing_idle_never_accrues_active_forever(self):
         rows = [self.stamp(0, 'activity-ready'), self.stamp(0, 'screen-on'),
                 self.activity(1, 'activity-active')]

@@ -104,7 +104,6 @@
   "Record Emacs-only input sessions, excluding passive reading and call duration."
   (unless emacsos-usage--timer
     (setq emacsos-usage--active nil)
-    (emacsos-usage--event "activity-startup")
     (emacsos-usage--event "activity-ready")
     (add-hook 'pre-command-hook #'emacsos-usage--input)
     (setq emacsos-usage--timer (run-with-idle-timer 60 t #'emacsos-usage--idle))))

@@ -75,10 +75,16 @@ Virtual-phone checks passed for isolated source =a10a16a= and composition
 F24, display power off/on, matching day/week/hour totals and appending beyond
 64 KiB. The composition also exercised native touch input. Virtual display
 transitions used a test adapter reading Sway output power. These results do
-not establish physical display, deep-sleep or energy behavior; those checks
-remain pending. Report-only indexing changes preserve identical before/after
+not establish deep-sleep or energy behavior; those checks remain pending.
+Physical display transitions have been observed after installation; active-use
+readiness is unconfirmed. Report-only indexing changes preserve identical before/after
 CLI reports on retained-log fixtures. Subsequent virtual-phone checks passed
 for isolated source =866fcab6= and composition =3a08d9db=.
+
+A single readiness record resets any unfinished earlier input session and
+establishes coverage for the new Emacs session. Historical startup records
+remain readable. A failed writer leaves coverage unknown; the next input
+boundary attempts a logging-gap record; failed writes do not trigger background retries.
 
 * Implementation and architecture
 
