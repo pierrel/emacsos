@@ -12,7 +12,7 @@ reference_tmp=
 doas_tmp=
 lock=/run/emacsos-openrc-install.lock
 manifest_hash=ff55d53c23887dcfe13047b742954413b15d16b5334d03cd01c95cab19644269
-aurora_manifest_hash=42b1e6991549ece243a1862f938e23e77856fdc7b91202a890235f93e4235691
+aurora_manifest_hash=c3802424994e5300e9a34ee35d6822d4399288fe58d08a44670ac95fc00306fb
 overlay=/var/lib/waydroid/overlay
 aurora_created=0
 committed=0
@@ -591,8 +591,11 @@ for directory in /var /var/lib /var/lib/waydroid "$overlay" "$overlay/vendor"; d
     fi
     check_safe_root_directory "$directory"
 done
+# Ignore catchable stops only across exclusive creation and its ownership flag.
+trap '' HUP INT TERM
 mkdir -m 0755 "$overlay/system" || fail 'Waydroid system overlay already exists or cannot be created'
 aurora_created=1
+trap 'exit 1' HUP INT TERM
 mkdir -m 0755 "$overlay/system/etc" "$overlay/system/etc/emacsos-aurora" "$overlay/system/etc/init"
 for name in waydroid-aurora.sha256 waydroid-aurora.sh com.aurora.store_76.apk waydroid-aurora.rc; do
     case $name in

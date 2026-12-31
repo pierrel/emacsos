@@ -247,7 +247,8 @@ phone updates leave Android alone. To update Aurora, use the same F-Droid
 signing source.
 
 An existing copy is left in place. You can uninstall the app permanently.
-A storage rejection retries on the next Android boot. If setup was
+Only an explicit =INSTALL_FAILED_INSUFFICIENT_STORAGE= response triggers
+another install attempt at the next Android boot. If setup was
 interrupted, first check =pm path --user 0 com.aurora.store= in Android.
 An uncertain install stays stopped to protect a later uninstall. After
 confirming the package is absent and a retry is wanted, remove only the

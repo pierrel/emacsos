@@ -28,6 +28,7 @@ case $* in
         if [ -f base.apk ]; then echo package:com.aurora.store; fi ;;
     "install -R --user 0 -S $(stat -c %s com.aurora.store_76.apk)")
         if [ -f reject ]; then echo 'Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]'; exit 1; fi
+        if [ -f refused ]; then echo 'Failure [INSTALL_FAILED_USER_RESTRICTED]'; exit 1; fi
         if [ -f unknown ]; then exit 1; fi
         cat >base.apk
         if [ -f corrupt ]; then echo changed >>base.apk; fi
@@ -65,7 +66,7 @@ rm base.apk
 sh guest
 [ "$(grep -c '^install ' calls)" -eq 2 ]
 
-for fault in unknown corrupt; do
+for fault in refused unknown corrupt; do
     rmdir attempted
     touch "$fault"
     if sh guest; then exit 1; fi

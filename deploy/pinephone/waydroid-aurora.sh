@@ -16,7 +16,7 @@ read -r digest apk <waydroid-aurora.sha256
 [ "$(sha256sum "$apk")" = "$digest  $apk" ] || exit 1
 
 # Claim before dispatch. An interrupted install might have committed and
-# the user may subsequently uninstall it. Retry only a known rejection.
+# the user may subsequently uninstall it. Retry only an explicit storage failure.
 mkdir "$attempt"
 if result=$(pm install -R --user 0 -S "$(stat -c %s "$apk")" <"$apk"); then
     path=$(pm path --user 0 com.aurora.store)
@@ -24,8 +24,8 @@ if result=$(pm install -R --user 0 -S "$(stat -c %s "$apk")" <"$apk"); then
     [ "$path" != "$base" ] && [ "$(sha256sum "$base")" = "$digest  $base" ] || exit 1
 else
     case $result in
-        'Failure [INSTALL_FAILED_ALREADY_EXISTS'*) exit 0 ;;
-        'Failure [INSTALL_FAILED_'*) rmdir "$attempt" ;;
+        'Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]'|\
+        'Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE:'*']') rmdir "$attempt" ;;
     esac
     exit 1
 fi
