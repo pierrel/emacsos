@@ -248,6 +248,10 @@ def collect_incoming(connection, bus, hint=None):
             continue
         if int(properties.get("State", 0)) != 3:
             continue
+        # Binary SMS includes MMS WAP push. Leave its ownership and deletion
+        # with the MMS service; never archive/forward it as an empty SMS.
+        if properties.get("Data"):
+            continue
         number, text = str(properties.get("Number", "")), str(properties.get("Text", ""))
         if "\0" in number or len(number.encode()) > 128 or "\0" in text or len(text.encode()) > MAX_INCOMING_BYTES:
             continue

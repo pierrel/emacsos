@@ -126,6 +126,29 @@ Edit [[file:architecture-device.dot][architecture-device.dot]] and render with
   PyYAML process. Labels decorate exact numbers; neither conversation keys nor
   sending proposals use contact identity. SMS Refresh rereads local files, with
   no Git/network operation.
+- *E18 Local MMS adapter.* [[file:../phone-mms.el][phone-mms.el]] uses the same
+  two-tap proposal for one explicit peer list. [[file:../phone-mms.py][phone-mms.py]]
+  copies mmsd's local D-Bus inventory into a separate private SQLite journal,
+  combines its history page with SMS history, and submits one MMS request.
+  Group keys contain the sorted union of sender, To and Cc recipients minus
+  the configured, verified self number. Only explicitly tagged MMS rows become
+  typed MMS keys; SMS sender strings cannot select the MMS transport. Incoming
+  messages retain their sender.
+  Unsupported identities disable collection/reply rather than dropping a peer.
+  MMS records never enter E13 or E14 and are not forwarded to Assist.
+- *E19 MMS transport.* The [[file:../deploy/pinephone/mmsd/APKBUILD][pinned
+  mmsd-tng package]] owns binary WAP notifications, carrier retrieval and encoding.
+  E11 leaves binary SMS untouched. The package rejects unconfigured content
+  origins, redirects and failed cellular binding, bounds response bytes and
+  transfer time, and records a durable outgoing attempt before networking.
+  An uncertain outgoing request is not submitted again, including after restart.
+  Every helper service call requires explicit enablement and a captured daemon
+  owner running the reviewed installed executable. The opt-in session launcher
+  refuses the stock daemon and does not respawn it; the package has no desktop
+  autostart entry.
+  See [[file:2026-12-30-native-group-mms.org][the MMS design and qualification limits]].
+  [[file:2026-12-30-native-group-mms-integration-corrections.org][The integration
+  corrections]] cover the affirmative identity and native input/launch boundary.
 - *E17 Local contacts YAML.* A configured, UI-readable file in a private
   checkout maps contact keys to string fields. Default and typed phone fields
   supply display labels to E10; birthday and notes fields stay plain text in the
@@ -180,9 +203,10 @@ writer is added. See the [[file:2026-11-28-native-microphone-default.org][microp
   modeline action opens the same view as =C-c e n= and marks only that displayed
   snapshot read in existing rows. Retained identities do not write another row.
   Feedback diagnostics and successful outgoing SMS are not separate alerts;
-  failed/unknown terminal SMS events add fixed reason-only alerts through the
+  failed/unknown terminal SMS and MMS events add fixed reason-only alerts through the
   existing lifecycle observer boundary. Journal failures are cached outside
-  redisplay; transport/approval state remains in E10/E13.
+  redisplay; transport/approval state remains in E10/E13 for SMS and E18's
+  private journal for MMS.
   The phone bootstrap restores E1's dynamic line after native Calendar updates;
   desktop Calendar and intentionally hidden modelines are not overridden.
 

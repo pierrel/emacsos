@@ -1,4 +1,4 @@
-;;; phone-sms-chat.el --- native bounded SMS conversations -*- lexical-binding: t; -*-
+;;; phone-sms-chat.el --- native bounded SMS and MMS conversations -*- lexical-binding: t; -*-
 
 (require 'cl-lib)
 (require 'seq)
@@ -8,6 +8,7 @@
 (require 'chat)
 (require 'phone-sms)
 (require 'phone-call)
+(require 'phone-mms)
 
 (declare-function emacsos--btn "os")
 (declare-function emacsos--center "os")
@@ -35,7 +36,7 @@
 (defconst emacsos-sms-chat--catalog-buffer "*SMS conversations*")
 
 (cl-defstruct emacsos-sms-chat-record
-  id number body direction state origin owner generation path revision
+  id number body direction state origin owner generation path revision sender replyable
   acknowledged)
 
 (defun emacsos-sms-chat--restore-record (record saved)
@@ -43,7 +44,7 @@
   (cl-replace record saved))
 
 (defvar emacsos-sms-chat--records nil
-  "Global SMS records ordered oldest first.")
+  "Global SMS and MMS records ordered oldest first.")
 (defvar emacsos-sms-chat--revision 0)
 (defvar emacsos-sms-chat--next-context 0)
 (defvar emacsos-sms-chat--contexts (make-hash-table :test #'eql))
@@ -63,13 +64,41 @@
 
 (defun emacsos-sms-chat--valid-correspondent-p (number)
   "Accept a bounded archive correspondent for viewing, not for sending."
-  (and (stringp number) (not (string-match-p "\0" number))
-       (<= (string-bytes number) 128)))
+  (or (emacsos-sms-chat--mms-peers number)
+      (and (stringp number) (not (string-match-p "\0" number))
+           (<= (string-bytes number) 128))))
 
 (defun emacsos-sms-chat--display-correspondent (number)
   "Return an inert contact label plus exact NUMBER, or just NUMBER."
-  (let ((name (gethash number emacsos-contacts--labels)))
-    (string-replace "\n" "\\u{000A}" (emacsos-sms-chat--display-body (if name (format "%s (%s)" name number) number)))))
+  (if (emacsos-sms-chat--mms-peers number)
+      (concat "MMS group: "
+              (mapconcat #'emacsos-sms-chat--display-correspondent
+                         (emacsos-sms-chat--mms-peers number) ", "))
+    (let ((name (gethash number emacsos-contacts--labels)))
+      (string-replace "\n" "\\u{000A}" (emacsos-sms-chat--display-body (if name (format "%s (%s)" name number) number))))))
+
+(defun emacsos-sms-chat--mms-peers (key)
+  "Return exact peers from an affirmative (mms PEERS...) conversation KEY."
+  (when (and (consp key) (eq (car key) 'mms))
+    (let ((peers (cdr key)))
+      (when (and (<= 1 (length peers) 20)
+                 (seq-every-p (lambda (number)
+                                (and (stringp number)
+                                     (string-match-p "\\`+[1-9][0-9]\\{4,14\\}\\'" number)))
+                              peers)
+                 (equal peers (sort (delete-dups (copy-sequence peers)) #'string<)))
+        peers))))
+
+(defun emacsos-sms-chat--history-number (row)
+  "Decode an affirmative MMS ROW key while leaving every SMS sender as text."
+  (let ((number (alist-get 'number row)))
+    (unless (stringp number) (error "Invalid correspondent"))
+    (if (equal (alist-get 'protocol row) "mms")
+        (let ((key (and (string-prefix-p "mms:" number)
+                        (cons 'mms (split-string (substring number 4) ",")))))
+          (unless (emacsos-sms-chat--mms-peers key) (error "Invalid MMS group"))
+          key)
+      number)))
 
 (defun emacsos-contacts--finished (process _event)
   "Install display labels from the current bounded reader PROCESS."
@@ -170,11 +199,14 @@
 
 (defun emacsos-sms-chat--conversation-buffer-name (number)
   "Return the canonical conversation buffer name for validated NUMBER."
-  (format "*SMS conversation: %s*"
-          (string-replace "\n" "\\u{000A}" (emacsos-sms-chat--display-body number))))
+  (format "*%s conversation: %s*"
+          (if (emacsos-sms-chat--mms-peers number) "MMS" "SMS")
+          (if (emacsos-sms-chat--mms-peers number)
+              (mapconcat #'identity (emacsos-sms-chat--mms-peers number) ",")
+            (string-replace "\n" "\\u{000A}" (emacsos-sms-chat--display-body number)))))
 
 (defun emacsos-sms-chat--conversation-buffers ()
-  "Return all live SMS conversation buffers."
+  "Return all live local message conversation buffers."
   (seq-filter
    (lambda (buffer)
      (with-current-buffer buffer
@@ -220,14 +252,8 @@ When QUIET is non-nil, leave rerendering to the caller."
         (count 0) (bytes 0) selected)
     (while (and records (< count emacsos-sms-chat--conversation-records))
       (let* ((record (pop records))
-             (size
-              (+ 5
-                 (emacsos-sms--body-bytes
-                  (emacsos-sms-chat--display-body
-                   (emacsos-sms-chat-record-body record)))
-                 (emacsos-sms--body-bytes
-                  (emacsos-sms-chat--status-suffix record))
-                 2)))
+             (size (+ 5 (emacsos-sms--body-bytes
+                               (emacsos-sms-chat--record-text record)))))
         (if (> (+ bytes size) emacsos-sms-chat--conversation-body-bytes)
             (setq records nil)
           (push record selected)
@@ -266,6 +292,19 @@ When QUIET is non-nil, leave rerendering to the caller."
                 " [unknown; do not resend]"))
     (_ "")))
 
+(defun emacsos-sms-chat--record-text (record)
+  "Return bounded inert text for RECORD, retaining its full archived body."
+  (let* ((mms (emacsos-sms-chat--mms-peers (emacsos-sms-chat-record-number record)))
+         (prefix (when (and mms (eq (emacsos-sms-chat-record-direction record) 'incoming))
+                   (concat (emacsos-sms-chat--display-correspondent
+                            (emacsos-sms-chat-record-sender record)) ":\n")))
+         (suffix (concat (emacsos-sms-chat--status-suffix record) "\n\n"))
+         (text (concat prefix (emacsos-sms-chat--display-body
+                               (emacsos-sms-chat-record-body record)) suffix)))
+    (if (<= (+ 5 (emacsos-sms--body-bytes text)) emacsos-sms-chat--conversation-body-bytes)
+        text
+      (concat prefix "[Message too large for this view; retained in local archive.]" suffix))))
+
 (defun emacsos-sms-chat--save-view ()
   "Return exact draft and point offset for the current conversation buffer."
   (let* ((draft (emacsos-sms-chat--draft))
@@ -280,23 +319,24 @@ When QUIET is non-nil, leave rerendering to the caller."
     (pcase-let ((`(,draft ,offset) (emacsos-sms-chat--save-view)))
       (let ((inhibit-read-only t))
         (erase-buffer)
-        (insert (format "SMS %s\n" (if (string-empty-p emacsos-sms-chat--number) "[no sender]"
+        (insert (format "%s%s\n"
+                        (if (emacsos-sms-chat--mms-peers emacsos-sms-chat--number) "" "SMS ") (if (equal "" emacsos-sms-chat--number) "[no sender]"
                                   (emacsos-sms-chat--display-correspondent emacsos-sms-chat--number))))
         (when emacsos-contacts--notice (insert emacsos-contacts--notice "\n"))
         (when emacsos-sms-chat--refresh-state
           (insert emacsos-sms-chat--refresh-state "\n"))
         (when emacsos-sms-chat--notice
           (insert emacsos-sms-chat--notice "\n"))
+        (when (and (emacsos-sms-chat--mms-peers emacsos-sms-chat--number)
+                   (not (emacsos-sms-chat--mms-replyable-p)))
+          (insert "MMS account unavailable; reply disabled.\n"))
         (insert "\n")
         (dolist (record (emacsos-sms-chat--render-records
                          emacsos-sms-chat--number))
           (emacsos-conversation-insert-inert-message
            (if (eq (emacsos-sms-chat-record-direction record) 'outgoing)
                'user 'assistant)
-           (concat (emacsos-sms-chat--display-body
-                    (emacsos-sms-chat-record-body record))
-                   (emacsos-sms-chat--status-suffix record)
-                   "\n\n")))
+           (emacsos-sms-chat--record-text record)))
         (let ((prompt-start (point)))
           (insert "> ")
           (add-text-properties prompt-start (point)
@@ -333,13 +373,20 @@ When QUIET is non-nil, leave rerendering to the caller."
               (emacsos-sms-chat--next-revision))
         (emacsos-sms-chat--trim)
         (emacsos-sms-chat--rerender-all))
-    (message "No unknown SMS status to acknowledge")))
+    (message "No unknown message status to acknowledge")))
+
+(defun emacsos-sms-chat--mms-replyable-p ()
+  "Return non-nil when current MMS history belongs to the configured account."
+  (seq-some #'emacsos-sms-chat-record-replyable
+            (emacsos-sms-chat--records-for emacsos-sms-chat--number)))
 
 (defun emacsos-sms-chat-send ()
-  "Stage the exact current draft through the existing SMS primitive."
+  "Stage the exact draft through its SMS or explicit-peer MMS primitive."
   (interactive)
   (let ((body (emacsos-sms-chat--draft)))
-    (if (not (emacsos-sms-chat--valid-number-p emacsos-sms-chat--number))
+    (if (not (or (emacsos-sms-chat--valid-number-p emacsos-sms-chat--number)
+                 (and (emacsos-sms-chat--mms-peers emacsos-sms-chat--number)
+                      (emacsos-sms-chat--mms-replyable-p))))
         (message "This sender cannot receive a reply")
       (if (string-empty-p body)
         (message "Message is empty")
@@ -364,7 +411,9 @@ When QUIET is non-nil, leave rerendering to the caller."
                          :body (copy-sequence body) :record record)
                    emacsos-sms-chat--contexts)
           (let ((result
-                 (emacsos-send-message emacsos-sms-chat--number body context)))
+                 (if-let ((peers (emacsos-sms-chat--mms-peers emacsos-sms-chat--number)))
+                     (emacsos-send-mms peers body context)
+                   (emacsos-send-message emacsos-sms-chat--number body context))))
             (when (string-prefix-p "error:" result)
               (remhash context emacsos-sms-chat--contexts)
               (setq emacsos-sms-chat--records saved-records
@@ -410,7 +459,7 @@ When QUIET is non-nil, leave rerendering to the caller."
   (emacsos-sms-chat--render-utility-row "New" #'emacsos-sms-chat-open))
 
 (define-derived-mode emacsos-sms-chat-mode fundamental-mode "SMS"
-  "Major mode for one native SMS conversation."
+  "Major mode for one native SMS or MMS conversation."
   (visual-line-mode 1)
   (setq-local truncate-lines nil
               word-wrap t
@@ -432,7 +481,8 @@ When QUIET is non-nil, leave rerendering to the caller."
           (with-current-buffer buffer
             (unless (derived-mode-p 'emacsos-sms-chat-mode)
               (emacsos-sms-chat-mode))
-            (setq emacsos-sms-chat--number number)
+            (setq emacsos-sms-chat--number number
+                  mode-name (if (emacsos-sms-chat--mms-peers number) "MMS" "SMS"))
             (emacsos-sms-chat--render))
           (set-window-buffer window buffer)
           (when (fboundp 'emacsos--render-page) (emacsos--render-page))
@@ -455,10 +505,10 @@ When QUIET is non-nil, leave rerendering to the caller."
       (emacsos-sms-chat-open number))))
 
 (defun emacsos-sms-chat--render-catalog ()
-  "Render the SMS conversation catalog from bounded local state."
+  "Render the message conversation catalog from bounded local state."
   (let ((inhibit-read-only t))
     (erase-buffer)
-    (insert "SMS conversations\n")
+    (insert "Messages\n")
     (when emacsos-contacts--notice (insert emacsos-contacts--notice "\n"))
     (when emacsos-sms-chat--refresh-state
       (insert (format "%s\n" emacsos-sms-chat--refresh-state)))
@@ -466,7 +516,7 @@ When QUIET is non-nil, leave rerendering to the caller."
     (let ((numbers (emacsos-sms-chat--catalog-numbers)))
       (if numbers
           (dolist (number numbers)
-            (insert-text-button (if (string-empty-p number) "[no sender]"
+            (insert-text-button (if (equal "" number) "[no sender]"
                                 (emacsos-sms-chat--display-correspondent number))
                                 'follow-link t
                                 'emacsos-sms-number number
@@ -477,12 +527,12 @@ When QUIET is non-nil, leave rerendering to the caller."
     (setq buffer-read-only t)))
 
 (define-derived-mode emacsos-sms-chat-catalog-mode special-mode "SMS-Catalog"
-  "Major mode for the bounded SMS conversation catalog."
+  "Major mode for the bounded local message conversation catalog."
   (setq-local emacsos--keyboard-utility-row
               #'emacsos-sms-chat--catalog-utility-row))
 
 (defun emacsos-sms-chat-catalog ()
-  "Open the native SMS conversation catalog."
+  "Open the native SMS and MMS conversation catalog."
   (interactive)
   (let ((window (and (fboundp 'emacsos--target) (emacsos--target))))
     (if (not window)
@@ -502,32 +552,49 @@ When QUIET is non-nil, leave rerendering to the caller."
               (equal proposal-id (emacsos-sms-chat-record-id record)))
             emacsos-sms-chat--records))
 
+(defun emacsos-sms-chat--revoke-mms-replies ()
+  "Require fresh affirmative history before retained MMS records allow replies."
+  (dolist (record emacsos-sms-chat--records)
+    (when (emacsos-sms-chat--mms-peers (emacsos-sms-chat-record-number record))
+      (setf (emacsos-sms-chat-record-replyable record) nil))))
+
 (defun emacsos-sms-chat--apply-history (value &optional revision)
-  "Merge local VALUE, preserving UI ownership and edits newer than REVISION."
+  "Merge local VALUE, preserving UI ownership and edits newer than REVISION.
+Unavailable SMS history retains its cache within the existing view bounds."
+  (emacsos-sms-chat--revoke-mms-replies)
   (let ((rows (alist-get 'messages value))
         (saved-records emacsos-sms-chat--records)
         (saved-values (mapcar (lambda (r) (cons r (copy-emacsos-sms-chat-record r)))
-                              emacsos-sms-chat--records)) incoming)
-    (unless (and (listp value) (= (length value) 2) (assq 'messages value) (assq 'truncated value) (listp rows) (<= (length rows) 100)) (error "Invalid archive"))
+                              emacsos-sms-chat--records)) incoming cached-sms)
+    (unless (and (listp value) (memq (length value) '(2 3 4)) (assq 'messages value) (assq 'truncated value) (listp rows) (<= (length rows) 100)) (error "Invalid archive"))
     (dolist (row rows)
-      (let ((id (alist-get 'id row)) (number (alist-get 'number row))
+      (let ((id (alist-get 'id row)) (number (emacsos-sms-chat--history-number row))
             (body (alist-get 'text row)) (direction (alist-get 'direction row))
-            (status (alist-get 'status row)))
+            (status (alist-get 'status row))
+            (sender (alist-get 'sender row)))
         (unless (and (stringp id) (string-match-p "\\`[A-Za-z0-9_-]\\{1,128\\}\\'" id)
                      (emacsos-sms-chat--valid-correspondent-p number)
+                     (or (not (emacsos-sms-chat--mms-peers number))
+                         (and (emacsos-sms-chat--mms-peers number)
+                              (stringp sender)
+                              (string-match-p "\\`+[1-9][0-9]\\{4,14\\}\\'" sender)))
                      (stringp body) (not (string-match-p "\0" body))
                      (or (and (equal direction "incoming") (equal status "received"))
                          (and (equal direction "outgoing") (member status '("sent" "not_sent" "unknown")))))
           (error "Invalid archive record"))))
     (dolist (row rows)
-      (let ((id (alist-get 'id row)) (number (alist-get 'number row))
+      (let ((id (alist-get 'id row)) (number (emacsos-sms-chat--history-number row))
             (body (alist-get 'text row)) (direction (alist-get 'direction row))
             (status (alist-get 'status row)))
         (let* ((existing (emacsos-sms-chat--find-id id))
                (record (or existing (make-emacsos-sms-chat-record
-                                     :id id :number number :body body
+                                     :id id :number number :body body :sender (alist-get 'sender row)
+                                     :replyable (eq (alist-get 'replyable row) t)
                                      :direction (intern direction)
                                      :origin (if (equal direction "outgoing") 'local 'archive)))))
+          (when (emacsos-sms-chat--mms-peers number)
+            (setf (emacsos-sms-chat-record-replyable record)
+                  (eq (alist-get 'replyable row) t)))
           (cond
            ((and (memq emacsos-sms--state '(sending sent failed unknown))
                  (equal id emacsos-sms--attempt-id))
@@ -545,19 +612,25 @@ When QUIET is non-nil, leave rerendering to the caller."
             (setf (emacsos-sms-chat-record-state record)
                   (if (equal status "not_sent") 'failed (intern status)))))
           (push record incoming))))
-    ;; Preserve lifecycle-owned records and changes made after this reader
-    ;; started. A later fresh page can replace ordinary completed records.
+    ;; Preserve lifecycle ownership and edits newer than this reader. When
+    ;; SMS is unavailable, retain its cache before fresh rows so ordinary
+    ;; cached records are the first eviction candidates under view pressure.
     (dolist (record emacsos-sms-chat--records)
-      (when (and (or (emacsos-sms-chat--protected-p record)
-                     (and (integerp revision)
-                          (integerp (emacsos-sms-chat-record-revision record))
-                          (> (emacsos-sms-chat-record-revision record) revision)))
-                 (not (memq record incoming)))
-        (push record incoming)))
-    (setq emacsos-sms-chat--records (nreverse incoming))
+      (unless (memq record incoming)
+        (cond
+         ((or (emacsos-sms-chat--protected-p record)
+              (and (integerp revision)
+                   (integerp (emacsos-sms-chat-record-revision record))
+                   (> (emacsos-sms-chat-record-revision record) revision)))
+          (push record incoming))
+         ((and (eq (alist-get 'sms_unavailable value) t)
+               (not (emacsos-sms-chat--mms-peers (emacsos-sms-chat-record-number record))))
+          (push record cached-sms)))))
+    (setq emacsos-sms-chat--records (append (nreverse cached-sms) (nreverse incoming)))
     (if (emacsos-sms-chat--trim)
         (setq emacsos-sms-chat--refresh-state
-              (if (alist-get 'truncated value) "Local history (bounded view)" "Local history refreshed"))
+              (or (alist-get 'notice value)
+                  (if (alist-get 'truncated value) "Local history (bounded view)" "Local history refreshed")))
       (dolist (saved saved-values)
         (emacsos-sms-chat--restore-record (car saved) (cdr saved)))
       (setq emacsos-sms-chat--records saved-records
@@ -593,8 +666,11 @@ When QUIET is non-nil, leave rerendering to the caller."
         (emacsos-sms-chat-refresh)))))
 
 (defun emacsos-sms-chat-refresh ()
-  "Read the durable local SMS archive asynchronously, including offline."
+  "Read bounded local SMS and configured MMS history asynchronously."
   (interactive)
+  (emacsos-sms-chat--revoke-mms-replies)
+  (emacsos-sms-chat--rerender-all)
+  (let ((default-directory (if (emacsos-mms-history-p) "/" default-directory)))
   (emacsos-contacts-refresh)
   (if emacsos-sms-chat--refresh
       (setq emacsos-sms-chat--refresh-again t)
@@ -606,7 +682,9 @@ When QUIET is non-nil, leave rerendering to the caller."
                   (make-process
                    :name "emacsos-sms-history" :buffer buffer :noquery t
                    :connection-type 'pipe :coding 'utf-8-unix :sentinel #'ignore
-                   :command '("/usr/bin/doas" "-n" "/usr/local/sbin/emacsos-openrc-sms")
+                   :command (if (emacsos-mms-history-p)
+                                (list "/usr/bin/python3" "-I" emacsos-mms--helper)
+                              '("/usr/bin/doas" "-n" "/usr/local/sbin/emacsos-openrc-sms"))
                    :filter (lambda (proc text)
                              (when (buffer-live-p (process-buffer proc))
                                (let ((size (+ (or (process-get proc 'bytes) 0) (string-bytes text))))
@@ -622,12 +700,12 @@ When QUIET is non-nil, leave rerendering to the caller."
             (set-process-sentinel process #'emacsos-sms-chat--history-finished)
             (when (memq (process-status process) '(exit signal))
               (run-at-time 0 nil #'emacsos-sms-chat--history-finished process "finished"))
-            (run-at-time 5 nil (lambda () (when (process-live-p process) (delete-process process)))))
+            (run-at-time 15 nil (lambda () (when (process-live-p process) (delete-process process)))))
         (error
          (setq emacsos-sms-chat--refresh nil
                emacsos-sms-chat--refresh-state "Local history unavailable; tap Refresh")
          (when (process-live-p process) (delete-process process))
-         (when (buffer-live-p buffer) (kill-buffer buffer)))))))
+         (when (buffer-live-p buffer) (kill-buffer buffer))))))))
 
 (defun emacsos-sms-chat--on-lifecycle (event)
   "Join immutable outbound lifecycle EVENT into conversation state."

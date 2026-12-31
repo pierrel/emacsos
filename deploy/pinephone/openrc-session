@@ -23,6 +23,7 @@ dbus_address_file=
 probe_file=
 timer_pid=
 sms_pid=
+mms_pid=
 
 fail() {
     printf 'emacsos-openrc: %s\n' "$1" >&2
@@ -66,14 +67,14 @@ cleanup() {
     [ -z "$power_pid" ] || kill "$power_pid" 2>/dev/null || true
     [ -z "$idle_pid" ] || kill "$idle_pid" 2>/dev/null || true
     for pid in "$keyboard_pid" "$emacs_pid" "$sway_pid" \
-        "$pulse_pid" "$wireplumber_pid" "$pipewire_pid" "$dbus_pid"; do
+        "$pulse_pid" "$wireplumber_pid" "$pipewire_pid" "$mms_pid" "$dbus_pid"; do
         [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
     done
     attempt=0
     while [ "$attempt" -lt 30 ]; do
         alive=0
         for pid in "$keyboard_pid" "$emacs_pid" "$sway_pid" \
-            "$pulse_pid" "$wireplumber_pid" "$pipewire_pid" "$dbus_pid"; do
+            "$pulse_pid" "$wireplumber_pid" "$pipewire_pid" "$mms_pid" "$dbus_pid"; do
             [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null || alive=1
         done
         [ "$alive" -eq 0 ] && break
@@ -81,7 +82,7 @@ cleanup() {
         sleep 0.1
     done
     for pid in "$keyboard_pid" "$emacs_pid" "$sway_pid" \
-        "$pulse_pid" "$wireplumber_pid" "$pipewire_pid" "$dbus_pid"; do
+        "$pulse_pid" "$wireplumber_pid" "$pipewire_pid" "$mms_pid" "$dbus_pid"; do
         [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null ||
             kill -KILL "$pid" 2>/dev/null || true
         [ -z "$pid" ] || wait "$pid" 2>/dev/null || true
@@ -272,6 +273,11 @@ done
 grep -Fx ready "$power_ready" >/dev/null || fail 'power monitor did not become ready'
 rm -f -- "$power_ready"
 "$root/session-power" wake
+# MMS is opt-in and refuses the stock daemon; no automatic respawn on failure.
+if [ -f "$HOME/.config/emacsos/mms.json" ]; then
+    /usr/bin/python3 -I "$root/phone-mms.py" --daemon &
+    mms_pid=$!
+fi
 # Optional configured SMS transport shares the existing UI service cgroup.
 # The root helper captures local sends even while this network transport is off.
 if [ -f "$HOME/.config/emacsos/sms.json" ]; then

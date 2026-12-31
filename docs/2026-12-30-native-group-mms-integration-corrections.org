@@ -1,0 +1,55 @@
+#+title: Group MMS integration corrections
+
+* Problem and evidence
+
+Root's native guest test of candidate =b2a4a5f= reached the group and proposal,
+but a pointer-down event disarmed the confirmation before its second release.
+The deployed phone already has the small correction in =d2b4eac=; this candidate
+now includes that exact pointer dependency and its regressions. Completed drags
+still disarm. An invalid MMS restage also clears any existing confirmation.
+
+Integration review found that the helper could use an existing MMS daemon while
+its configuration was disabled. The helper now checks explicit enablement before
+service traffic. A disabled or unavailable service leaves the archive readable
+and unreplyable. Before MMS API calls, the captured unique D-Bus owner's user
+and process are checked against the root-owned installed executable and its
+transport-policy version. A different or old running executable is refused.
+The r7 package omits desktop autostart; the native session's explicit opt-in
+launcher owns startup. Stop the daemon/native session before changing its
+configuration; this change adds no service manager or configuration watcher.
+
+The guest also exposed inaccessible working directories as a launch boundary.
+MMS helper processes and MMS history reads now use the fixed local directory
+=/=, independent of an inaccessible, removed or remote calling buffer directory.
+Ordinary SMS keeps its existing launch path.
+
+An ordinary SMS sender beginning =mms:= previously collided with the group's
+internal prefix. Local MMS history now carries an affirmative =protocol=mms=
+field. Only those records decode to typed =(mms PEERS...)= conversation keys;
+SMS sender strings remain ordinary SMS, including exact textual lookalikes.
+The private SQLite key format is unchanged. Group buffer identity uses exact
+peer numbers, while contact labels remain decorative.
+
+A newest incoming text at the display byte boundary could exceed the view once
+its sender/status were added, hiding it and earlier rows. Such a message now
+shows an inert oversized-message marker while retaining the full local archive
+and earlier visible messages. MMS headings, result views and terminal reasons
+identify MMS without changing ordinary SMS labels.
+
+* Validation and remaining boundary
+
+Added checks cover disabled send/collection with no daemon calls, read-only
+history, rejection of an unreviewed serving executable, invalid restage,
+ordinary sender-prefix lookalikes, oversized rows and fixed local process cwd.
+The synthetic group receive/reopen/two-tap reply witness remains unchanged in
+intent. Root must repeat both real guest contexts against the reviewed successor
+before publication or physical installation. Carrier acceptance remains pending.
+
+* Historical supersessions
+
+This directly updates =2026-12-30-native-group-mms.org=, sections =Design= and
+=Operator setup and remaining acceptance=: group identity now requires the
+explicit local protocol field, daemon verification gates enabled MMS service operations,
+and package revision r7 omits desktop autostart. It adds integration corrections
+to the local UI and launch boundary. It does not establish a carrier exchange or
+supersede the earlier document's other limits.

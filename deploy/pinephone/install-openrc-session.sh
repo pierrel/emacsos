@@ -111,7 +111,7 @@ scp -q "$@" \
     "$repo_dir/emacsos-assist.el" \
     "$repo_dir/network.el" \
     "$repo_dir/phone-call.el" \
-    "$repo_dir/phone-sms.el" \
+    "$repo_dir/phone-mms.el" "$repo_dir/phone-mms.py" "$repo_dir/phone-sms.el" \
     "$repo_dir/phone-sms-chat.el" "$repo_dir/phone-notifications.el" "$repo_dir/phone-assist-notifications.el" \
     "$repo_dir/swipe-learning.el" \
     "$repo_dir/EMACSOS-COMMANDS.org" \

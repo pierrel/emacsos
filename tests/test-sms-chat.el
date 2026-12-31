@@ -4,6 +4,7 @@
 (require 'cl-lib)
 (require 'phone-sms-chat)
 
+
 (defvar test-sms-chat--window-buffer nil)
 (defvar emacsos--btn-gap 1)
 (defvar emacsos--btn-label-scale 1)
@@ -23,6 +24,8 @@
          (emacsos-call--owner-generation 3)
          (emacsos-sms--state nil)
          (emacsos-sms--number nil)
+         (emacsos-sms--recipients nil)
+         (emacsos-mms-operation-function nil)
          (emacsos-sms--body nil)
          (emacsos-sms--context nil)
          (emacsos-sms--detail nil)
@@ -52,6 +55,7 @@
            (progn ,@body)
          (dolist (buffer (buffer-list))
            (when (or (string-prefix-p "*SMS " (buffer-name buffer))
+                     (string-prefix-p "*MMS " (buffer-name buffer))
                      (member (buffer-name buffer)
                              '("*SMS*" "*SMS conversations*" "test-sms-home")))
              (kill-buffer buffer)))))))
@@ -677,3 +681,130 @@
         (emacsos-sms-chat--rerender-all)
         (should (equal emacsos-sms--proposal-id identity))
         (should (equal emacsos-sms--number "+12025550123"))))))
+
+(ert-deftest emacsos-mms-sender-prefix-is-ordinary-sms-without-protocol ()
+  (test-sms-chat--with-state
+   (emacsos-sms-chat--apply-history
+    '((messages . (((id . "ordinary") (number . "mms:Info") (text . "ordinary SMS")
+                    (direction . "incoming") (status . "received"))
+                   ((id . "lookalike") (number . "mms:+12025550101,+12025550102")
+                    (text . "SMS lookalike") (direction . "incoming") (status . "received"))
+                   ((id . "group") (protocol . "mms") (number . "mms:+12025550101,+12025550102")
+                    (sender . "+12025550101") (replyable . t) (text . "actual group")
+                    (direction . "incoming") (status . "received")))) (truncated)))
+   (should (= (length emacsos-sms-chat--records) 3))
+   (should (= (length (emacsos-sms-chat--records-for "mms:+12025550101,+12025550102")) 1))
+   (should (= (length (emacsos-sms-chat--records-for '(mms "+12025550101" "+12025550102"))) 1))
+   (should-not (emacsos-sms-chat--mms-peers "mms:+12025550101,+12025550102"))))
+
+(ert-deftest emacsos-mms-oversized-body-keeps-marker-and-earlier-message ()
+  (test-sms-chat--with-state
+   (let ((key '(mms "+12025550101" "+12025550102")))
+     (dolist (body (list "earlier group text" (make-string 65536 ?x)))
+       (emacsos-sms-chat--admit
+        (make-emacsos-sms-chat-record :number key :body body :sender "+12025550101"
+                                      :direction 'incoming :state 'received :origin 'archive)))
+     (with-current-buffer (emacsos-sms-chat-open key)
+       (should (string-match-p "earlier group text" (buffer-string)))
+       (should (string-match-p "Message too large for this view" (buffer-string)))
+       (should-not (string-match-p "SMS MMS group" (buffer-string)))))))
+
+(ert-deftest emacsos-mms-processes-use-a-fixed-local-directory ()
+  (test-sms-chat--with-state
+   (let ((default-directory "/ssh:inaccessible.invalid:/gone/") seen)
+     (cl-letf (((symbol-function 'emacsos-mms-configured-p) (lambda () t))
+               ((symbol-function 'emacsos-mms-history-p) (lambda () t))
+               ((symbol-function 'emacsos-contacts-refresh) #'ignore)
+               ((symbol-function 'make-process)
+                (lambda (&rest _)
+                  (push default-directory seen)
+                  (error "synthetic launch failure"))))
+       (emacsos-mms-operation '("+12025550101") "hello" #'ignore)
+       (emacsos-sms-chat-refresh)
+       (should (equal seen '("/" "/")))
+       (should (equal default-directory "/ssh:inaccessible.invalid:/gone/"))))))
+
+(ert-deftest emacsos-mms-refresh-revokes-omitted-protected-and-reverifies-current ()
+  (test-sms-chat--with-state
+   (let* ((key '(mms "+12025550101" "+12025550102"))
+          (old (make-emacsos-sms-chat-record :id "old" :number key :body "pending"
+                  :sender "+12025550100" :direction 'outgoing :origin 'local
+                  :state 'unknown :replyable t))
+          (row '((id . "fresh") (protocol . "mms")
+                 (number . "mms:+12025550101,+12025550102")
+                 (sender . "+12025550101") (replyable . t) (text . "hello")
+                 (direction . "incoming") (status . "received"))))
+     (setq emacsos-sms-chat--records (list old))
+     (emacsos-sms-chat--apply-history '((messages) (truncated . t)
+                                      (notice . "MMS unavailable")))
+     (should (memq old emacsos-sms-chat--records))
+     (should-not (emacsos-sms-chat-record-replyable old))
+     (with-current-buffer (emacsos-sms-chat-open key)
+       (goto-char (point-max)) (insert "retained draft")
+       (emacsos-sms-chat-send)
+       (should-not emacsos-sms--state)
+       (should (equal (emacsos-sms-chat--draft) "retained draft")))
+     (emacsos-sms-chat--apply-history `((messages . (,row)) (truncated)))
+     (should (emacsos-sms-chat-record-replyable (emacsos-sms-chat--find-id "fresh")))
+     (should-not (emacsos-sms-chat-record-replyable old))
+     ;; A failed launch must revoke permissions even without a returned page.
+     (cl-letf (((symbol-function 'emacsos-contacts-refresh) #'ignore)
+               ((symbol-function 'make-process) (lambda (&rest _) (error "unavailable"))))
+       (emacsos-sms-chat-refresh))
+     (should-not (seq-some #'emacsos-sms-chat-record-replyable emacsos-sms-chat--records))
+     ;; A failed merge may restore retained records, but never stale permission.
+     (setf (emacsos-sms-chat-record-replyable old) t)
+     (cl-letf (((symbol-function 'emacsos-sms-chat--trim) (lambda () nil)))
+       (emacsos-sms-chat--apply-history `((messages . (,row)) (truncated))))
+     (should-not (emacsos-sms-chat-record-replyable old)))))
+
+(ert-deftest emacsos-mms-unavailable-sms-retains-cache-and-healthy-empty-is-authoritative ()
+  (test-sms-chat--with-state
+   (let* ((sms (make-emacsos-sms-chat-record :id "sms" :number "+12025550103"
+                :body "cached SMS" :direction 'incoming :state 'received :origin 'archive))
+          (row '((id . "mms") (protocol . "mms")
+                 (number . "mms:+12025550101,+12025550102") (sender . "+12025550101")
+                 (text . "local MMS") (direction . "incoming") (status . "received"))))
+     (setq emacsos-sms-chat--records (list sms))
+     (let ((buffer (emacsos-sms-chat-open "+12025550103")))
+       (with-current-buffer buffer (goto-char (point-max)) (insert "keep draft"))
+       (emacsos-sms-chat--apply-history
+        `((messages . (,row)) (truncated) (sms_unavailable . t) (notice . "SMS history unavailable.")))
+       (should (eq sms (emacsos-sms-chat--find-id "sms")))
+       (should (emacsos-sms-chat--find-id "mms"))
+       (with-current-buffer buffer (should (equal (emacsos-sms-chat--draft) "keep draft")))
+       (emacsos-sms-chat--apply-history '((messages) (truncated)))
+       (should-not emacsos-sms-chat--records)
+       (with-current-buffer buffer (should (equal (emacsos-sms-chat--draft) "keep draft")))))))
+
+(ert-deftest emacsos-mms-unavailable-sms-cache-obeys-count-and-byte-bounds ()
+  (dolist (budget '(count bytes))
+    (test-sms-chat--with-state
+     (let* ((emacsos-sms-chat--max-records (if (eq budget 'count) 2 100))
+            (emacsos-sms-chat--max-body-bytes (if (eq budget 'bytes) 20 (* 128 1024)))
+            (cached (make-emacsos-sms-chat-record :id "cached" :number "+12025550103"
+                      :body "0123456789abcde" :direction 'incoming :state 'received :origin 'archive))
+            (protected (make-emacsos-sms-chat-record :id "protected" :number "+12025550104"
+                         :body "p" :direction 'outgoing :state 'unknown :origin 'local))
+            (row '((id . "fresh") (protocol . "mms")
+                   (number . "mms:+12025550101,+12025550102") (sender . "+12025550101")
+                   (text . "new message") (direction . "incoming") (status . "received"))))
+       (setq emacsos-sms-chat--records (list cached protected))
+       (emacsos-sms-chat--apply-history
+        `((messages . (,row)) (truncated) (sms_unavailable . t)))
+       (should-not (emacsos-sms-chat--find-id "cached"))
+       (should (eq protected (emacsos-sms-chat--find-id "protected")))
+       (should (emacsos-sms-chat--find-id "fresh"))
+       (should-not (emacsos-sms-chat--over-budget-p))))))
+
+(ert-deftest emacsos-mms-unavailable-sms-preserves-newer-revision-priority ()
+  (test-sms-chat--with-state
+   (let* ((emacsos-sms-chat--max-records 1)
+          (newer (make-emacsos-sms-chat-record :id "newer" :number "+12025550103"
+                   :body "edited after read" :direction 'incoming :state 'received
+                   :origin 'archive :revision 2)))
+     (setq emacsos-sms-chat--records (list newer))
+     (emacsos-sms-chat--apply-history
+      `((messages . (,(test-sms-chat--history-row "snapshot" "incoming" "received")))
+        (truncated) (sms_unavailable . t)) 1)
+     (should (equal emacsos-sms-chat--records (list newer))))))
