@@ -207,6 +207,16 @@ automatic blank. Manual blanking does not start a separate 120-second timer. USB
 after a veto does not retry until fresh seat activity starts another idle
 period. A refused suspend stays dark with trusted wake input active.
 
+Optional [[file:docs/deep-wake-code-review.org][deep-wake code protection]] requires a physical-button sequence only
+after confirmed deep sleep. Ordinary blank wake keeps its existing behavior.
+Locked incoming calls expose only answer, decline and hang-up, then return to
+dark locked output. =M-x emacsos-set-wake-code= captures the sequence twice;
+=emacsos-wake-code-status= checks activation and =emacsos-remove-wake-code=
+removes it after unlocked physical confirmation. First enrollment requires a
+safe UI restart and temporarily prevents deep sleep. Verify authenticated
+administrative recovery before physically enabling it. See the linked guide
+for the pinned GTK Session Lock dependency and hardware qualification limits.
+
 The native sleep job waits for ModemManager and eg25-manager delay inhibitors,
 then runs one fixed synchronous policy helper. The live input monitor owns
 its own trusted wake registrations; the helper does not import or retain them.

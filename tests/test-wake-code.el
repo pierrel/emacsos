@@ -1,0 +1,35 @@
+;;; test-wake-code.el --- private physical setup client checks -*- lexical-binding: t; -*-
+
+(require 'ert)
+(require 'cl-lib)
+(require 'phone-wake-code)
+
+(ert-deftest emacsos-wake-code-setup-sends-only-operation-and-length ()
+  (let ((emacsos-wake-code-process nil) arguments input)
+    (unwind-protect
+        (cl-letf (((symbol-function 'make-process)
+                   (lambda (&rest args) (setq arguments args) 'fixture-process))
+                  ((symbol-function 'process-send-string)
+                   (lambda (_process text) (setq input text)))
+                  ((symbol-function 'pop-to-buffer) #'ignore))
+          (emacsos-set-wake-code 3)
+          (should (equal (plist-get arguments :command)
+                         '("/usr/bin/doas" "-n" "/usr/local/sbin/emacsos-openrc-suspend" "settings")))
+          (should (equal (json-parse-string input :object-type 'alist)
+                         '((operation . "enroll") (length . 3)))))
+      (when (get-buffer "*wake-code*") (kill-buffer "*wake-code*")))))
+
+(ert-deftest emacsos-wake-code-invalid-length-does-not-launch-root-helper ()
+  (let ((emacsos-wake-code-process nil) launched)
+    (cl-letf (((symbol-function 'make-process) (lambda (&rest _) (setq launched t))))
+      (should-error (emacsos-set-wake-code 0) :type 'user-error)
+      (should-error (emacsos-set-wake-code 33) :type 'user-error)
+      (should-not launched))))
+
+(ert-deftest emacsos-wake-code-cancel-sends-only-cancellation ()
+  (let ((emacsos-wake-code-process 'fixture-process) sent)
+    (cl-letf (((symbol-function 'process-live-p) (lambda (_) t))
+              ((symbol-function 'process-send-string)
+               (lambda (_process text) (setq sent text))))
+      (emacsos-wake-code-cancel)
+      (should (equal sent "cancel\n")))))

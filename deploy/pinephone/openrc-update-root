@@ -18,7 +18,7 @@ lock=/run/emacsos-openrc-install.lock
 boot_lock=/run/emacsos-openrc-boot-mode.lock
 wvkbd_legacy_lock=/run/wvkbd-emacos-install.lock
 wvkbd_lock=/run/wvkbd-emacsos-install.lock
-manifest_hash=ff55d53c23887dcfe13047b742954413b15d16b5334d03cd01c95cab19644269
+manifest_hash=9f52153d3afc30ad2d2ac43e4a30eed8a1869e2d76b001176bbb579e1503cc44
 mutating=0
 committed=0
 restart_only=0
@@ -31,6 +31,12 @@ keyboard_notice_dir_created=0
 bootstrap_helper_replaced=0
 service_cgroup=/sys/fs/cgroup/openrc.emacsos-ui
 backup_pairs='
+deep-wake-code.py:/usr/local/share/emacsos-openrc/deep-wake-code.py
+deep-wake-state.py:/usr/local/share/emacsos-openrc/deep-wake-state.py
+deep-wake-owner.py:/usr/local/share/emacsos-openrc/deep-wake-owner.py
+deep-wake-settings.py:/usr/local/share/emacsos-openrc/deep-wake-settings.py
+phone-lock-screen.py:/usr/local/share/emacsos-openrc/phone-lock-screen.py
+phone-wake-code.el:/usr/local/share/emacsos-openrc/phone-wake-code.el
 inter.ttf:/usr/local/share/emacsos-openrc/inter.ttf
 inter-OFL.txt:/usr/local/share/emacsos-openrc/inter-OFL.txt
 jetbrains-mono.ttf:/usr/local/share/emacsos-openrc/jetbrains-mono.ttf
@@ -608,6 +614,12 @@ cleanup() {
                 /usr/local/share/emacsos-openrc/emacsos-assist.el 0644
             restore_file network.el /usr/local/share/emacsos-openrc/network.el 0644
             restore_file phone-call.el /usr/local/share/emacsos-openrc/phone-call.el 0644
+            restore_file deep-wake-code.py /usr/local/share/emacsos-openrc/deep-wake-code.py 0644
+            restore_file deep-wake-state.py /usr/local/share/emacsos-openrc/deep-wake-state.py 0644
+            restore_file deep-wake-owner.py /usr/local/share/emacsos-openrc/deep-wake-owner.py 0644
+            restore_file deep-wake-settings.py /usr/local/share/emacsos-openrc/deep-wake-settings.py 0644
+            restore_file phone-lock-screen.py /usr/local/share/emacsos-openrc/phone-lock-screen.py 0644
+            restore_file phone-wake-code.el /usr/local/share/emacsos-openrc/phone-wake-code.el 0644
             restore_file phone-sms.el /usr/local/share/emacsos-openrc/phone-sms.el 0644
             restore_file phone-sms-chat.el /usr/local/share/emacsos-openrc/phone-sms-chat.el 0644
             restore_file phone-notifications.el /usr/local/share/emacsos-openrc/phone-notifications.el 0644
@@ -747,7 +759,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
     [ -e "$path" ] || [ -L "$path" ] || continue
     name=${path##*/}
     case $name in
-        openrc-runtime|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
+        deep-wake-code.py|deep-wake-state.py|deep-wake-owner.py|deep-wake-settings.py|phone-lock-screen.py|phone-wake-code.el|openrc-runtime|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
         *) fail "unexpected staged file: $name" ;;
     esac
     [ -f "$path" ] && [ ! -L "$path" ] || fail "unsafe staged file: $name"
@@ -761,7 +773,7 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
         fail "oversized staged file: $name"
     count=$((count + 1))
 done
-[ "$count" -eq 55 ] || fail 'staging directory is incomplete'
+[ "$count" -eq 61 ] || fail 'staging directory is incomplete'
 
 for directory in /etc/wireplumber /etc/wireplumber/wireplumber.conf.d; do
     if [ -e "$directory" ] || [ -L "$directory" ]; then
@@ -779,7 +791,7 @@ legacy_assist_module || true
 snapshot=$(mktemp -d /var/tmp/emacsos-openrc-update.XXXXXX)
 chown root:root "$snapshot"
 chmod 0700 "$snapshot"
-for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
+for name in deep-wake-code.py deep-wake-state.py deep-wake-owner.py deep-wake-settings.py phone-lock-screen.py phone-wake-code.el openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbrains-mono.ttf jetbrains-mono-OFL.txt phone-fonts.conf openrc-init.el dtach-shell.el dtach-shell-init.el openrc-sway.config openrc-wireplumber.conf \
     openrc-session openrc-session-power openrc-power-monitor openrc-process-group emacsos-wvkbd-launch \
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \

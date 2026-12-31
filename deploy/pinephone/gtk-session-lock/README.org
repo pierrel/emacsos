@@ -1,0 +1,28 @@
+* GTK Session Lock dependency
+
+The wake-code call surface uses GTK3 and =GtkSessionLock= introspection API 0.1,
+provided by the library version 0.2.0. The pinned source is upstream commit
+=b9ddb2792b613d14622acada73c64f16a2635b40=. Build the APKBUILD against the
+phone's own Alpine base and architecture and install the resulting local APK
+through the normal authenticated package operation. Do not add an edge or
+testing repository to the live phone. The Python UI also needs =py3-gobject3=.
+
+The source archive SHA512 is pinned in APKBUILD. A disposable Alpine 3.22
+virtual-phone image with Sway 1.10.1 built this source with Meson,
+=-Dvapi=false --prefix=/usr= and GTK3/GObject introspection development
+dependencies. The separate lock prototype was exercised on its real
+compositor: call controls, app/keyboard isolation, normal release and abandoned
+lock takeover. The APKBUILD also passed a clean Alpine 3.22 x86_64 build and
+offline installation into a fresh virtual-phone container. Its main package
+retains the native library and =GtkSessionLock-0.1.typelib=; headers and
+pkg-config metadata are split into the development subpackage. Main runtime
+dependencies include GTK3 and Python GObject bindings without build tools.
+The library was imported with explicit GDK3/GTK3/GtkSessionLock0.1 versions.
+A separate emulated aarch64 Alpine 3.22.8 build passed APK verification,
+offline installation, typelib import and AArch64 ELF inspection. The physical
+phone uses Alpine 3.22.5; installation and operation there remain untested.
+
+Before activation, verify the installed typelib and native library by running
+the lock client in both isolated and current-live-composition virtual phones.
+Enabling must additionally wait for authenticated physical recovery, actual
+deep-sleep/wake and button/LED proofs. No user code is included in this package.

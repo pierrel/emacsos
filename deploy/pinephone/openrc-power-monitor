@@ -8,7 +8,9 @@ import os
 from pathlib import Path
 import pwd
 import re
+import runpy
 import select
+import signal
 import stat
 import struct
 import subprocess
@@ -24,6 +26,7 @@ MODEM = Path('/sys/devices/platform/soc/1c1b000.usb')
 CALL = '/usr/local/sbin/emacsos-openrc-call'
 WAKEUP = 1 << 29
 EVENT = struct.Struct('@llHHi')
+WAKE_ROOT = Path('/usr/local/share/emacsos-openrc')
 
 
 def fail(message):
@@ -121,7 +124,7 @@ def provider_check():
         fail('native provider changed during dependency validation')
 
 
-def locked_file(path, uid, create=False):
+def locked_file(path, uid, create=False, blocking=False):
     flags = os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
     fd = os.open(path, flags | (os.O_CREAT if create else 0), 0o600)
     try:
@@ -129,7 +132,7 @@ def locked_file(path, uid, create=False):
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != uid
                 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
             raise ValueError('unsafe power lock')
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
         current = os.stat(path, follow_symlinks=False)
         if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
             raise ValueError('power lock was replaced')
@@ -197,22 +200,26 @@ def entry():
 
         # Child queries never inherit our call/display locks. The live input
         # monitor owns its own wake registrations; this helper does not import them.
-        count = subprocess.check_output([
-            '/usr/bin/timeout', '-s', 'TERM', '-k', '1', '2',
-            '/bin/sed', '-n', '1p', str(POWER_SYSFS / 'wakeup_count')],
-            stderr=subprocess.DEVNULL, close_fds=True).strip()
-        if len(count) > 32 or not count.isdigit():
-            raise ValueError('invalid wakeup counter')
-        if subprocess.run([CALL, 'idle-check'], stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL, close_fds=True).returncode:
-            raise ValueError('call state is active or unknown')
-        (POWER_SYSFS / 'wakeup_count').write_bytes(count + b'\n')
-        if external_power():
-            raise ValueError('external power arrived')
-        # The actual writer owns both locks until this kernel operation returns.
-        with (POWER_SYSFS / 'state').open('wb', buffering=0) as state:
-            if state.write(b'mem\n') != 4:
-                raise OSError('short suspend write')
+        with runpy.run_path(str(WAKE_ROOT / 'deep-wake-state.py'))['native_sleep']() as entering:
+            # Prepare lock/input ownership before taking the final kernel
+            # wake snapshot. Preparatory events cannot stale its handshake.
+            count = subprocess.check_output([
+                '/usr/bin/timeout', '-s', 'TERM', '-k', '1', '2',
+                '/bin/sed', '-n', '1p', str(POWER_SYSFS / 'wakeup_count')],
+                stderr=subprocess.DEVNULL, close_fds=True).strip()
+            if len(count) > 32 or not count.isdigit():
+                raise ValueError('invalid wakeup counter')
+            if subprocess.run([CALL, 'idle-check'], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, close_fds=True).returncode:
+                raise ValueError('call state is active or unknown')
+            (POWER_SYSFS / 'wakeup_count').write_bytes(count + b'\n')
+            if external_power():
+                raise ValueError('external power arrived')
+            # The actual writer owns both locks through the kernel operation.
+            with (POWER_SYSFS / 'state').open('wb', buffering=0) as state:
+                entering()
+                if state.write(b'mem\n') != 4:
+                    raise OSError('short suspend write')
         syslog.syslog(syslog.LOG_INFO, 'emacsos-suspend: kernel request returned')
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         # Upstream falls back on helper failure. Expected admission refusals
@@ -221,6 +228,47 @@ def entry():
     finally:
         for fd in reversed(locks):
             os.close(fd)
+
+
+def configured_monitor(guard, inputs, user, extra_events=None):
+    """A signalable UI-user parent owns the configured root child's lifetime."""
+    read_end, write_end = os.pipe2(os.O_CLOEXEC)
+    child = os.fork()
+    if child == 0:
+        os.close(write_end)
+        try:
+            # Monotonic input timestamps preserve the real arming instant even
+            # when the native writer resumes before queued input is delivered.
+            for fd in inputs:
+                fcntl.ioctl(fd, 0x400445a0, struct.pack('i', 1))
+            owner = runpy.run_path(str(WAKE_ROOT / 'deep-wake-owner.py'))['Owner'](guard, inputs, user, extra_events)
+            owner.run(read_end)
+        except BaseException:
+            os._exit(1)
+        os._exit(0)
+    os.close(read_end)
+    for fd in inputs:
+        os.close(fd)
+    for fd in extra_events or {}:
+        os.close(fd)
+    guard.close()
+    os.initgroups(user.pw_name, user.pw_gid)
+    os.setresgid(user.pw_gid, user.pw_gid, user.pw_gid)
+    os.setresuid(user.pw_uid, user.pw_uid, user.pw_uid)
+    closed = False
+    def stop(_signal, _frame):
+        nonlocal closed
+        if not closed:
+            os.close(write_end)
+            closed = True
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(signum, stop)
+    try:
+        _, status = os.waitpid(child, 0)
+    finally:
+        stop(None, None)
+    if status:
+        raise SystemExit(1)
 
 
 def main():
@@ -254,6 +302,10 @@ def main():
     if found != set(INPUTS):
         fail('required wake input is absent')
     user = pwd.getpwnam('emacsos-lab')
+    wake_state = runpy.run_path(str(WAKE_ROOT / 'deep-wake-state.py'))
+    if wake_state['configuration']() is not None or (wake_state['DIRECTORY'] / 'state').exists():
+        configured_monitor(guard, inputs, user)
+        return
     os.initgroups(user.pw_name, user.pw_gid)
     os.setresgid(user.pw_gid, user.pw_gid, user.pw_gid)
     os.setresuid(user.pw_uid, user.pw_uid, user.pw_uid)

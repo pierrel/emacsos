@@ -1,0 +1,231 @@
+#+TITLE: Deep-wake code and restricted call surface
+
+* Goal and current evidence
+
+After an actual completed deep sleep, the phone needs a silent physical-button
+code. Ordinary blanking, failed suspend and vetoes must retain ordinary wake.
+All three buttons are code symbols. The arming Wake press is excluded; after
+its release a fresh short Wake press counts without extending the five seconds.
+Incoming calls must offer answer, decline and hang-up while other apps remain
+inaccessible. No code or default sequence is shipped.
+
+The existing call buffer shares Emacs with ordinary apps and includes Back.
+Hiding that button would leave global commands, keyboard and app switching.
+The requested call exception therefore needs a compositor session lock.
+
+Current prototype is [[file:../deploy/pinephone/phone-lock-screen.py][a separate Python lock client]] over GTK Session Lock.
+It renders only black or generic incoming/active call controls, with no caller
+identity, app data, password entry or keyboard. It accepts a private inherited
+parent pipe and emits action requests tagged with the parent's generation.
+Its controls do not authenticate or unlock. Only the parent release command
+does so. Parent EOF, invalid control input or client death never sends release.
+Prototype compositor acquisition and recovery were proved as described below;
+physical behavior and qualification of the current complete candidate remain pending.
+
+* Real guest prototype check
+
+Use synthetic application content, separate from personal state. This is not
+the physical-phone activation procedure and must never use real credentials.
+Follow [[file:../deploy/virtual-phone/README.md][the normal guest SSH/QMP/VNC workflow]]. Required runtime libraries are GTK3,
+Python GObject Introspection, and GtkSessionLock 0.1 typelib/native library.
+Choose a package built for the guest base rather than mixing Alpine branches.
+
+1. Open the ordinary synthetic application and its on-screen keyboard.
+2. Start =python3 tests/phone-lock-screen-fixture.py= inside the graphical
+   session, stdin attached to a private fixture FIFO kept open by the test
+   controller. Capture stdout and screenshots. Wait for ={\"event\":\"locked\"}=.
+3. Through normal touch and keyboard input try app switching, Emacs buffer
+   commands, Escape and the on-screen keyboard. Only black may be displayed.
+4. Feed ={\"screen\":\"incoming\",\"generation\":1}= as one line. Wait for
+   =painted= with that generation. Answer requires two taps. The synthetic
+   parent responds with the active surface; Hang up requires two taps and
+   returns black. The compositor lock must remain throughout.
+5. Repeat incoming with a new generation; Decline returns black. Simulate a
+   missed call and caller hang-up by sending blank with a new generation.
+   No underlying application frame or keyboard may appear.
+   After arming Answer or Hang up, tap the label or black background, or press
+   a keyboard key. The next action tap must arm confirmation again, while two
+   consecutive action taps must still work.
+6. Kill the client while locked. The compositor must retain a locked surface
+   or solid color, and ordinary input must remain unavailable. Recover this
+   disposable guest through existing authenticated administrative access.
+7. In a separate normal-release run only, send ={\"screen\":\"release\"}= from
+   the synthetic parent. Observe =released= and the underlying application.
+
+This fixture is test-only and models call success. It does not establish real
+call identity fencing, audio, physical button capture, sleep classification,
+private enrollment or authenticated recovery. Both isolated and current-live
+composition guests remain required before publication or deployment.
+
+* Implemented integration and remaining qualification
+
+The privileged owner acknowledges the compositor lock before restricted
+display-on and retains it across calls. Call end blanks output while the lock
+remains. Sending release immediately invalidates that acknowledgment; a new
+suspend cannot reuse a still-live client whose release is queued.
+Failure to write release enters the existing failed-owner supervision path
+and releases input grabs; it does not claim successful compositor unlock.
+It captures physical evdev input, drains a bounded available batch across input
+queues, merges it by event time and verifies the whole fixed-length entry.
+Incoming calls cancel an unfinished entry; call actions are fenced to
+the current owner, path, generation and state. A delayed blank callback cannot
+erase a successor call's controls.
+Release clears the call cache and surface and advances a separate snapshot
+epoch, so an old callback cannot repopulate a new session or alter its query
+bookkeeping. New incoming-call state still interrupts entry normally.
+Entry from an illuminated call surface waits
+for confirmed output-off. The internal consumed F24 key rearms ordinary idle
+policy because grabbed physical keys no longer reach the seat; no raw code is
+injected into Emacs or ordinary clients.
+
+The native writer records pending evidence before entry, owns call/display
+locks through the actual write and pairs the deep success counter with strictly
+nonoverlapping monotonic/boottime offset brackets. A request, pending record,
+veto, failed write or success without suspended-time evidence is insufficient.
+After the final wakeup-count handshake and checks, the writer persists an
+integer monotonic-nanosecond input cutoff immediately before writing =mem=.
+Input in the remaining gap must invalidate the mandatory kernel handshake.
+Only a resolved locked record supplies that cutoff; normal and dead-writer
+resolution retain it. Both queued and later-drained packets at or before it
+are discarded, and old button/arming state is reset. A genuine post-entry
+Wake still arms entry and is excluded from the code. Legacy per-boot records
+without a cutoff discard the existing backlog and require a fresh retry.
+This establishes suspended time on a successful deep path, not electrical
+residency. A dead writer's pidfd triggers locked reconciliation. A dead GTK
+client causes output-off and one replacement attempt; failure stays locked
+without a retry loop. A new deliberate physical attempt can request recovery.
+
+Sessions configured at startup retain the minimal privileged child until that
+session ends, including after code removal. Unconfigured startup uses the
+ordinary unprivileged monitor. The configured child's signalable
+UI-user parent closes all input copies after fork and owns a private lifeline;
+parent death closes it, the child drains bounded jobs and exits without unlock.
+GTK, Sway and application clients run as the UI user. Root modules are installed
+from the verified payload and loaded by absolute paths with Python isolated
+mode. The root-only Unix control socket and state live outside user-owned UI
+runtime. The verified root-owned state directory is explicitly =0711= even
+under the root wrapper's =077= umask: the UI user can stat the known lock marker
+without listing the directory, reading its =0600= files, changing entries or
+connecting to the =0600= control socket. No network listener or master code is added.
+
+Ordinary wake requests during a lock leave output unchanged: they cannot light
+a dark entry or blank the owner's restricted call surface. Extra charging
+descriptors retain their own error
+handlers, including netlink overflow rebaselining; evdev errors still fail closed.
+
+* Private setup, activation and recovery
+
+Use =M-x emacsos-set-wake-code= and choose a length from 1 to 32. The helper
+refuses ordinary changes while locked. While unlocked, release existing held
+buttons, hold both volume buttons for two seconds, release, then enter the
+chosen sequence twice. All three buttons are symbols, including Wake first,
+last or consecutively. Emacs receives only masked progress. Cancel is a
+tappable buffer button. The stored file is root-private salted scrypt verifier
+data; no actual code or default unlock sequence is shipped or logged.
+
+First enrollment says *saved, not active until UI restart*. Preserve drafts
+before an ordinary safe UI restart; no restart is forced. Until then ordinary
+blank wake still opens the phone and deep sleep is temporarily refused, with
+the corresponding battery cost. =M-x emacsos-wake-code-status= distinguishes
+disabled, saved/pending restart, active and locked states. Changes/removal with
+an owner already running use the same protected physical flow. Use
+=M-x emacsos-remove-wake-code= to remove after fresh physical confirmation.
+
+After a real deep resume, the first deliberate Wake press starts the dark
+five-second window and is excluded from the sequence. Release it before fresh
+code presses. Repeats, duplicate down events and keys pressed during the arming
+hold never count. Wrong full entry or expiry disarms entry and gives one short
+red pulse when the indicator is idle and available. Active warning ownership
+is preserved. A fresh Wake press starts another attempt; there is no cooldown
+or lockout. Emergency hardware long-hold remains independent of evdev capture.
+
+An authenticated administrator can run
+=/usr/local/sbin/emacsos-openrc-suspend admin-disable=, with no old code.
+With an available owner, this removes configuration/lock state and releases
+the display. With an unavailable owner, it first obtains the singleton and
+display locks, clears pending state/configuration, and reports that an
+authenticated UI restart is required to recover display access. Preserve any
+recoverable drafts before that restart. The administrative command is not in
+the UI user's doas allowlist.
+
+For a new code while locked, authenticated root runs
+=/usr/local/sbin/emacsos-openrc-suspend admin-change=, enters a nonsecret JSON
+request ={"operation":"enroll","length":N}=, keeps that terminal open and
+captures the new physical sequence twice. The old code is not needed. With an
+available owner the phone remains locked until the new code is entered normally.
+If the owner is absent or the control socket refuses connection, standalone capture saves the new
+code while preserving the lock; preserve recoverable drafts and perform an
+authenticated UI restart before normal entry. Ordinary enrollment after code
+removal and a safe UI restart uses the same singleton-protected standalone
+capture even if a stale socket remains. Closing the terminal or Cancel aborts
+unfinished capture.
+
+Saving or removing waits for this capture's own display/activity work to end.
+The configured owner keeps processing events and permits cancellation while
+the save is queued, then rechecks the original request and locked state. The
+owner also refuses queued commits after teardown begins. The
+standalone helper waits for its bounded activity child, then rechecks Cancel
+and lock state. Code symbols stay inside the root capture/commit closure.
+
+Before enabling on a physical phone, verify the existing authenticated admin
+route after a dark physical wake and test this recovery while locked. If SSH
+does not return after wake, use an already established, authenticated wired
+console/recovery route. Do not invent one from an unreachable SSH result.
+Activation remains pending until an actual usable recovery path is proved and
+the user privately chooses a code. This is a local wake/session guard, not a
+boot/login, disk-encryption, root-operator or physical-tamper boundary. A full
+reboot does not preserve the per-boot resume lock.
+
+* Evidence and precise limits
+
+The standalone lock-client snapshot =8994e8c3= was exercised on real Sway
+1.10.1 in an exact-live-source virtual phone with the locally built GTK Session
+Lock dependency. It retained black/restricted surfaces against app switching,
+Escape, Emacs buffer commands and keyboard-region taps. Answer, decline,
+hang-up, missed call and caller end preserved the lock. SIGKILL produced Sway's
+solid red abandoned-lock fallback, never an app; a replacement client took
+over and could release it after administrative authorization.
+
+Owner fixture snapshot =ae83ecba= then passed bare-root launch with explicit
+validated user graphical environment, ordinary blank/veto wake, modeled deep
+sleep, wrong entry, expiry, correct retry, writer death, restricted incoming
+calls, GTK death/reacquisition, masked admin change with old/new verification,
+admin disable and parent death. These are actual GTK/process/private-IPC tests
+with synthetic evdev, sysfs/clock evidence, connector selection and call backend.
+They do not prove physical capture, actual deep sleep, carrier delivery/audio,
+LED appearance or physical recovery. Later idle/LED/status and transition fixes
+need their affected rereview and guest checks before qualification.
+
+The next =c4ccfe9c= fixture also passed rapid batched button entry, an
+illuminated incoming call returning dark before entry activity, consecutive
+Wake symbols in a replacement code, writer/parent death and offline admin
+disable. The unavailable-owner recovery correctly required an authenticated
+UI restart to regain the display. This still used synthetic hardware and calls.
+
+The first complete implementation review found timer rounding, a slow blank
+extending the entry deadline, delayed processing accepting a short presence
+chord, failed writer reconciliation leaving preparation stuck, and call-action
+failure leaving controls disabled. The successor uses absolute deadlines,
+kernel input timestamps with release-duration validation, bounded reconciliation
+and a fresh post-action call snapshot. It also corrects removal feedback and
+the boot validator's exact settings/status authority list. These corrections
+have targeted regressions. The second review found that delayed control rearming
+could replace a newer dark entry. Rearming now carries the original action's
+surface generation through snapshot coalescing and checks it on completion;
+actual call-state changes retain their normal handling. Current call controls
+also receive immediate pending-state reset if a previous call action is still
+completing, so a newly shown Hang up button remains retryable. Offline replacement
+feedback and recovery instructions now explicitly require an authenticated
+UI restart when no owner is available. Affected final rereview and guest checks
+remain required. No review findings were rejected.
+
+The dependency APKBUILD passed clean x86_64 and emulated aarch64 Alpine 3.22
+builds, offline package installation, native library/typelib import and AArch64
+ELF identity. Main runtime packaging excludes development metadata. Neither
+package was installed on the physical phone during these checks.
+
+Local checks include the existing Emacs suite (893/893 with wake-code coverage),
+whole-entry/arming/overflow/setup tests, private-state/clock/writer-death tests,
+call fencing, stale callback and control-pipe backpressure tests, and modeled
+LED pulse/warning ownership tests. Current exact check results belong to the
+reviewed candidate, not automatically to this earlier prototype evidence.

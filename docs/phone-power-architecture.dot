@@ -1,5 +1,5 @@
 digraph PhonePower {
-  graph [label="PR92 candidate · phone power ownership (unmerged, not deployed)",
+  graph [label="Deep-wake code candidate · phone power ownership (not deployed)",
          labelloc=t, rankdir=TB, fontname="DejaVu Sans", fontsize=19, pad=.25];
   node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=12,
         fillcolor="#e9f3ff", color="#34506a"];
@@ -8,17 +8,30 @@ digraph PhonePower {
   P2 [label="P2  Upstream elogind 257\nnative operation owner", URL="../deploy/pinephone/elogind/README.org"];
   P3 [label="P3  Root dispatcher + policy helper\nsoftware guard / admission / mem write", URL="../deploy/pinephone/openrc-suspend-root"];
   P4 [label="P4  Linux PM kernel\nwakeup_count / deep sleep", fillcolor="#edf5e9"];
-  P5 [label="P5  Live input monitor\nown input queues + EPOLLWAKEUP", URL="../deploy/pinephone/openrc-power-monitor"];
+  P5 [label="P5  Input monitor / UI-user supervisor\nunconfigured UID drop · configured lifeline", URL="../deploy/pinephone/openrc-power-monitor"];
   P6 [label="P6  Session display actions\nshared stable display lock", fillcolor="#f3f3f3", URL="../deploy/pinephone/openrc-session-power"];
   P7 [label="P7  Existing call helper\nshared call lock + MM query", fillcolor="#f3f3f3", URL="../deploy/pinephone/openrc-call-root"];
   P8 [label="P8  MM / eg25 / NM\nexisting delay holders", fillcolor="#f3f3f3"];
+  P9 [label="P9  Privileged code owner\nphysical capture / verifier / call fencing", URL="../deploy/pinephone/deep-wake-owner.py"];
+  P10 [label="P10  Restricted GTK lock client\nUI user · black or call controls only", URL="../deploy/pinephone/phone-lock-screen.py"];
+  P11 [label="P11  Private code / sleep evidence\nroot verifier · pending-before-write", fillcolor="#fff4d7", URL="../deploy/pinephone/deep-wake-state.py"];
+  P12 [label="P12  Physical setup / admin recovery\nfixed helper · no code in Emacs", URL="../deploy/pinephone/deep-wake-settings.py"];
   P1 -> P2 [label="Suspend request"];
   P2 -> P8 [label="PrepareForSleep"];
   P8 -> P2 [label="release delay FD"];
   P2 -> P3 [label="run and wait for fixed helper", penwidth=2];
   P3 -> P4 [label="policy checks → arm → mem"];
   P5 -> P4 [label="kernel wake registrations"];
-  P5 -> P6 [label="synchronous press / wake"];
+  P5 -> P6 [label="unconfigured press / wake"];
+  P5 -> P9 [label="configured fork / private lifeline"];
+  P3 -> P9 [label="root-only prepare / resume\nno lock re-acquisition"];
+  P3 -> P11 [label="pending then classify\nunder call/display locks"];
+  P9 -> P10 [label="private inherited pipe\nlock ack / generation-fenced actions", dir=both];
+  P9 -> P6 [label="guarded restricted wake / blank"];
+  P9 -> P7 [label="exact owner/path answer or hangup"];
+  P9 -> P11 [label="verify / authenticated release"];
+  P12 -> P11 [label="physical double entry / root reset"];
+  P12 -> P9 [label="root-only settings RPC"];
   P6 -> P3 [label="fixed software-wake guard"];
   P3 -> P6 [label="guarded display action"];
   P3 -> P7 [label="bounded known-idle check"];

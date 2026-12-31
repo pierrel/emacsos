@@ -189,9 +189,34 @@ alternate-screen history.
 
 | Control | Action |
 |---------+--------|
-| Power button | Blank the display; press again to wake |
-| Volume button | Wake the display |
-| =Alt+Tab= | Move to the next application |
+| Power button | Ordinary blank/wake outside a protected deep-sleep lock |
+| Volume button | Consumed without waking a dark display outside code capture |
+| =Alt+Tab= | Move to the next application while unlocked |
+
+Optional deep-wake protection requires a code only after confirmed deep sleep.
+The first Wake press opens a dark five-second window and is excluded. After
+release, fresh presses of Wake, Volume Up and Volume Down are code symbols.
+Incoming calls have restricted answer, decline and hang-up controls; other
+applications remain locked. Ordinary blanking keeps ordinary Power wake.
+
+| Action | M-x command |
+|--------+-------------|
+| Set or change the physical-button code | =emacsos-set-wake-code= |
+| Check disabled, pending, active or locked status | =emacsos-wake-code-status= |
+| Remove after unlocked physical confirmation | =emacsos-remove-wake-code= |
+
+First setup is saved pending a safe UI restart and temporarily prevents deep
+sleep, using more battery. Release existing buttons, hold both volume buttons
+for two seconds, release, then enter the chosen sequence twice. Use the
+setup buffer's Cancel button to abort. Preserve drafts before restarting.
+
+Verify authenticated recovery before physical activation. An authenticated
+root administrator can run =emacsos-openrc-suspend admin-disable= without the
+old code. If its owner is unavailable, preserve recoverable drafts and use an
+authenticated UI restart to recover display access. Prove an existing wired
+administrative route if SSH does not return after dark wake. This is a per-boot
+wake guard, not boot or disk security. The repository guide
+=docs/deep-wake-code-review.org= describes dependency and recovery details.
 
 When the custom modifier-swipe keyboard is active, swipe upward from a character
 for =Control+character= and downward for =Meta+character=.
