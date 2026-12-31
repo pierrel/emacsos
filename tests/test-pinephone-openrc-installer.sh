@@ -43,6 +43,20 @@ for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbra
     install -o user -g user -m 0600 "/source/$name" \
         "/home/user/.cache/emacsos-openrc-stage/$name"
 done
+# Match the fresh-only APK payload with a synthetic binary in the offline guest.
+stage=/home/user/.cache/emacsos-openrc-stage
+system=/var/lib/waydroid/overlay/system
+(
+    cd "$stage"
+    cp /source/waydroid-aurora.* .
+    dd if=/dev/zero of=com.aurora.store_76.apk bs=1024 count=2048 2>/dev/null
+    sed -i "1c$(sha256sum com.aurora.store_76.apk)" waydroid-aurora.sha256
+    chown user:user waydroid-aurora.* com.aurora.store_76.apk
+    chmod 0600 waydroid-aurora.* com.aurora.store_76.apk
+    digest=$(sha256sum waydroid-aurora.sha256)
+    sed "s/^aurora_manifest_hash=.*/aurora_manifest_hash=${digest%% *}/" \
+        /source/openrc-install-root >/tmp/openrc-install-root
+)
 for name in os.el emacsos-typography.el chat.el assist-web.el assist-web-git.el assist-web-git-helper.py phone-contacts.py emacsos-assist.el network.el phone-call.el phone-sms.el phone-sms-chat.el phone-notifications.el phone-assist-notifications.el swipe-learning.el \
     EMACSOS-COMMANDS.org; do
     install -o user -g user -m 0600 "/repo/$name" \
@@ -324,6 +338,20 @@ printf '%s\n' \
 chown root:root /etc/inittab
 chmod 0644 /etc/inittab
 
+# Reject both an untrusted manifest and modified guest code before bootstrapping.
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /source/openrc-install-root >/tmp/aurora-reject.out 2>&1; then
+    exit 1
+fi
+grep -F 'Aurora manifest mismatch' /tmp/aurora-reject.out >/dev/null
+echo changed >>"$stage/waydroid-aurora.sh"
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-install-root >/tmp/aurora-reject.out 2>&1; then
+    exit 1
+fi
+grep -F 'Aurora payload mismatch' /tmp/aurora-reject.out >/dev/null
+install -o user -g user -m 0600 /source/waydroid-aurora.sh "$stage/waydroid-aurora.sh"
+
 # Fresh dependency installation bootstraps Python before native preflight.
 # An invalid provider still rejects before payload publication or UI activation.
 mv /usr/bin/python3 /tmp/python-bootstrap
@@ -331,7 +359,7 @@ mv /usr/bin/python3 /tmp/python-bootstrap
 touch /tmp/native-provider-invalid
 : >/tmp/rc-service-log
 if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
-    /bin/sh /source/openrc-install-root >/tmp/native-install-reject.out 2>&1; then
+    /bin/sh /tmp/openrc-install-root >/tmp/native-install-reject.out 2>&1; then
     printf '%s\n' 'fresh installer accepted missing native dependency' >&2
     exit 1
 fi
@@ -349,7 +377,7 @@ printf '%s\n' tampered >/home/user/.cache/emacsos-openrc-stage/wvkbd-emacsos
 chown user:user /home/user/.cache/emacsos-openrc-stage/wvkbd-emacsos
 chmod 0600 /home/user/.cache/emacsos-openrc-stage/wvkbd-emacsos
 if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
-    /bin/sh /source/openrc-install-root >/dev/null 2>&1; then
+    /bin/sh /tmp/openrc-install-root >/dev/null 2>&1; then
     printf '%s\n' 'fresh installer accepted a keyboard digest mismatch' >&2
     exit 1
 fi
@@ -359,7 +387,7 @@ install -o user -g user -m 0600 /tmp/wvkbd-original \
 
 touch /tmp/fail-ui /tmp/create-wvkbd-state
 if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
-    /bin/sh /source/openrc-install-root >/dev/null 2>&1; then
+    /bin/sh /tmp/openrc-install-root >/dev/null 2>&1; then
     printf '%s\n' 'injected UI failure was accepted' >&2
     exit 1
 fi
@@ -379,6 +407,7 @@ fi
 [ ! -e /usr/local/share/dbus-1/system-services/id.waydro.Container.service ]
 [ ! -e /etc/dbus-1/system.d/99-emacsos-waydroid.conf ]
 [ ! -e /usr/local/libexec/emacsos-waydroid-container ]
+[ ! -e "$system" ]
 [ ! -e /etc/doas.d/95-emacsos-ui.conf ]
 [ ! -e /var/lib/emacsos-openrc-state ]
 [ ! -e /var/lib/emacsos-lab/EMACSOS-COMMANDS.org ]
@@ -394,9 +423,19 @@ fi
 [ "$(grep -Fxc 'tty1::respawn:/sbin/getty 38400 tty1' /etc/inittab)" -eq 1 ]
 rm -f /tmp/fail-ui /tmp/create-wvkbd-state
 
+# A populated or redirected system layer must never be followed or removed.
+ln -s /tmp "$system"
+if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
+    /bin/sh /tmp/openrc-install-root >/tmp/overlay-reject.out 2>&1; then
+    exit 1
+fi
+grep -F 'Waydroid system overlay already exists' /tmp/overlay-reject.out >/dev/null
+[ -L "$system" ]
+rm "$system"
+
 touch /tmp/fail-ui-stuck
 if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
-    /bin/sh /source/openrc-install-root >/dev/null 2>/tmp/stuck-error; then
+    /bin/sh /tmp/openrc-install-root >/dev/null 2>/tmp/stuck-error; then
     printf '%s\n' 'injected unquiesced UI failure was accepted' >&2
     exit 1
 fi
@@ -424,7 +463,7 @@ pgrep -u "$(id -u emacsos-lab)" >/dev/null
 pkill -u "$(id -u emacsos-lab)"
 rm -f /tmp/fail-ui-stuck
 rc-service emacsos-ui stop >/dev/null
-rm -rf /var/lib/emacsos-openrc-state /usr/local/share/emacsos-openrc \
+rm -rf "$system" /var/lib/emacsos-openrc-state /usr/local/share/emacsos-openrc \
     /var/lib/emacsos-lab /etc/emacsos-openrc
 rm -f /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf \
     /etc/init.d/emacsos-ui \
@@ -451,7 +490,7 @@ delgroup emacsos-lab 2>/dev/null || true
 
 touch /tmp/fail-modemmanager
 if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
-    /bin/sh /source/openrc-install-root >/dev/null 2>&1; then
+    /bin/sh /tmp/openrc-install-root >/dev/null 2>&1; then
     printf '%s\n' 'injected modem failure was accepted' >&2
     exit 1
 fi
@@ -471,7 +510,7 @@ rm -f /tmp/fail-modemmanager
 
 touch /tmp/race-command-reference
 if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
-    /bin/sh /source/openrc-install-root >/dev/null 2>&1; then
+    /bin/sh /tmp/openrc-install-root >/dev/null 2>&1; then
     printf '%s\n' 'fresh install overwrote a raced command reference' >&2
     exit 1
 fi
@@ -483,12 +522,12 @@ fi
 [ ! -e /var/lib/emacsos-lab ]
 
 if DEPLOY_CLIENT_IP=not-an-address ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
-    /bin/sh /source/openrc-install-root >/dev/null 2>&1; then
+    /bin/sh /tmp/openrc-install-root >/dev/null 2>&1; then
     printf '%s\n' 'invalid deployment client address was accepted' >&2
     exit 1
 fi
 DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
-    /bin/sh /source/openrc-install-root
+    /bin/sh /tmp/openrc-install-root
 [ "$(/usr/local/sbin/emacsos-openrc-boot-mode status)" = ui ]
 [ -x /usr/local/share/emacsos-openrc/session ]
 [ -x /usr/local/share/emacsos-openrc/process-group ]
@@ -507,7 +546,7 @@ grep -F 'rc-update add emacsos-ui default' /tmp/rc-update-log >/dev/null
 grep -F 'rc-update add eg25-manager default' /tmp/rc-update-log >/dev/null
 grep -F 'rc-update add modemmanager default' /tmp/rc-update-log >/dev/null
 if DEPLOY_CLIENT_IP=198.51.100.10 ASSIST_WEB_SERVER_IP=203.0.113.8 SUDO_USER=user \
-    /bin/sh /source/openrc-install-root >/dev/null 2>&1; then
+    /bin/sh /tmp/openrc-install-root >/dev/null 2>&1; then
     printf '%s\n' 'second fresh-only install was accepted' >&2
     exit 1
 fi
@@ -519,6 +558,13 @@ fi
 [ -f /usr/local/share/dbus-1/system-services/id.waydro.Container.service ]
 [ -f /etc/dbus-1/system.d/99-emacsos-waydroid.conf ]
 [ -x /usr/local/libexec/emacsos-waydroid-container ]
+[ -d /var/lib/waydroid/overlay/vendor ]
+cmp /source/waydroid-aurora.rc "$system/etc/init/waydroid-aurora.rc"
+for name in waydroid-aurora.sha256 waydroid-aurora.sh com.aurora.store_76.apk; do
+    cmp "$stage/$name" "$system/etc/emacsos-aurora/$name"
+    [ "$(stat -c '%U:%G:%a' "$system/etc/emacsos-aurora/$name")" = root:root:644 ]
+done
+rm "$stage"/waydroid-aurora.* "$stage/com.aurora.store_76.apk"
 cmp -s /source/openrc-wireplumber.conf /etc/wireplumber/wireplumber.conf.d/51-emacsos-capture.conf
 cmp -s /source/openrc-doas.conf /etc/doas.d/95-emacsos-ui.conf
 [ "$(stat -c '%U:%G:%a:%h:%F' /etc/doas.d/95-emacsos-ui.conf)" = \

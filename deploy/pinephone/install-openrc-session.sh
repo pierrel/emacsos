@@ -62,6 +62,14 @@ keyboard_hash=${keyboard_hash%% *}
 keyboard_notice_hash=$(sha256sum "$keyboard_build/wordninja.txt")
 keyboard_notice_hash=${keyboard_notice_hash%% *}
 
+# Pin the F-Droid build on the host before touching the phone.
+cp "$deploy_dir"/waydroid-aurora.* "$keyboard_build/"
+curl -q --fail --silent --show-error --location --proto '=https' \
+    --max-time 90 --max-filesize 9360088 \
+    -o "$keyboard_build/com.aurora.store_76.apk" \
+    https://f-droid.org/repo/com.aurora.store_76.apk
+(cd "$keyboard_build" && sha256sum -c waydroid-aurora.sha256)
+
 ssh -T "$@" "$phone_host" \
     "rm -rf -- '$stage' '$bootstrap' && install -d -m 0700 '$stage' '$bootstrap'"
 scp -q "$@" \
@@ -99,6 +107,10 @@ scp -q "$@" \
     "$deploy_dir/openrc-boot-mode" \
     "$deploy_dir/waydroid-container.service" \
     "$deploy_dir/waydroid-container.conf" \
+    "$keyboard_build/waydroid-aurora.sha256" \
+    "$keyboard_build/waydroid-aurora.rc" \
+    "$keyboard_build/waydroid-aurora.sh" \
+    "$keyboard_build/com.aurora.store_76.apk" \
     "$deploy_dir/waydroid-container-wrapper" \
     "$phone_host:$stage/"
 scp -q "$@" \

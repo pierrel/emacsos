@@ -186,6 +186,18 @@ writer is added. See the [[file:2026-11-28-native-microphone-default.org][microp
   The phone bootstrap restores E1's dynamic line after native Calendar updates;
   desktop Calendar and intentionally hidden modelines are not overridden.
 
+* Fresh PinePhone Android setup
+
+The [[file:../deploy/pinephone/install-openrc-session.sh][fresh installer]] stages one pinned F-Droid APK. The [[file:../deploy/pinephone/openrc-install-root][phone installer]]
+verifies the root-owned snapshot against a separate [[file:../deploy/pinephone/waydroid-aurora.sha256][manifest]] before creating
+=overlay/system= alongside Waydroid's vendor directory. No image is repacked.
+E1 still starts Android only on demand. The [[file:../deploy/pinephone/waydroid-aurora.rc][guest init rule]] runs a bounded
+[[file:../deploy/pinephone/waydroid-aurora.sh][Android shell script]] at boot completion. It checks for an existing package
+across profiles, verifies the APK, asks Android to install without replacement
+for user 0 and checks the installed bytes. A claim in Android data prevents
+reinstall after removal or an ambiguous result. See [[file:../README.org::*Aurora Store on a fresh PinePhone][setup and recovery]].
+This provisioning path adds no runtime connection to Assist or V1.
+
 * Virtual development target
 
 V1 is the optional [[file:../deploy/virtual-phone/README.md][virtual phone target]].

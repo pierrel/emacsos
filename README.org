@@ -233,6 +233,27 @@ unexpected helper failure retains upstream native fallback. Install that
 provider and configuration before starting this UI version; see that directory's
 README for cutover and rollback ordering. Carrier SMS/call wake still requires an actual coordinated phone test.
 
+* Aurora Store on a fresh PinePhone
+
+=make pinephone-openrc-install= downloads [[https://f-droid.org/packages/com.aurora.store/][F-Droid's Aurora Store 4.8.4 (76)]]
+on the build host using curl. The installer checks the [[file:deploy/pinephone/waydroid-aurora.sha256][pinned digest]] before
+phone staging and again on the phone. It requires a fresh Waydroid system
+overlay. Android image initialization is still a separate step.
+
+With the standard vanilla LineageOS 20 images and overlays enabled, use
+=C-c e a= to open Android. After boot, look for Aurora Store in the Android
+app drawer. Setup leaves permissions, consent and sign-in to you. Ordinary
+phone updates leave Android alone. To update Aurora, use the same F-Droid
+signing source.
+
+An existing copy is left in place. You can uninstall the app permanently.
+A storage rejection retries on the next Android boot. If setup was
+interrupted, first check =pm path --user 0 com.aurora.store= in Android.
+An uncertain install stays stopped to protect a later uninstall. After
+confirming the package is absent and a retry is wanted, remove only the
+empty =/data/local/emacsos-aurora/attempted= directory in Android and
+restart Android.
+
 * PinePhone microphone default
 
 Installation and ordinary UI updates install a native WirePlumber fragment at
