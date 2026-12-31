@@ -60,9 +60,12 @@ def main():
                     print('Owner unavailable; saved protection is unconfirmed.' if state['configuration']()
                           else 'Wake-code protection: disabled', flush=True)
                     return
-                if operation != 'admin-disable':
-                    raise
-                offline_disable(state)
+                if operation == 'admin-disable':
+                    offline_disable(state)
+                else:
+                    # Standalone capture still takes the singleton and rejects
+                    # ordinary changes while a resume lock remains.
+                    standalone(state, request)
                 return
             client.sendall(json.dumps(request).encode() + b'\n')
             deadline = time.monotonic() + 130
@@ -204,10 +207,7 @@ def standalone(state, request):
             ready, _, _ = select.select([*descriptors, sys.stdin.buffer], [], [], wait)
             if sys.stdin.buffer in ready:
                 raise ValueError('settings canceled')
-            packets = []
-            for fd in ready:
-                packets.extend(owner['EVENT'].iter_unpack(os.read(fd, owner['EVENT'].size * 64)))
-            for event in sorted(packets, key=lambda event: event[:2]):
+            for _fd, event in owner['read_packets'](descriptors):
                 entry.packets(owner['EVENT'].pack(*event), event[0] + event[1] / 1_000_000)
         if request['operation'] == 'remove':
             message = 'Wake code removed. Ordinary wake and deep sleep resume immediately.'

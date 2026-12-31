@@ -43,6 +43,9 @@ Choose a package built for the guest base rather than mixing Alpine branches.
 5. Repeat incoming with a new generation; Decline returns black. Simulate a
    missed call and caller hang-up by sending blank with a new generation.
    No underlying application frame or keyboard may appear.
+   After arming Answer or Hang up, tap the label or black background, or press
+   a keyboard key. The next action tap must arm confirmation again, while two
+   consecutive action taps must still work.
 6. Kill the client while locked. The compositor must retain a locked surface
    or solid color, and ordinary input must remain unavailable. Recover this
    disposable guest through existing authenticated administrative access.
@@ -58,8 +61,13 @@ composition guests remain required before publication or deployment.
 
 The privileged owner acknowledges the compositor lock before restricted
 display-on and retains it across calls. Call end blanks output while the lock
-remains. It captures physical evdev input and verifies the whole fixed-length
-entry. Incoming calls cancel an unfinished entry; call actions are fenced to
+remains. Sending release immediately invalidates that acknowledgment; a new
+suspend cannot reuse a still-live client whose release is queued.
+Failure to write release enters the existing failed-owner supervision path
+and releases input grabs; it does not claim successful compositor unlock.
+It captures physical evdev input, drains a bounded available batch across input
+queues, merges it by event time and verifies the whole fixed-length entry.
+Incoming calls cancel an unfinished entry; call actions are fenced to
 the current owner, path, generation and state. A delayed blank callback cannot
 erase a successor call's controls. Entry from an illuminated call surface waits
 for confirmed output-off. The internal consumed F24 key rearms ordinary idle
@@ -133,10 +141,11 @@ For a new code while locked, authenticated root runs
 request ={"operation":"enroll","length":N}=, keeps that terminal open and
 captures the new physical sequence twice. The old code is not needed. With an
 available owner the phone remains locked until the new code is entered normally.
-If the owner and control socket are absent, standalone capture saves the new
+If the owner is absent or the control socket refuses connection, standalone capture saves the new
 code while preserving the lock; preserve recoverable drafts and perform an
-authenticated UI restart before normal entry. A stale, refused control socket
-requires =admin-disable= recovery instead. Closing the terminal or Cancel aborts
+authenticated UI restart before normal entry. Ordinary enrollment after code
+removal and a safe UI restart uses the same singleton-protected standalone
+capture even if a stale socket remains. Closing the terminal or Cancel aborts
 unfinished capture.
 
 Before enabling on a physical phone, verify the existing authenticated admin

@@ -59,6 +59,20 @@ def main():
         emit('action', action=action, generation=generation)
         render()
 
+    def unrelated_input(_window, event):
+        nonlocal armed
+        if event.type in (Gdk.EventType.BUTTON_PRESS, Gdk.EventType.TOUCH_BEGIN):
+            widget = Gtk.get_event_widget(event)
+            if widget is not None and (isinstance(widget, Gtk.Button)
+                                       or widget.get_ancestor(Gtk.Button) is not None):
+                return False  # Preserve button activation.
+        elif event.type not in (Gdk.EventType.KEY_PRESS, Gdk.EventType.SCROLL):
+            return False
+        if armed is not None:
+            armed = None
+            render()
+        return event.type == Gdk.EventType.KEY_PRESS
+
     def render():
         for window in windows.values():
             child = window.get_child()
@@ -87,6 +101,10 @@ def main():
         window.set_title('Locked call controls')
         window.set_decorated(False)
         window.connect('delete-event', lambda *_: True)
+        window.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.TOUCH_MASK
+                          | Gdk.EventMask.KEY_PRESS_MASK | Gdk.EventMask.SCROLL_MASK)
+        for signal in ('button-press-event', 'touch-event', 'key-press-event', 'scroll-event'):
+            window.connect(signal, unrelated_input)
         # The library must assign the lock-surface role before realization.
         lock.new_surface(window, monitor)
         windows[monitor] = window

@@ -131,6 +131,26 @@ def volume_device():
         raise
 
 
+def read_packets(descriptors):
+    """Drain a bounded available batch across all nonblocking input queues."""
+    packets = []
+    while True:
+        received = False
+        for fd in descriptors:
+            try:
+                data = os.read(fd, EVENT.size * 64)
+            except BlockingIOError:
+                continue
+            if not data or len(data) % EVENT.size:
+                raise ValueError('invalid physical input packet')
+            received = True
+            packets.extend((fd, event) for event in EVENT.iter_unpack(data))
+            if len(packets) > 4096:
+                raise ValueError('physical input batch overflowed')
+        if not received:
+            return sorted(packets, key=lambda packet: packet[1][:2])
+
+
 class Owner:
     def __init__(self, guard, inputs, user, extra_events=None):
         import gi
@@ -488,9 +508,19 @@ class Owner:
             raise ValueError('lock client is not accepting control') from None
 
     def release_client(self):
-        if self.client_locked:
-            self.client_command('release')
-        self.grab(False)
+        try:
+            if self.client_locked:
+                self.client_command('release')
+        except (OSError, ValueError):
+            # Failed release can leave Sway's abandoned lock even after veto.
+            # Fail this owner into existing session supervision for recovery.
+            self.failed = True
+            self.shutdown()
+        finally:
+            # A live process with release queued is no longer proof that
+            # a new native writer has an acquired compositor lock.
+            self.client_locked = False
+            self.grab(False)
 
     def grab(self, enabled):
         if enabled == self.grabbed:
@@ -586,19 +616,10 @@ class Owner:
         # Power and volume use distinct kernel queues. Merge by the common
         # monotonic timestamp before interpreting a burst, rather than making
         # epoll descriptor order part of the code.
-        packets = []
-        for fd, (name, key) in list(self.inputs.items()):
-            try:
-                data = os.read(fd, EVENT.size * 64)
-            except BlockingIOError:
-                continue
-            if not data or len(data) % EVENT.size:
-                raise ValueError('invalid physical input packet')
-            for event in EVENT.iter_unpack(data):
-                packets.append((event[0], event[1], fd, name, key, event))
-        packets.sort(key=lambda packet: packet[:2])
+        packets = read_packets(tuple(self.inputs))
         wake_requested = False
-        for _sec, _usec, fd, name, key, event in packets:
+        for fd, event in packets:
+            name, key = self.inputs[fd]
             data = EVENT.pack(*event)
             if name == 'gpio-keys':
                 if any(kind == 0 and code == 3 or kind == 1 and code == key and value == 1

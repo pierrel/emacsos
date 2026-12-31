@@ -3,6 +3,7 @@
 import importlib.util
 import os
 import json
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -74,6 +75,50 @@ class CallFencing(unittest.TestCase):
 
 
 class ClientLiveness(unittest.TestCase):
+    def test_broken_release_enters_supervised_failure_and_releases_input(self):
+        read_fd, write_fd = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+        os.close(read_fd)
+        self.addCleanup(os.close, write_fd)
+        owner = owner_module.Owner.__new__(owner_module.Owner)
+        owner.client_locked = True
+        owner.failed = False
+        effects = []
+        owner.client = SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: write_fd),
+                                       kill=lambda: effects.append('killed'))
+        owner.shutdown = lambda: effects.append('shutdown')
+        owner.grab = lambda enabled: effects.append(('grab', enabled))
+        owner.release_client()
+        self.assertTrue(owner.failed)
+        self.assertFalse(owner.client_locked)
+        self.assertEqual(effects, ['killed', 'shutdown', ('grab', False)])
+
+    def test_release_then_new_prepare_never_acknowledges_releasing_client(self):
+        owner = owner_module.Owner.__new__(owner_module.Owner)
+        process = SimpleNamespace(poll=lambda: None, wait=lambda **_: None)
+        owner.client, owner.client_locked = process, True
+        commands, replies = [], []
+        owner.client_command = commands.append
+        owner.grab = lambda _: None
+        owner.release_client()
+        self.assertEqual(commands, ['release'])
+        self.assertFalse(owner.client_locked)
+        peer = SimpleNamespace(recv=lambda _: b'{"operation":"prepare"}\n',
+            fileno=lambda: 5, getsockopt=lambda *_: owner_module.struct.pack('3i', 321, 0, 0))
+        owner.peers = {5: {'buffer': bytearray()}}
+        owner.settings = None
+        owner.preparing = False
+        owner.waiter = None
+        owner.gate = SimpleNamespace(deadline=None)
+        owner.state = {'configuration': lambda: {'length': 3}}
+        owner.GLib = SimpleNamespace(IO_IN=1, io_add_watch=lambda *_: 7)
+        owner.reply = lambda _peer, ok=True: replies.append(ok)
+        with patch.object(owner_module.os, 'pidfd_open', return_value=9):
+            owner.request(5, 1, peer)
+        self.assertEqual(replies, [])
+        self.assertIs(owner.waiter, peer)
+        owner.client_died(process)
+        self.assertEqual(replies, [False])
+
     def test_stopped_client_cannot_block_private_pipe_or_lifeline_handling(self):
         read_fd, write_fd = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
         self.addCleanup(os.close, read_fd)
@@ -205,6 +250,38 @@ class ExpiryAndRecovery(unittest.TestCase):
         self.assertEqual(stopped, [True])
 
 
+class SettingsRecovery(unittest.TestCase):
+    def test_refused_socket_routes_setup_to_guarded_standalone_capture(self):
+        path = SOURCE.with_name('deep-wake-settings.py')
+        spec = importlib.util.spec_from_file_location('deep_wake_settings', path)
+        settings = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(settings)
+        from unittest.mock import MagicMock
+        directory = MagicMock()
+        control = directory.__truediv__.return_value
+        control.exists.return_value = True
+        control.lstat.return_value = SimpleNamespace(st_mode=stat.S_IFSOCK | 0o600, st_uid=0)
+        state = {'initialize': lambda: None, 'DIRECTORY': directory}
+        for operation in ('settings', 'admin-change'):
+            with self.subTest(operation=operation), \
+                 patch.object(settings.os, 'geteuid', return_value=0), \
+                 patch.object(settings.sys, 'argv', ['settings.py', operation]), \
+                 patch.object(settings.runpy, 'run_path', return_value=state), \
+                 patch.object(settings.select, 'select', return_value=([0], [], [])), \
+                 patch.object(settings.os, 'read', return_value=b'{"operation":"enroll","length":3}\n'), \
+                 patch.object(settings.socket, 'socket') as socket_factory, \
+                 patch.object(settings, 'standalone') as capture:
+                socket_factory.return_value.__enter__.return_value.connect.side_effect = ConnectionRefusedError()
+                settings.main()
+                capture.assert_called_once_with(state, {'operation': 'enroll' if operation == 'settings'
+                                                        else 'admin-change', 'length': 3})
+        marker = directory.__truediv__.return_value
+        marker.exists.return_value = True
+        with self.assertRaisesRegex(ValueError, 'unlock before changing'), \
+             patch.object(settings.runpy, 'run_path', side_effect=AssertionError('locked setup reached imports')):
+            settings.standalone(state, {'operation': 'enroll', 'length': 3})
+
+
 class DeviceBurst(unittest.TestCase):
     def test_known_charging_error_source_reaches_its_rebaseline_handler(self):
         owner = owner_module.Owner.__new__(owner_module.Owner)
@@ -244,7 +321,7 @@ class DeviceBurst(unittest.TestCase):
             for fd in (power_read, power_write, ring_read, ring_write):
                 os.close(fd)
 
-    def test_power_volume_burst_uses_event_time_in_either_descriptor_order(self):
+    def test_power_volume_burst_crossing_reads_uses_event_time_in_either_descriptor_order(self):
         for reversed_order in (False, True):
             with self.subTest(reversed_order=reversed_order):
                 power_read, power_write = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
@@ -267,6 +344,8 @@ class DeviceBurst(unittest.TestCase):
                     owner.preparing = False
                     owner.pending_arm = None
                     owner.dark = True
+                    os.write(power_write, b''.join(owner_module.EVENT.pack(9, n, 0, 0, 0)
+                                                   for n in range(64)))
                     for key, down, up, sink in ((116, 0, 100_000, power_write),
                             (116, 200_000, 300_000, power_write),
                             (115, 400_000, 500_000, volume_write),
