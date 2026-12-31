@@ -69,7 +69,11 @@ It captures physical evdev input, drains a bounded available batch across input
 queues, merges it by event time and verifies the whole fixed-length entry.
 Incoming calls cancel an unfinished entry; call actions are fenced to
 the current owner, path, generation and state. A delayed blank callback cannot
-erase a successor call's controls. Entry from an illuminated call surface waits
+erase a successor call's controls.
+Release clears the call cache and surface and advances a separate snapshot
+epoch, so an old callback cannot repopulate a new session or alter its query
+bookkeeping. New incoming-call state still interrupts entry normally.
+Entry from an illuminated call surface waits
 for confirmed output-off. The internal consumed F24 key rearms ordinary idle
 policy because grabbed physical keys no longer reach the seat; no raw code is
 injected into Emacs or ordinary clients.
@@ -78,6 +82,14 @@ The native writer records pending evidence before entry, owns call/display
 locks through the actual write and pairs the deep success counter with strictly
 nonoverlapping monotonic/boottime offset brackets. A request, pending record,
 veto, failed write or success without suspended-time evidence is insufficient.
+After the final wakeup-count handshake and checks, the writer persists an
+integer monotonic-nanosecond input cutoff immediately before writing =mem=.
+Input in the remaining gap must invalidate the mandatory kernel handshake.
+Only a resolved locked record supplies that cutoff; normal and dead-writer
+resolution retain it. Both queued and later-drained packets at or before it
+are discarded, and old button/arming state is reset. A genuine post-entry
+Wake still arms entry and is excluded from the code. Legacy per-boot records
+without a cutoff discard the existing backlog and require a fresh retry.
 This establishes suspended time on a successful deep path, not electrical
 residency. A dead writer's pidfd triggers locked reconciliation. A dead GTK
 client causes output-off and one replacement attempt; failure stays locked
@@ -147,6 +159,13 @@ authenticated UI restart before normal entry. Ordinary enrollment after code
 removal and a safe UI restart uses the same singleton-protected standalone
 capture even if a stale socket remains. Closing the terminal or Cancel aborts
 unfinished capture.
+
+Saving or removing waits for this capture's own display/activity work to end.
+The configured owner keeps processing events and permits cancellation while
+the save is queued, then rechecks the original request and locked state. The
+owner also refuses queued commits after teardown begins. The
+standalone helper waits for its bounded activity child, then rechecks Cancel
+and lock state. Code symbols stay inside the root capture/commit closure.
 
 Before enabling on a physical phone, verify the existing authenticated admin
 route after a dark physical wake and test this recovery while locked. If SSH

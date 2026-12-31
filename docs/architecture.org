@@ -4,6 +4,9 @@ The current branch adds the proposed [[file:deep-wake-code-review.org][deep-wake
 to main =1ec8b865=. The changed power ownership and trust boundaries are mapped in
 [[file:phone-power-architecture.svg][the phone power view]] and its [[file:phone-power-architecture.dot][editable source]]. A configured UI-user
 monitor parent supervises a privileged physical-input/verifier child. That child
+uses a GLib watch on its epoll descriptor and bounded asynchronous helpers;
+the unconfigured unprivileged monitor retains synchronous press/wake processing.
+The configured child
 controls a separate UI-user GTK session lock through private pipes; Emacs remains
 an ordinary, hidden application while locked. Private local setup and authenticated
 administrative recovery use fixed helpers. No Assist/model/server boundary changes.

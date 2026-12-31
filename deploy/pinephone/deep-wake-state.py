@@ -170,10 +170,26 @@ def resolve():
     else:
         raise ValueError('ambiguous native-sleep outcome')
     if locked:
-        atomic_write(path, {'status': 'locked'})
+        locked_record = {'status': 'locked'}
+        if 'input_after_ns' in record:
+            locked_record['input_after_ns'] = record['input_after_ns']
+        atomic_write(path, locked_record)
     else:
         path.unlink()
     return locked
+
+
+def input_boundary():
+    """Keep the native-entry cutoff across normal and dead-writer resolution."""
+    record = private_read(DIRECTORY / 'state')
+    if record.get('status') != 'locked':
+        raise ValueError('native sleep outcome is not resolved')
+    boundary = record.get('input_after_ns')
+    if type(boundary) is int and boundary >= 0:
+        return boundary
+    # Older per-boot records cannot prove which queued packets followed entry.
+    # Fail closed for that backlog; a new deliberate press can still retry.
+    return time.monotonic_ns()
 
 
 def rpc(operation, **fields):
@@ -200,9 +216,9 @@ def rpc(operation, **fields):
 
 @contextmanager
 def native_sleep():
-    """Called under the native writer's call/display locks, through mem write."""
+    """Yield an entry marker under the writer's locks, held through mem write."""
     if configuration() is None:
-        yield
+        yield lambda: None
         return
     initialize()
     require_deep()
@@ -213,7 +229,11 @@ def native_sleep():
         atomic_write(DIRECTORY / 'state', {'status': 'pending', 'was_locked': previous,
                      'clock': clock(), 'success': baseline,
                      'boot_id': BOOT_ID.read_text().strip()})
-        yield
+        def entering():
+            record = private_read(DIRECTORY / 'state')
+            record['input_after_ns'] = time.monotonic_ns()
+            atomic_write(DIRECTORY / 'state', record)
+        yield entering
     finally:
         # A killed writer leaves the pending record for later locked resolution.
         locked = resolve()

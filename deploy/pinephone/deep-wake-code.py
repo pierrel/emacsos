@@ -38,6 +38,9 @@ class DeepWakeCode:
         self.entry.clear()
         self.arming = False
         self.symbol = None
+        self.buttons.clear()
+        self.resync.clear()
+        self.require_power_release = False
 
     def expire(self, now):
         if self.deadline is not None and now >= self.deadline:

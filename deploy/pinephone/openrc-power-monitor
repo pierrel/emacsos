@@ -200,7 +200,7 @@ def entry():
 
         # Child queries never inherit our call/display locks. The live input
         # monitor owns its own wake registrations; this helper does not import them.
-        with runpy.run_path(str(WAKE_ROOT / 'deep-wake-state.py'))['native_sleep']():
+        with runpy.run_path(str(WAKE_ROOT / 'deep-wake-state.py'))['native_sleep']() as entering:
             # Prepare lock/input ownership before taking the final kernel
             # wake snapshot. Preparatory events cannot stale its handshake.
             count = subprocess.check_output([
@@ -217,6 +217,7 @@ def entry():
                 raise ValueError('external power arrived')
             # The actual writer owns both locks through the kernel operation.
             with (POWER_SYSFS / 'state').open('wb', buffering=0) as state:
+                entering()
                 if state.write(b'mem\n') != 4:
                     raise OSError('short suspend write')
         syslog.syslog(syslog.LOG_INFO, 'emacsos-suspend: kernel request returned')

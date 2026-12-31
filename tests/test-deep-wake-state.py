@@ -127,10 +127,46 @@ for action in (lambda:list(root.iterdir()),lambda:(root/'state').read_bytes(),
     def test_writer_death_pending_can_be_resolved_after_resume(self):
         state.atomic_write(state.DIRECTORY / 'state', {'status': 'pending',
             'was_locked': False, 'success': 32, 'clock': BEFORE,
-            'boot_id': 'synthetic-boot'})
+            'boot_id': 'synthetic-boot', 'input_after_ns': 123456789})
         self.success.write_text('33\n')
         with patch.object(state, 'clock', return_value=ASLEEP):
             self.assertTrue(state.resolve())
+        self.assertEqual(state.input_boundary(), 123456789)
+
+    def test_entry_cutoff_survives_normal_resume_and_gap_veto_keeps_ordinary_wake(self):
+        state.enroll(self.code)
+        with patch.object(state, 'clock', side_effect=[BEFORE, ASLEEP]), \
+             patch.object(state.time, 'monotonic_ns', return_value=123456789):
+            with state.native_sleep() as entering:
+                self.assertNotIn('input_after_ns', state.private_read(state.DIRECTORY / 'state'))
+                entering()
+                self.success.write_text('33\n')
+        self.assertEqual(state.input_boundary(), 123456789)
+        (state.DIRECTORY / 'state').unlink()
+        with patch.object(state, 'clock', return_value=BEFORE):
+            with self.assertRaises(OSError):
+                with state.native_sleep() as entering:
+                    entering()
+                    raise OSError('modeled wakeup handshake veto before mem entry')
+        self.assertFalse((state.DIRECTORY / 'state').exists())
+        self.assertEqual(self.calls[-1], ('resume', {'locked': False}))
+
+    def test_legacy_lock_uses_fresh_retry_boundary_and_unconfigured_callback_is_noop(self):
+        state.atomic_write(state.DIRECTORY / 'state', {'status': 'locked'})
+        with patch.object(state.time, 'monotonic_ns', return_value=999):
+            self.assertEqual(state.input_boundary(), 999)
+        with state.native_sleep() as entering:
+            entering()
+        self.assertEqual(state.private_read(state.DIRECTORY / 'state'), {'status': 'locked'})
+
+    def test_pending_evidence_cannot_supply_an_input_boundary_before_resolution(self):
+        state.atomic_write(state.DIRECTORY / 'state', {'status': 'pending',
+            'was_locked': False, 'success': 32, 'clock': BEFORE,
+            'boot_id': 'synthetic-boot', 'input_after_ns': 123})
+        with self.assertRaisesRegex(ValueError, 'not resolved'):
+            state.input_boundary()
+        self.assertFalse(state.resolve())
+        self.assertFalse((state.DIRECTORY / 'state').exists())
 
     def test_failed_resuspend_preserves_existing_lock(self):
         state.enroll(self.code)

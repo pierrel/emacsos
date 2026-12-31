@@ -52,14 +52,15 @@ def main():
     lock.touch(mode=0o600)
     user = pwd.getpwnam('emacsos-lab')
     os.chown(lock, user.pw_uid, user.pw_gid)
+    os.mkfifo(root / 'entry-go', 0o600)
     owner_path = root / 'deep-wake-owner.py'
     owner_path.write_text(owner_path.read_text().replace('/run/emacsos-power-state.lock', str(lock)))
     settings_path = root / 'deep-wake-settings.py'
     settings_path.write_text(settings_path.read_text().replace('/run/emacsos-power-state.lock', str(lock)))
-    native = '''import os,pwd,runpy,sys
+    native = '''import os,pwd,runpy,sys,select
 from pathlib import Path
 root=Path(sys.argv[1]); state=runpy.run_path(str(root/'deep-wake-state.py'))
-confirmed=sys.argv[2] != 'veto'; die=sys.argv[2] == 'die'
+confirmed=sys.argv[2] not in ('veto','gap-veto'); die=sys.argv[2] == 'die'
 baseline=state['counter'](); original=state['clock']
 def synthetic_clock():
  value=original()
@@ -69,7 +70,14 @@ state['resolve'].__globals__['clock']=synthetic_clock
 monitor=runpy.run_path(str(root/'power-monitor'))
 fd=monitor['locked_file'](str(root/'display.lock'),pwd.getpwnam('emacsos-lab').pw_uid)
 try:
- with state['native_sleep']():
+ with state['native_sleep']() as entering:
+  if sys.argv[2]=='gap-veto':entering()
+  if sys.argv[2] in ('hold','gap-veto'):
+   control=os.open(root/'entry-go',os.O_RDWR|os.O_NONBLOCK)
+   (root/'before-entry').touch()
+   if not select.select([control],[],[],10)[0]:raise TimeoutError('entry fixture expired')
+   os.read(control,1);os.close(control)
+  if sys.argv[2]!='gap-veto':entering()
   if confirmed:(root/'power/suspend_stats/success').write_text(str(baseline+1))
   if die:os._exit(0)
 finally:os.close(fd)
@@ -131,6 +139,9 @@ class FixtureOwner(Owner):
    elif 'sleep' in msg:
     self.job(['/usr/bin/python3',str(ROOT/'native.py'),str(ROOT),msg['sleep']],
              lambda ok,out:print(json.dumps({'writer_ok':ok,'result':out}),flush=True))
+   elif 'enter' in msg:
+    control=os.open(ROOT/'entry-go',os.O_WRONLY|os.O_NONBLOCK)
+    os.write(control,b'1');os.close(control)
   return True
 Owner=FixtureOwner
 '''

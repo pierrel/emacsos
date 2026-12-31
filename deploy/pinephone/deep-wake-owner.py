@@ -182,6 +182,7 @@ class Owner:
         self.writer = None
         self.writer_pid = None
         self.queued_input = []
+        self.input_after_ns = 0
         self.peers = {}
         self.grabbed = False
         self.volume = None
@@ -192,6 +193,7 @@ class Owner:
         self.dark = True
         self.pending_arm = None
         self.snapshot_busy = False
+        self.call_epoch = 0
         self.snapshot_again = False
         self.snapshot_rearm = None
         self.operation_busy = False
@@ -249,7 +251,10 @@ class Owner:
         self.next_display()
 
     def next_display(self):
-        if self.display_busy or not self.display_queue:
+        if self.display_busy:
+            return
+        if not self.display_queue:
+            self.commit_settings()
             return
         action, callback, token = self.display_queue.pop(0)
         if token is not None and token != self.generation:
@@ -378,6 +383,8 @@ class Owner:
                 self.GLib.source_remove(watch)
             os.close(fd)
         if locked:
+            self.input_after_ns = self.state['input_boundary']()
+            self.pending_arm = None
             self.gate.completed_sleep()
             self.refresh_calls()
         else:
@@ -521,6 +528,13 @@ class Owner:
             # a new native writer has an acquired compositor lock.
             self.client_locked = False
             self.grab(False)
+            self.current_call = None
+            self.screen = 'blank'
+            self.generation += 1
+            self.call_epoch += 1
+            self.snapshot_busy = False
+            self.snapshot_again = False
+            self.snapshot_rearm = None
 
     def grab(self, enabled):
         if enabled == self.grabbed:
@@ -642,6 +656,8 @@ class Owner:
 
     def button_packets(self, fd, data):
         for sec, usec, kind, code, value in EVENT.iter_unpack(data):
+            if self.gate.locked and sec * 1_000_000_000 + usec * 1000 <= self.input_after_ns:
+                continue
             if self.pending_arm is not None:
                 continue
             if (self.gate.locked and self.gate.deadline is None and not self.dark
@@ -686,7 +702,10 @@ class Owner:
                 self.snapshot_rearm = rearm
             return
         self.snapshot_busy = True
+        epoch = self.call_epoch
         def finished(ok, output):
+            if epoch != self.call_epoch:
+                return
             self.snapshot_busy = False
             if self.gate.locked:
                 previous = self.current_call
@@ -756,21 +775,29 @@ class Owner:
             if not self.gate.locked and not self.display_busy:
                 self.normal('activity')
         def complete(sequence):
-            monitor = runpy.run_path(str(ROOT / 'power-monitor'))
-            held = monitor['locked_file']('/run/emacsos-power-state.lock', self.user.pw_uid)
-            try:
-                if self.gate.locked and not admin:
-                    raise ValueError('phone became locked during setup')
-                if sequence is None:
-                    self.state['CONFIG'].unlink(missing_ok=True)
-                    self.config = None
-                else:
-                    self.state['enroll'](sequence)
-                    self.config = self.state['configuration']()
-                    self.gate.length = self.config['length']
-            finally:
-                os.close(held)
-            self.end_settings(True)
+            request = self.settings
+            if request is None or request['entry'] is not entry:
+                return
+            def save():
+                if self.settings is not request:
+                    return
+                monitor = runpy.run_path(str(ROOT / 'power-monitor'))
+                held = monitor['locked_file']('/run/emacsos-power-state.lock', self.user.pw_uid)
+                try:
+                    if self.gate.locked and not admin:
+                        raise ValueError('phone became locked during setup')
+                    if sequence is None:
+                        self.state['CONFIG'].unlink(missing_ok=True)
+                        self.config = None
+                    else:
+                        self.state['enroll'](sequence)
+                        self.config = self.state['configuration']()
+                        self.gate.length = self.config['length']
+                finally:
+                    os.close(held)
+                self.end_settings(True)
+            request['commit'] = save
+            self.commit_settings()
         self.grab(True)
         buttons = set()
         for fd, (name, _) in self.inputs.items():
@@ -791,14 +818,27 @@ class Owner:
             if self.settings is None:
                 return False
             try:
-                self.settings['entry'].tick(time.monotonic())
+                if 'commit' not in self.settings:
+                    self.settings['entry'].tick(time.monotonic())
             except (OSError, ValueError, TimeoutError):
                 self.end_settings(False)
                 return False
             return True
         self.GLib.timeout_add(100, tick)
 
+    def commit_settings(self):
+        if self.stopping or self.settings is None or self.display_busy or self.display_queue:
+            return
+        commit = self.settings.pop('commit', None)
+        if commit is not None:
+            try:
+                commit()
+            except (OSError, ValueError, TimeoutError):
+                self.end_settings(False)
+
     def settings_input(self, data):
+        if 'commit' in self.settings:
+            return
         try:
             for sec, usec, kind, code, value in EVENT.iter_unpack(data):
                 self.settings['entry'].packets(EVENT.pack(sec, usec, kind, code, value),

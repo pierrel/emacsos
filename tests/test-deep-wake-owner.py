@@ -81,6 +81,7 @@ class ClientLiveness(unittest.TestCase):
         self.addCleanup(os.close, write_fd)
         owner = owner_module.Owner.__new__(owner_module.Owner)
         owner.client_locked = True
+        owner.generation = owner.call_epoch = 0
         owner.failed = False
         effects = []
         owner.client = SimpleNamespace(stdin=SimpleNamespace(fileno=lambda: write_fd),
@@ -96,6 +97,7 @@ class ClientLiveness(unittest.TestCase):
         owner = owner_module.Owner.__new__(owner_module.Owner)
         process = SimpleNamespace(poll=lambda: None, wait=lambda **_: None)
         owner.client, owner.client_locked = process, True
+        owner.generation = owner.call_epoch = 0
         commands, replies = [], []
         owner.client_command = commands.append
         owner.grab = lambda _: None
@@ -140,6 +142,34 @@ class ClientLiveness(unittest.TestCase):
 
 
 class CallTransitions(unittest.TestCase):
+    def test_release_resets_call_and_old_snapshot_cannot_change_new_session(self):
+        owner = owner_module.Owner.__new__(owner_module.Owner)
+        owner.gate = SimpleNamespace(locked=True)
+        owner.client_locked = True
+        owner.client_command = lambda _: None
+        owner.grab = lambda _: None
+        owner.generation = 7
+        owner.call_epoch = 0
+        owner.current_call = {'state': 4}
+        owner.screen = 'active'
+        owner.snapshot_busy = owner.snapshot_again = False
+        owner.snapshot_rearm = None
+        jobs, screens = [], []
+        owner.job = lambda args, finish: jobs.append(finish)
+        owner.show_call = lambda: screens.append('changed')
+        owner.refresh_calls()
+        owner.release_client()
+        self.assertIsNone(owner.current_call)
+        self.assertEqual(owner.screen, 'blank')
+        owner.client_locked = True
+        owner.refresh_calls()
+        jobs[0](True, json.dumps({'calls': [{'state': 4}]}))
+        self.assertTrue(owner.snapshot_busy)
+        self.assertIsNone(owner.current_call)
+        jobs[1](True, json.dumps({'calls': []}))
+        self.assertFalse(owner.snapshot_busy)
+        self.assertEqual(screens, [])
+
     def test_late_blank_completion_cannot_erase_successor_call_controls(self):
         owner = owner_module.Owner.__new__(owner_module.Owner)
         owner.client_locked = True
@@ -147,6 +177,7 @@ class CallTransitions(unittest.TestCase):
         owner.keep_awake = lambda _: None
         owner.pending_arm = None
         owner.generation = 7
+        owner.call_epoch = 0
         owner.current_call = None
         commands, jobs = [], []
         owner.client_command = commands.append
@@ -169,6 +200,7 @@ class CallTransitions(unittest.TestCase):
         owner = owner_module.Owner.__new__(owner_module.Owner)
         owner.gate = SimpleNamespace(locked=True)
         owner.generation = 7
+        owner.call_epoch = 0
         owner.current_call = {'state': 3, 'owner': ':1.42', 'path': '/org/freedesktop/ModemManager1/Call/17'}
         owner.snapshot_busy = False
         owner.snapshot_again = False
@@ -190,6 +222,7 @@ class CallTransitions(unittest.TestCase):
 
 class ExpiryAndRecovery(unittest.TestCase):
     def gate(self, owner, effects):
+        owner.input_after_ns = 0
         policy = __import__('runpy').run_path(str(SOURCE.with_name('deep-wake-code.py')))
         owner.gate = policy['DeepWakeCode'](1, lambda _: True, effects.append,
                                            lambda: effects.append('red'))
@@ -248,6 +281,88 @@ class ExpiryAndRecovery(unittest.TestCase):
         jobs[0](False, '')
         self.assertTrue(owner.failed)
         self.assertEqual(stopped, [True])
+
+    def test_native_cutoff_discards_pre_entry_input_and_keeps_real_wake_and_symbols(self):
+        for queued_wake in (False, True):
+            with self.subTest(queued_wake=queued_wake):
+                owner = owner_module.Owner.__new__(owner_module.Owner)
+                effects = []
+                self.gate(owner, effects)
+                now = owner_module.time.monotonic()
+                cutoff = int((now - 1) * 1_000_000_000)
+                owner.state = {'input_boundary': lambda: cutoff}
+                owner.gate.buttons.add(116)
+                owner.gate.resync.add(3)
+                owner.preparing = True
+                owner.writer = None
+                owner.pending_arm = 99
+                owner.dark = True
+                owner.refresh_calls = lambda: None
+                owner.ready = lambda: None
+                def sequence(start):
+                    packets = []
+                    for offset, value in ((0, 1), (.1, 0), (.2, 1), (.3, 0)):
+                        stamp = start + offset
+                        sec = int(stamp)
+                        packets.append(owner_module.EVENT.pack(sec, int((stamp-sec)*1e6), 1, 116, value))
+                    return b''.join(packets)
+                old = sequence(now - 2)
+                fresh = sequence(now - .5)
+                owner.queued_input = [(3, old)] + ([(3, fresh)] if queued_wake else [])
+                owner.resumed(True)
+                if not queued_wake:
+                    self.assertTrue(owner.gate.locked)
+                    self.assertIsNone(owner.gate.deadline)
+                    self.assertEqual(owner.gate.buttons, set())
+                    owner.button_packets(3, old)  # Old packets can also be drained after resume.
+                    self.assertEqual(effects, [])
+                    owner.button_packets(3, fresh)
+                self.assertEqual(effects, ['entry', 'unlock'])
+                self.assertFalse(owner.gate.locked)
+
+
+class SettingsCommit(unittest.TestCase):
+    def test_activity_completion_serializes_save_and_cancel_invalidates_it(self):
+        from unittest.mock import Mock
+        policy = __import__('runpy').run_path(str(SOURCE.with_name('deep-wake-code.py')))
+        for canceled, locked, stopping in ((False, False, False), (True, False, False),
+                                          (False, True, False), (False, False, True)):
+            with self.subTest(canceled=canceled, locked=locked, stopping=stopping):
+                owner = owner_module.Owner.__new__(owner_module.Owner)
+                owner.settings = None
+                owner.stopping = False
+                owner.preparing = False
+                owner.gate = SimpleNamespace(locked=False)
+                owner.policy = policy
+                owner.inputs = {}
+                owner.user = SimpleNamespace(pw_uid=os.getuid())
+                config = Mock()
+                owner.state = {'CONFIG': config}
+                owner.grab = owner.keep_awake = lambda _: None
+                owner.generation = 0
+                owner.display_queue = []
+                owner.display_busy = False
+                owner.GLib = SimpleNamespace(timeout_add=lambda *_: 7)
+                jobs, replies, locks = [], [], []
+                owner.job = lambda args, finish: jobs.append(finish)
+                owner.reply = lambda _peer, ok: replies.append(ok)
+                peer = SimpleNamespace(sendall=lambda _: None)
+                owner.begin_settings(peer, {'operation': 'remove', 'length': 1})
+                owner.settings['entry'].complete(None)
+                self.assertTrue(owner.display_busy)
+                config.unlink.assert_not_called()
+                if canceled:
+                    owner.end_settings(False)
+                owner.gate.locked = locked
+                owner.stopping = stopping
+                def acquire(*_):
+                    locks.append('acquired')
+                    return os.open(os.devnull, os.O_RDONLY)
+                with patch.object(owner_module.runpy, 'run_path', return_value={'locked_file': acquire}):
+                    jobs[0](True, '')
+                self.assertEqual(replies, [] if stopping else [not (canceled or locked)])
+                self.assertEqual(config.unlink.call_count, int(not (canceled or locked or stopping)))
+                self.assertEqual(len(locks), int(not (canceled or stopping)))
 
 
 class SettingsRecovery(unittest.TestCase):
@@ -344,6 +459,7 @@ class DeviceBurst(unittest.TestCase):
                     owner.preparing = False
                     owner.pending_arm = None
                     owner.dark = True
+                    owner.input_after_ns = 0
                     os.write(power_write, b''.join(owner_module.EVENT.pack(9, n, 0, 0, 0)
                                                    for n in range(64)))
                     for key, down, up, sink in ((116, 0, 100_000, power_write),

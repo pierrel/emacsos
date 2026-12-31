@@ -158,6 +158,10 @@ def standalone(state, request):
     wake = os.eventfd(1, os.EFD_CLOEXEC)
     guard.register(wake, select.EPOLLIN | (1 << 29))
     def complete(sequence):
+        if activity is not None:
+            activity.wait(timeout=7)
+        if select.select([sys.stdin.buffer], [], [], 0)[0]:
+            raise ValueError('settings canceled')
         held = monitor['locked_file']('/run/emacsos-power-state.lock', user.pw_uid)
         try:
             if marker.exists() and not admin:
