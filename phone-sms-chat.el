@@ -559,13 +559,14 @@ When QUIET is non-nil, leave rerendering to the caller."
       (setf (emacsos-sms-chat-record-replyable record) nil))))
 
 (defun emacsos-sms-chat--apply-history (value &optional revision)
-  "Merge local VALUE, preserving UI ownership and edits newer than REVISION."
+  "Merge local VALUE, preserving UI ownership and edits newer than REVISION.
+Unavailable SMS history retains its cache within the existing view bounds."
   (emacsos-sms-chat--revoke-mms-replies)
   (let ((rows (alist-get 'messages value))
         (saved-records emacsos-sms-chat--records)
         (saved-values (mapcar (lambda (r) (cons r (copy-emacsos-sms-chat-record r)))
-                              emacsos-sms-chat--records)) incoming)
-    (unless (and (listp value) (memq (length value) '(2 3)) (assq 'messages value) (assq 'truncated value) (listp rows) (<= (length rows) 100)) (error "Invalid archive"))
+                              emacsos-sms-chat--records)) incoming cached-sms)
+    (unless (and (listp value) (memq (length value) '(2 3 4)) (assq 'messages value) (assq 'truncated value) (listp rows) (<= (length rows) 100)) (error "Invalid archive"))
     (dolist (row rows)
       (let ((id (alist-get 'id row)) (number (emacsos-sms-chat--history-number row))
             (body (alist-get 'text row)) (direction (alist-get 'direction row))
@@ -611,16 +612,21 @@ When QUIET is non-nil, leave rerendering to the caller."
             (setf (emacsos-sms-chat-record-state record)
                   (if (equal status "not_sent") 'failed (intern status)))))
           (push record incoming))))
-    ;; Preserve lifecycle-owned records and changes made after this reader
-    ;; started. A later fresh page can replace ordinary completed records.
+    ;; Preserve lifecycle ownership and edits newer than this reader. When
+    ;; SMS is unavailable, retain its cache before fresh rows so ordinary
+    ;; cached records are the first eviction candidates under view pressure.
     (dolist (record emacsos-sms-chat--records)
-      (when (and (or (emacsos-sms-chat--protected-p record)
-                     (and (integerp revision)
-                          (integerp (emacsos-sms-chat-record-revision record))
-                          (> (emacsos-sms-chat-record-revision record) revision)))
-                 (not (memq record incoming)))
-        (push record incoming)))
-    (setq emacsos-sms-chat--records (nreverse incoming))
+      (unless (memq record incoming)
+        (cond
+         ((or (emacsos-sms-chat--protected-p record)
+              (and (integerp revision)
+                   (integerp (emacsos-sms-chat-record-revision record))
+                   (> (emacsos-sms-chat-record-revision record) revision)))
+          (push record incoming))
+         ((and (eq (alist-get 'sms_unavailable value) t)
+               (not (emacsos-sms-chat--mms-peers (emacsos-sms-chat-record-number record))))
+          (push record cached-sms)))))
+    (setq emacsos-sms-chat--records (append (nreverse cached-sms) (nreverse incoming)))
     (if (emacsos-sms-chat--trim)
         (setq emacsos-sms-chat--refresh-state
               (or (alist-get 'notice value)

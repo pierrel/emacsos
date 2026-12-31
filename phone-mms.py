@@ -237,7 +237,8 @@ def send(db, api, request, own, directory):
 def history(db, sms, own=None):
     """Combine bounded local pages while retaining protocol and sender identity."""
     rows = []
-    for row in db.execute("SELECT * FROM messages ORDER BY rowid DESC LIMIT 100"):
+    archived = db.execute("SELECT * FROM messages ORDER BY rowid DESC LIMIT 101").fetchall()
+    for row in archived[:100]:
         item = {key: row[key] for key in ("id", "number", "sender", "text", "direction", "status", "occurred_at")}
         item["replyable"] = row["account"] == own
         item["protocol"] = "mms"
@@ -264,7 +265,7 @@ def history(db, sms, own=None):
         selected.append(row)
         size += cost
     return {"messages": list(reversed(selected)),
-            "truncated": bool(shortened or sms["truncated"] or len(selected) < len(rows))}
+            "truncated": bool(len(archived) > 100 or shortened or sms["truncated"] or len(selected) < len(rows))}
 
 
 def configuration():
@@ -362,6 +363,7 @@ def main():
                     notice = "MMS disabled; showing local archive."
             except Exception:
                 notice = "MMS refresh unavailable; showing local archive."
+            sms_unavailable = False
             try:
                 sms = subprocess.run(["/usr/bin/doas", "-n", "/usr/local/sbin/emacsos-openrc-sms"],
                                      input=b'{"operation":"history"}', capture_output=True, timeout=5, check=True)
@@ -371,8 +373,11 @@ def main():
                     raise ValueError("invalid SMS history")
             except (OSError, subprocess.SubprocessError, ValueError):
                 sms_page = {"messages": [], "truncated": False}
+                sms_unavailable = True
                 notice = ((notice + " ") if notice else "") + "SMS history unavailable."
             page = history(db, sms_page, own)
+            if sms_unavailable:
+                page["sms_unavailable"] = True
             if notice:
                 page["notice"] = notice
             print(json.dumps(page, ensure_ascii=False))

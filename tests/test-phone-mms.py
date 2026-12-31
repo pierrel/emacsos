@@ -127,6 +127,22 @@ class MMSIntegration(unittest.TestCase):
             db.close()
             print(result.stdout.strip())
 
+    def test_archive_truncation_at_100_and_101_records(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            db = MMS.journal(Path(temporary) / "journal")
+            for count in range(1, 102):
+                db.execute("INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?)",
+                           (f"in_{count}", MMS.conversation([ALICE, BOB]), ALICE,
+                            "synthetic", "incoming", "received", "2026-12-31T00:00:00Z",
+                            f"/synthetic/{count}", SELF))
+                if count in (100, 101):
+                    db.commit()
+                    page = MMS.history(db, {"messages": [], "truncated": False}, SELF)
+                    self.assertEqual(len(page["messages"]), 100)
+                    self.assertEqual(page["truncated"], count == 101)
+                    self.assertIn(f"in_{count}", [r["id"] for r in page["messages"]])
+            db.close()
+
     def test_json_expansion_keeps_older_rows_and_full_archive(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
@@ -178,6 +194,25 @@ class MMSIntegration(unittest.TestCase):
                     self.assertFalse(page["messages"][0]["replyable"])
                     self.assertIn("MMS disabled", page["notice"])
                     self.assertIn("SMS history unavailable", page["notice"])
+                    self.assertTrue(page["sms_unavailable"])
+                    if isinstance(failure, FileNotFoundError):
+                        control = r'''(test-sms-chat--with-state
+                          (setq emacsos-sms-chat--records
+                            (list (make-emacsos-sms-chat-record :id "cached-sms"
+                              :number "+12025550103" :body "cached SMS" :direction 'incoming
+                              :origin 'archive :state 'received)))
+                          (emacsos-sms-chat--apply-history
+                            (json-parse-string (getenv "MMS_PAGE") :object-type 'alist
+                              :array-type 'list :false-object nil :null-object nil))
+                          (should (= (length emacsos-sms-chat--records) 2))
+                          (should (emacsos-sms-chat--find-id "cached-sms"))
+                          (should (= (length (emacsos-sms-chat--records-for
+                            '(mms "+12025550101" "+12025550102"))) 1)))'''
+                        result = subprocess.run(["emacs", "-Q", "--batch", "-L", ".", "-L", "tests",
+                                                 "-l", "tests/test-sms-chat.el", "--eval", control],
+                                                cwd=ROOT, capture_output=True, text=True, timeout=30,
+                                                env={**os.environ, "HOME": temporary, "MMS_PAGE": output.getvalue()})
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     api.assert_not_called()
                     current.assert_not_called()
 
@@ -252,6 +287,7 @@ class MMSIntegration(unittest.TestCase):
                         page = json.loads(output.getvalue())
                         self.assertEqual(len(page["messages"]), 1)
                         self.assertFalse(page["messages"][0]["replyable"])
+                        self.assertNotIn("sms_unavailable", page)
                 current.assert_not_called()
                 api.assert_not_called()
 
