@@ -1,0 +1,12 @@
+on post-fs-data
+    mkdir /data/local/emacsos-aurora 0700 shell shell
+
+on property:sys.boot_completed=1
+    start emacsos-aurora
+
+service emacsos-aurora /system/bin/sh /system/etc/emacsos-aurora/waydroid-aurora.sh
+    user shell
+    group shell
+    disabled
+    oneshot
+    timeout_period 180

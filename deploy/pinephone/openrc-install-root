@@ -12,6 +12,9 @@ reference_tmp=
 doas_tmp=
 lock=/run/emacsos-openrc-install.lock
 manifest_hash=ff55d53c23887dcfe13047b742954413b15d16b5334d03cd01c95cab19644269
+aurora_manifest_hash=c3802424994e5300e9a34ee35d6822d4399288fe58d08a44670ac95fc00306fb
+overlay=/var/lib/waydroid/overlay
+aurora_created=0
 committed=0
 mutating=0
 lab_group_created=0
@@ -167,6 +170,14 @@ cleanup() {
                     rmdir /usr/local/share/licenses/wvkbd-emacsos 2>/dev/null || true
                 [ "$licenses_dir_created" -eq 0 ] ||
                     rmdir /usr/local/share/licenses 2>/dev/null || true
+                if [ "$aurora_created" -eq 1 ]; then
+                    rm -f -- "$overlay/system/etc/init/waydroid-aurora.rc" \
+                        "$overlay/system/etc/emacsos-aurora/waydroid-aurora.sh" \
+                        "$overlay/system/etc/emacsos-aurora/waydroid-aurora.sha256" \
+                        "$overlay/system/etc/emacsos-aurora/com.aurora.store_76.apk"
+                    rmdir "$overlay/system/etc/init" "$overlay/system/etc/emacsos-aurora" \
+                        "$overlay/system/etc" "$overlay/system" 2>/dev/null || true
+                fi
                 rm -rf -- /etc/emacsos-openrc
                 rm -rf -- /usr/local/share/emacsos-openrc
             fi
@@ -221,21 +232,21 @@ for path in "$stage"/* "$stage"/.[!.]* "$stage"/..?*; do
     [ -e "$path" ] || [ -L "$path" ] || continue
     name=${path##*/}
     case $name in
-        openrc-runtime|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
+        openrc-runtime|openrc-manifest.sha256|inter.ttf|inter-OFL.txt|jetbrains-mono.ttf|jetbrains-mono-OFL.txt|phone-fonts.conf|openrc-init.el|dtach-shell.el|dtach-shell-init.el|openrc-sway.config|openrc-wireplumber.conf|openrc-session|openrc-session-power|openrc-power-monitor|openrc-process-group|emacsos-wvkbd-launch|swipe-learning-collector.py|openrc-suspend-root|wvkbd-transaction-root|emacsos-ui.initd|openrc-boot-mode|waydroid-container.service|waydroid-container.conf|waydroid-container-wrapper|waydroid-aurora.sha256|waydroid-aurora.sh|waydroid-aurora.rc|com.aurora.store_76.apk|os.el|emacsos-typography.el|chat.el|assist-web.el|assist-web-git.el|assist-web-git-helper.py|phone-contacts.py|emacsos-assist.el|network.el|phone-call.el|phone-sms.el|phone-sms-chat.el|phone-notifications.el|phone-assist-notifications.el|swipe-learning.el|EMACSOS-COMMANDS.org|openrc-call-root|openrc-sms-root|sms_forward.py|openrc-network-root|openrc-wifi-connect-root|openrc-device-root|openrc-doas.conf|openrc-chat-url|openrc-assist-web-url|openrc-emacs-server.nft|assist-web-token|assist-web-ca.pem|wvkbd-emacsos|wvkbd-notice) ;;
         *) fail "unexpected staged file: $name" ;;
     esac
     [ -f "$path" ] && [ ! -L "$path" ] || fail "unsafe staged file: $name"
     [ "$(stat -c '%U:%G:%h:%F' "$path")" = 'user:user:1:regular file' ] ||
         fail "unsafe staged owner or links: $name"
     case $name in
-        wvkbd-emacsos) maximum=16777216 ;;
+        wvkbd-emacsos|com.aurora.store_76.apk) maximum=16777216 ;;
         *) maximum=1048576 ;;
     esac
     [ "$(stat -c '%s' "$path")" -le "$maximum" ] ||
         fail "oversized staged file: $name"
     count=$((count + 1))
 done
-[ "$count" -eq 55 ] || fail 'staging directory is incomplete'
+[ "$count" -eq 59 ] || fail 'staging directory is incomplete'
 
 snapshot=$(mktemp -d /var/tmp/emacsos-openrc-install.XXXXXX)
 chown root:root "$snapshot"
@@ -245,6 +256,7 @@ for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbra
     swipe-learning-collector.py openrc-suspend-root \
     wvkbd-transaction-root \
     emacsos-ui.initd openrc-boot-mode waydroid-container.service \
+    waydroid-aurora.sha256 waydroid-aurora.sh waydroid-aurora.rc com.aurora.store_76.apk \
     waydroid-container.conf waydroid-container-wrapper \
     os.el emacsos-typography.el chat.el assist-web.el assist-web-git.el assist-web-git-helper.py phone-contacts.py emacsos-assist.el network.el phone-call.el phone-sms.el phone-sms-chat.el phone-notifications.el phone-assist-notifications.el swipe-learning.el \
     EMACSOS-COMMANDS.org \
@@ -253,7 +265,7 @@ for name in openrc-runtime openrc-manifest.sha256 inter.ttf inter-OFL.txt jetbra
     openrc-chat-url openrc-assist-web-url openrc-emacs-server.nft \
     assist-web-token assist-web-ca.pem wvkbd-emacsos wvkbd-notice; do
     case $name in
-        wvkbd-emacsos) maximum=16777216; file_limit=32768 ;;
+        wvkbd-emacsos|com.aurora.store_76.apk) maximum=16777216; file_limit=32768 ;;
         *) maximum=1048576; file_limit=2048 ;;
     esac
     install -o root -g root -m 0600 /dev/null "$snapshot/$name"
@@ -270,6 +282,9 @@ done
 [ "$(sha256sum "$snapshot/openrc-manifest.sha256")" = \
     "$manifest_hash  $snapshot/openrc-manifest.sha256" ] || fail 'manifest hash mismatch'
 (cd "$snapshot" && sha256sum -c openrc-manifest.sha256) || fail 'payload hash mismatch'
+[ "$(sha256sum "$snapshot/waydroid-aurora.sha256")" = \
+    "$aurora_manifest_hash  $snapshot/waydroid-aurora.sha256" ] || fail 'Aurora manifest mismatch'
+(cd "$snapshot" && sha256sum -c waydroid-aurora.sha256) || fail 'Aurora payload mismatch'
 [ "$(sha256sum "$snapshot/wvkbd-emacsos")" = \
     "$wvkbd_sha256  $snapshot/wvkbd-emacsos" ] || fail 'keyboard digest mismatch'
 [ "$(sha256sum "$snapshot/wvkbd-notice")" = \
@@ -567,6 +582,29 @@ install -o root -g root -m 0644 "$snapshot/waydroid-container.conf" \
     /etc/dbus-1/system.d/99-emacsos-waydroid.conf
 install -o root -g root -m 0755 "$snapshot/waydroid-container-wrapper" \
     /usr/local/libexec/emacsos-waydroid-container
+
+# Waydroid 1.5.2 creates overlay/vendor only when overlay itself is absent.
+# Leave the package's vendor directory intact and require a fresh system layer.
+for directory in /var /var/lib /var/lib/waydroid "$overlay" "$overlay/vendor"; do
+    if [ ! -e "$directory" ]; then
+        mkdir -m 0755 "$directory"
+    fi
+    check_safe_root_directory "$directory"
+done
+# Ignore catchable stops only across exclusive creation and its ownership flag.
+trap '' HUP INT TERM
+mkdir -m 0755 "$overlay/system" || fail 'Waydroid system overlay already exists or cannot be created'
+aurora_created=1
+trap 'exit 1' HUP INT TERM
+mkdir -m 0755 "$overlay/system/etc" "$overlay/system/etc/emacsos-aurora" "$overlay/system/etc/init"
+for name in waydroid-aurora.sha256 waydroid-aurora.sh com.aurora.store_76.apk waydroid-aurora.rc; do
+    case $name in
+        *.rc) destination=$overlay/system/etc/init/$name ;;
+        *) destination=$overlay/system/etc/emacsos-aurora/$name ;;
+    esac
+    install -o root -g root -m 0644 "$snapshot/$name" "$destination"
+    cmp -s "$snapshot/$name" "$destination"
+done
 
 cmp -s "$snapshot/openrc-init.el" /usr/local/share/emacsos-openrc/init.el
 cmp -s "$snapshot/openrc-sway.config" /usr/local/share/emacsos-openrc/sway.config

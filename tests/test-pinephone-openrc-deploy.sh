@@ -343,7 +343,10 @@ grep -F 'rc-service emacsos-ui start 8>&- 9>&-' \
 grep -F "fail 'lab account group set is unsafe'" "$deploy_dir/openrc-boot-mode" >/dev/null
 
 grep -F '[ "${SUDO_USER-}" = user ]' "$deploy_dir/openrc-install-root" >/dev/null
-grep -F '[ "$count" -eq 55 ]' "$deploy_dir/openrc-install-root" >/dev/null
+aurora_hash=$(sha256sum "$deploy_dir/waydroid-aurora.sha256")
+grep -Fx "aurora_manifest_hash=${aurora_hash%% *}" "$deploy_dir/openrc-install-root" >/dev/null
+"$repo_dir/tests/test-pinephone-aurora.sh"
+grep -F '[ "$count" -eq 59 ]' "$deploy_dir/openrc-install-root" >/dev/null
 grep -F 'install -o root -g root -m 0755 "$snapshot/wvkbd-emacsos"' \
     "$deploy_dir/openrc-install-root" >/dev/null
 grep -F 'unexpected staged file' "$deploy_dir/openrc-install-root" >/dev/null
