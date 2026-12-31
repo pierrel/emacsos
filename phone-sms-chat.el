@@ -552,8 +552,15 @@ When QUIET is non-nil, leave rerendering to the caller."
               (equal proposal-id (emacsos-sms-chat-record-id record)))
             emacsos-sms-chat--records))
 
+(defun emacsos-sms-chat--revoke-mms-replies ()
+  "Require fresh affirmative history before retained MMS records allow replies."
+  (dolist (record emacsos-sms-chat--records)
+    (when (emacsos-sms-chat--mms-peers (emacsos-sms-chat-record-number record))
+      (setf (emacsos-sms-chat-record-replyable record) nil))))
+
 (defun emacsos-sms-chat--apply-history (value &optional revision)
   "Merge local VALUE, preserving UI ownership and edits newer than REVISION."
+  (emacsos-sms-chat--revoke-mms-replies)
   (let ((rows (alist-get 'messages value))
         (saved-records emacsos-sms-chat--records)
         (saved-values (mapcar (lambda (r) (cons r (copy-emacsos-sms-chat-record r)))
@@ -655,6 +662,8 @@ When QUIET is non-nil, leave rerendering to the caller."
 (defun emacsos-sms-chat-refresh ()
   "Read bounded local SMS and configured MMS history asynchronously."
   (interactive)
+  (emacsos-sms-chat--revoke-mms-replies)
+  (emacsos-sms-chat--rerender-all)
   (let ((default-directory (if (emacsos-mms-history-p) "/" default-directory)))
   (emacsos-contacts-refresh)
   (if emacsos-sms-chat--refresh

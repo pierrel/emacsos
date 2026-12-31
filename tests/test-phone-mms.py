@@ -127,6 +127,60 @@ class MMSIntegration(unittest.TestCase):
             db.close()
             print(result.stdout.strip())
 
+    def test_json_expansion_keeps_older_rows_and_full_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            text = "\x01" * 25000
+            attachment = home / "message"
+            attachment.write_text(text)
+            db = MMS.journal(home / "journal")
+            MMS.capture(db, "expanded", {"Status": "received", "Sender": ALICE,
+                        "Recipients": [SELF, BOB], "Modem Number": SELF,
+                        "Date": "2026-12-30T22:00:00Z",
+                        "Attachments": [("text", "text/plain", str(attachment), 0, 25000)]}, SELF, home)
+            page = MMS.history(db, {"messages": [{"id": "older", "text": "earlier SMS",
+                                   "occurred_at": "2026-12-30T21:00:00Z"}], "truncated": False}, SELF)
+            self.assertEqual(len(page["messages"]), 2)
+            self.assertEqual(page["messages"][0]["text"], "earlier SMS")
+            self.assertIn("retained in archive", page["messages"][1]["text"])
+            self.assertTrue(page["messages"][1]["replyable"])
+            self.assertTrue(page["truncated"])
+            self.assertLess(len(json.dumps(page).encode()), 128 * 1024)
+            self.assertEqual(db.execute("SELECT text FROM messages").fetchone()[0], text)
+            db.close()
+
+    def test_sms_failures_preserve_disabled_mms_archive(self):
+        failures = [FileNotFoundError(), subprocess.TimeoutExpired("sms", 5),
+                    subprocess.CalledProcessError(1, "sms"),
+                    types.SimpleNamespace(stdout=b"invalid JSON"),
+                    types.SimpleNamespace(stdout=b'{"messages":null}')]
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            db = MMS.journal(home / ".local/share/emacsos/mms")
+            MMS.capture(db, "inbound", {"Status": "received", "Sender": ALICE,
+                        "Recipients": [SELF, BOB], "Modem Number": SELF}, SELF, home)
+            db.close()
+            for failure in failures:
+                with self.subTest(failure=type(failure).__name__):
+                    output = io.StringIO()
+                    stdin = io.TextIOWrapper(io.BytesIO(b'{"operation":"history"}'))
+                    behavior = ({"side_effect": failure} if isinstance(failure, Exception)
+                                else {"return_value": failure})
+                    with mock.patch.object(MMS.Path, "home", return_value=home), \
+                            mock.patch.object(MMS, "configuration", return_value={"enabled": False, "own_number": SELF}), \
+                            mock.patch.object(MMS, "service") as api, \
+                            mock.patch.object(MMS, "verify_self") as current, \
+                            mock.patch.object(MMS.subprocess, "run", **behavior), \
+                            mock.patch.object(MMS.sys, "stdin", stdin), contextlib.redirect_stdout(output):
+                        self.assertIsNone(MMS.main())
+                    page = json.loads(output.getvalue())
+                    self.assertEqual(len(page["messages"]), 1)
+                    self.assertFalse(page["messages"][0]["replyable"])
+                    self.assertIn("MMS disabled", page["notice"])
+                    self.assertIn("SMS history unavailable", page["notice"])
+                    api.assert_not_called()
+                    current.assert_not_called()
+
     def test_missing_or_conflicting_self_cannot_capture_reply_targets(self):
         for own in ("", "unknown", None):
             with self.assertRaises(ValueError):

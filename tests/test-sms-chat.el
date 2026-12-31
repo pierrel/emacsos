@@ -723,3 +723,37 @@
        (emacsos-sms-chat-refresh)
        (should (equal seen '("/" "/")))
        (should (equal default-directory "/ssh:inaccessible.invalid:/gone/"))))))
+
+(ert-deftest emacsos-mms-refresh-revokes-omitted-protected-and-reverifies-current ()
+  (test-sms-chat--with-state
+   (let* ((key '(mms "+12025550101" "+12025550102"))
+          (old (make-emacsos-sms-chat-record :id "old" :number key :body "pending"
+                  :sender "+12025550100" :direction 'outgoing :origin 'local
+                  :state 'unknown :replyable t))
+          (row '((id . "fresh") (protocol . "mms")
+                 (number . "mms:+12025550101,+12025550102")
+                 (sender . "+12025550101") (replyable . t) (text . "hello")
+                 (direction . "incoming") (status . "received"))))
+     (setq emacsos-sms-chat--records (list old))
+     (emacsos-sms-chat--apply-history '((messages) (truncated . t)
+                                      (notice . "MMS unavailable")))
+     (should (memq old emacsos-sms-chat--records))
+     (should-not (emacsos-sms-chat-record-replyable old))
+     (with-current-buffer (emacsos-sms-chat-open key)
+       (goto-char (point-max)) (insert "retained draft")
+       (emacsos-sms-chat-send)
+       (should-not emacsos-sms--state)
+       (should (equal (emacsos-sms-chat--draft) "retained draft")))
+     (emacsos-sms-chat--apply-history `((messages . (,row)) (truncated)))
+     (should (emacsos-sms-chat-record-replyable (emacsos-sms-chat--find-id "fresh")))
+     (should-not (emacsos-sms-chat-record-replyable old))
+     ;; A failed launch must revoke permissions even without a returned page.
+     (cl-letf (((symbol-function 'emacsos-contacts-refresh) #'ignore)
+               ((symbol-function 'make-process) (lambda (&rest _) (error "unavailable"))))
+       (emacsos-sms-chat-refresh))
+     (should-not (seq-some #'emacsos-sms-chat-record-replyable emacsos-sms-chat--records))
+     ;; A failed merge may restore retained records, but never stale permission.
+     (setf (emacsos-sms-chat-record-replyable old) t)
+     (cl-letf (((symbol-function 'emacsos-sms-chat--trim) (lambda () nil)))
+       (emacsos-sms-chat--apply-history `((messages . (,row)) (truncated))))
+     (should-not (emacsos-sms-chat-record-replyable old)))))

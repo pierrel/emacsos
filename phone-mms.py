@@ -252,15 +252,19 @@ def history(db, sms, own=None):
         except ValueError:
             return datetime.min.replace(tzinfo=timezone.utc)
     rows.sort(key=timestamp)
-    selected, size = [], 0
+    selected, size, shortened = [], 0, False
     for row in reversed(rows):
         cost = len(json.dumps(row, ensure_ascii=False).encode())
+        if cost > 120 * 1024:
+            row = {**row, "text": "[Message too large for local view; retained in archive]"}
+            cost = len(json.dumps(row, ensure_ascii=False).encode())
+            shortened = True
         if len(selected) >= 100 or size + cost > 120 * 1024:
             break
         selected.append(row)
         size += cost
     return {"messages": list(reversed(selected)),
-            "truncated": bool(sms["truncated"] or len(selected) < len(rows))}
+            "truncated": bool(shortened or sms["truncated"] or len(selected) < len(rows))}
 
 
 def configuration():
@@ -358,9 +362,17 @@ def main():
                     notice = "MMS disabled; showing local archive."
             except Exception:
                 notice = "MMS refresh unavailable; showing local archive."
-            sms = subprocess.run(["/usr/bin/doas", "-n", "/usr/local/sbin/emacsos-openrc-sms"],
-                                 input=b'{"operation":"history"}', capture_output=True, timeout=5, check=True)
-            page = history(db, json.loads(sms.stdout), own)
+            try:
+                sms = subprocess.run(["/usr/bin/doas", "-n", "/usr/local/sbin/emacsos-openrc-sms"],
+                                     input=b'{"operation":"history"}', capture_output=True, timeout=5, check=True)
+                sms_page = json.loads(sms.stdout)
+                if (not isinstance(sms_page, dict) or not isinstance(sms_page.get("messages"), list)
+                        or not isinstance(sms_page.get("truncated"), bool)):
+                    raise ValueError("invalid SMS history")
+            except (OSError, subprocess.SubprocessError, ValueError):
+                sms_page = {"messages": [], "truncated": False}
+                notice = ((notice + " ") if notice else "") + "SMS history unavailable."
+            page = history(db, sms_page, own)
             if notice:
                 page["notice"] = notice
             print(json.dumps(page, ensure_ascii=False))
