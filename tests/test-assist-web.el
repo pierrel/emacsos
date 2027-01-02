@@ -5732,3 +5732,41 @@ server clears only flags for a view that is still current."
                     (should-not (test-assist-web--approval-button "Approve with passphrase"))))))
           (when-let ((preview (get-buffer "*assist Approval thread-1*"))) (kill-buffer preview))
           (kill-buffer source))))))
+
+(ert-deftest test-assist-web-protected-completion-reconciles-mixed-chooser ()
+  "Completion invalidates a same-source chooser, preserving another selected action."
+  (dolist (selected '(nil t))
+    (dolist (success '(nil t))
+      (test-assist-web--with-protected (source preview)
+        (let (post refreshed)
+          (unwind-protect
+              (cl-letf (((symbol-function 'read-passwd)
+                         (lambda (&rest _) (copy-sequence "synthetic-passphrase")))
+                        ((symbol-function 'emacsos-assist-web--request)
+                         (lambda (_method _path _payload callback &rest _) (setq post callback)))
+                        ((symbol-function 'emacsos-assist-web-refresh-thread)
+                         (lambda (&rest _) (setq refreshed t))))
+                (emacsos-assist-web--submit-approval "approve")
+                (emacsos-assist-web--approval-choose source "thread-1"
+                  (list (test-assist-web--protected-approval) test-assist-web--egress-approval))
+                (when selected
+                  (with-current-buffer "*assist Approval thread-1*"
+                    (setq emacsos-assist-web--approval test-assist-web--egress-approval)
+                    (emacsos-assist-web--render-approval)))
+                (funcall post (when success
+                                '((thread_id . "thread-1") (kind . "protected_gpg")
+                                  (token . "0123456789abcdef0123456789abcdef")
+                                  (status . "success") (output_path . "ordinary.txt") (bytes . 20)))
+                         (unless success "Synthetic timeout"))
+                (if selected
+                    (with-current-buffer "*assist Approval thread-1*"
+                      (should (eq emacsos-assist-web--approval test-assist-web--egress-approval))
+                      (should (string-match-p (regexp-quote (alist-get 'host test-assist-web--egress-approval))
+                                              (buffer-string))))
+                  (if success
+                      (progn (should refreshed)
+                             (should-not (get-buffer "*assist Approval thread-1*")))
+                    (with-current-buffer "*assist Approval thread-1*"
+                      (should (string-match-p "outcome not confirmed" (buffer-string)))
+                      (should-not (string-match-p "GnuPG:" (buffer-string)))))))
+            (when-let ((chooser (get-buffer "*assist Approval thread-1*"))) (kill-buffer chooser))))))))
