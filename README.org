@@ -30,15 +30,17 @@ successful canonical thread read restores the action even when the snapshot
 itself has not changed. A reply overtaken by a source-thread refresh cannot
 reopen an old offer.
 
-** Temporary secret entry
+** Protected GnuPG file operations
 
-In an Assist Web thread, open *Status* and select *Enter temporary secret*
-(or use =C-c s= / =M-x emacsos-assist-web-enter-secret=). Native masked entry sends
-text directly to a private server tmpfs file, readable by the agent for five
-minutes. Copy the displayed =/secrets/...= path into your next request when
-you want the agent to use it. Entry does not automatically send a message.
-Deleting the original file cannot erase agent context, history or other copies.
-The server requires its user timer manager; tmpfs may use swap.
+Ask Assist to encrypt or decrypt a workspace file. Where protected tools are
+available, review the exact input, output and action under *Status* → *Pending
+approvals*. Confirm *Approve with passphrase*, then enter the masked passphrase.
+Approval performs only that reviewed operation. Passphrases are not chat messages
+or agent-readable files. Decrypted output is ordinary plaintext that workspace
+tools and people with access can read.
+
+The former readable temporary-secret entry is disabled. Existing files and data
+are preserved; their original expiry and visibility still apply.
 
 ** Phone Calendar
 

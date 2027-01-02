@@ -66,15 +66,6 @@ actions.
   Git-version the phone's Emacs config. This history is server-owned state,
   separate from the conversation checkpoint.
 
-** Temporary secret entry
-
-The E7 Status view offers native masked entry using =read-passwd=. Its
-existing authenticated request transport posts bounded text directly to the
-Assist temporary-secret endpoint, then clears the entry string. It does not
-write the value into a chat buffer, cache or new Run. The response exposes only
-the agent's =/secrets/...= path and expiry. Assist owns the tmpfs file, sandbox
-mount and independent timer. Expiry cannot retract context or copies after use.
-
 ** Shared Assist Web threads
 
 - *E7 Assist Web client.* [[file:../assist-web.el][assist-web.el]] owns the editable
@@ -92,6 +83,13 @@ mount and independent timer. Expiry cannot retract context or copies after use.
   [[file:../assist-web-git.el][assist-web-git.el]] retains the separate
   local Git/SSH checkout flow. E7 does not pass through E3 or create E4's
   local =assist.Thread=.
+  Protected GnuPG cards reuse this approval surface and its two-tap controls.
+  The client captures the exact proposal and source authorization epoch before
+  masked entry, then sends the passphrase only to E8's dedicated endpoint.
+  It never enters a draft, snapshot or ordinary approval decision. Only a
+  matching current receipt confirms the artifact; stale replies cannot restore
+  access. Decrypted files retain ordinary workspace visibility. The former
+  readable temporary-secret entry UI is retired without deleting existing data.
 - *E8 Assist Web service.* The external Assist service owns canonical threads,
   Run execution/queuing, approvals and Git authority. E7 receives canonical
   snapshots and provisional SSE text over its authenticated HTTPS phone API;

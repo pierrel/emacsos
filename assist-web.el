@@ -44,47 +44,17 @@
 (defvar emacsos-assist-web-approval-mode-map)
 
 (defun emacsos-assist-web-enter-secret ()
-  "Send masked entry to a temporary file readable by this thread's agent.
-Expiry schedules removal of the original file after five minutes, not text
-already read by the agent or copied elsewhere.  Entry itself does not send a chat message."
+  "Explain replacement of the obsolete agent-readable secret entry."
   (interactive)
-  (unless (and emacsos-assist-web--thread-id
-               (not emacsos-assist-web--denied))
-    (user-error "Open an authorized Assist thread first"))
-  (let ((tid emacsos-assist-web--thread-id)
-        (epoch emacsos-assist-web--auth-epoch)
-        (origin (current-buffer))
-        secret)
-    (unwind-protect
-        (progn
-          (setq secret (read-passwd "Secret for agent (file expires in 5 minutes): "))
-          (unless (and (equal tid emacsos-assist-web--thread-id)
-                       (= epoch emacsos-assist-web--auth-epoch)
-                       (not emacsos-assist-web--denied))
-            (user-error "Secret entry canceled; thread access changed"))
-          (unless (<= 1 (string-bytes (encode-coding-string secret 'utf-8)) 16384)
-            (user-error "Secret must be 1 to 16384 UTF-8 bytes"))
-          (emacsos-assist-web--request
-           "POST" (format "threads/%s/secrets" (emacsos-assist-web--require-id tid))
-           `((secret . ,secret))
-           (lambda (value problem)
-             (when (and (buffer-live-p origin)
-                        (equal tid (buffer-local-value
-                                    'emacsos-assist-web--thread-id origin))
-                        (= epoch (buffer-local-value
-                                  'emacsos-assist-web--auth-epoch origin))
-                        (not (buffer-local-value 'emacsos-assist-web--denied origin)))
-               (if problem
-                   (message "Secret entry did not return a file path; outcome unknown. Do not resubmit automatically")
-                 (let ((path (alist-get 'path value))
-                       (deadline (alist-get 'expires_at value)))
-                   (if (and (stringp path)
-                            (string-match-p "\\`/secrets/[0-9a-f]\\{32\\}\\'" path)
-                            (numberp deadline) (> deadline (float-time)))
-                       (message "Agent can read %s until %s. Share this path in your next message"
-                                path (format-time-string "%H:%M:%S" (seconds-to-time deadline)))
-                     (message "Secret entry returned no usable unexpired path"))))))))
-      (when (stringp secret) (clear-string secret)))))
+  (user-error "Ask for a protected file operation, then review its approval"))
+
+(defun emacsos-assist-web--protected-gpg-request-p (path tid)
+  "Whether PATH is a dedicated protected operation request for TID."
+  (and (stringp path) (stringp tid)
+       (save-match-data
+         (string-match-p
+          (concat "\\`threads/" (regexp-quote tid)
+                  "/protected-gpg/[0-9a-f]\\{32\\}/\\(?:approve\\|cancel\\)\\'") path))))
 
 (defvar-local emacsos-assist-web--lifecycle-notice nil
   "General Run/recovery warning, independent of fetched Git state.")
@@ -1584,7 +1554,8 @@ status is safely ignored as stale; nil permits a bounded later retry."
                  (and (equal method "POST")
                       (memq status '(401 403))
                       (stringp path)
-                      (string-match-p "\\`threads/[^/]+/\\(?:open\\|secrets\\)\\'" path)))
+                      (or (string-match-p "\\`threads/[^/]+/\\(?:open\\|secrets\\)\\'" path)
+                          (emacsos-assist-web--protected-gpg-request-p path request-tid))))
              (or (memq status '(401 403 404)) early-failure)
              (stringp path)
              (or (not access-owner)
@@ -1594,7 +1565,9 @@ status is safely ignored as stale; nil permits a bounded later retry."
                         (> (cdr access-owner)
                            (plist-get record :git-auth-floor))))))
     (condition-case nil
-        (let ((thread-get (or (and (equal method "POST")
+        (let ((thread-get (or (and (equal method "POST") (memq status '(401 403))
+                                      (string-match "\\`threads/\\([^/]+\\)/protected-gpg/[0-9a-f]\\{32\\}/\\(?:approve\\|cancel\\)\\'" path))
+                             (and (equal method "POST")
                                       (string-match "\\`threads/\\([^/]+\\)/open\\'" path))
                              (and (memq status '(401 403))
                                       (string-match "\\`threads/\\([^/]+\\)/assets\\(?:\\?.*\\)?\\'" path))
@@ -1907,7 +1880,8 @@ before serialization and turn headers/body into bytes at this boundary."
               (equal path (concat "threads/" request-tid "/git"))))
         (secret-access-request
          (and (equal method "POST") request-tid
-              (equal path (concat "threads/" request-tid "/secrets"))))
+              (or (equal path (concat "threads/" request-tid "/secrets"))
+                  (emacsos-assist-web--protected-gpg-request-p path request-tid))))
         (access-record
          (when (or canonical-thread-get git-thread-get secret-access-request)
            (emacsos-assist-web--thread-safety-record request-tid t)))
@@ -4661,8 +4635,6 @@ ordinary interactive `find-file' prompt and navigation."
             #'emacsos-assist-web-previous-message)
 (define-key emacsos-assist-web-mode-map (kbd "C-c f")
             #'emacsos-assist-web-next-message)
-(define-key emacsos-assist-web-mode-map (kbd "C-c s")
-            #'emacsos-assist-web-enter-secret)
 
 (define-key emacsos-assist-web-mode-map (kbd "RET")
             #'emacsos-conversation-activate-or-newline)
@@ -4765,6 +4737,19 @@ ordinary interactive `find-file' prompt and navigation."
                    (listp (alist-get 'decisions proposal)))
         (error "Invalid Assist approval response"))
       (pcase kind
+        ("protected_gpg"
+         (unless (and (member (alist-get 'action proposal) '("encrypt" "decrypt"))
+                      (string-match-p "\\`[0-9a-f]\\{32\\}\\'" (alist-get 'token proposal))
+                      (seq-every-p
+                       (lambda (name)
+                         (let ((path (alist-get name proposal)))
+                           (and (emacsos-conversation-valid-text-p path)
+                                (<= 1 (string-bytes path) 4096))))
+                       '(input_path output_path))
+                      (numberp (alist-get 'expires_at proposal))
+                      (stringp (alist-get 'input_sha256 proposal))
+                      (string-match-p "\\`[0-9a-f]\\{64\\}\\'" (alist-get 'input_sha256 proposal)))
+           (error "Invalid protected GnuPG preview")))
         ("send_sms"
          (require 'phone-sms)
          (unless (and (stringp (alist-get 'id proposal))
@@ -4853,9 +4838,13 @@ Desktop Assist leaves phone SMS proposals for review on the phone."
         (dolist (proposal proposals)
           (let ((current proposal))
             (insert-text-button
-             (format "%s: %s [%s]" (alist-get 'kind current)
+             (format "%s: %s [%s]" (if (equal (alist-get 'kind current) "protected_gpg")
+                                      "GnuPG" (alist-get 'kind current))
                      (or (alist-get 'host current) (alist-get 'display_name current)
-                         (alist-get 'sender current) "Email")
+                         (alist-get 'sender current)
+                         (when (equal (alist-get 'kind current) "protected_gpg")
+                           (format "%s %S" (alist-get 'action current) (alist-get 'input_path current)))
+                         "Email")
                      (or (alist-get 'state current) "pending"))
              'follow-link t
              'action (lambda (_)
@@ -5128,6 +5117,18 @@ Desktop Assist leaves phone SMS proposals for review on the phone."
       (when (equal (alist-get 'state proposal) "unavailable")
         (insert (alist-get 'error proposal) "\n\n"))
       (pcase kind
+        ("protected_gpg"
+         (insert (format "GnuPG symmetric %s\nInput: %S\nOutput: %S\n\n"
+                         (alist-get 'action proposal) (alist-get 'input_path proposal)
+                         (alist-get 'output_path proposal)))
+         (insert "Approval immediately performs this exact operation.\n"
+                 "The passphrase is not shared with agent tools.\n")
+         (when (equal (alist-get 'action proposal) "decrypt")
+           (insert "Output is plaintext, readable by ordinary workspace tools.\n"))
+         (insert "\nInput SHA256: " (alist-get 'input_sha256 proposal) "\n\n")
+         (when pending
+           (emacsos-assist-web--approval-button "Approve with passphrase" "approve")
+           (emacsos-assist-web--approval-button "Cancel" "reject")))
         ("egress"
          (insert (format "Network access: %s:%s\nFor this thread only.\n\n"
                          (alist-get 'host proposal) (alist-get 'port proposal))
@@ -5351,6 +5352,93 @@ Desktop Assist leaves phone SMS proposals for review on the phone."
       (goto-char (widget-field-start to)))))
 
 (defun emacsos-assist-web--submit-approval (decision)
+  "Submit DECISION through its exact ordinary or protected transport."
+  (if (equal (alist-get 'kind emacsos-assist-web--approval) "protected_gpg")
+      (emacsos-assist-web--submit-protected-gpg decision)
+    (emacsos-assist-web--submit-ordinary-approval decision)))
+
+(defun emacsos-assist-web--submit-protected-gpg (decision)
+  "Approve one fixed GnuPG action with masked input, or cancel its proposal."
+  (unless (member decision '("approve" "reject"))
+    (user-error "Invalid protected operation decision"))
+  (let* ((preview (current-buffer))
+         (source emacsos-assist-web--approval-source)
+         (tid emacsos-assist-web--thread-id)
+         (proposal emacsos-assist-web--approval)
+         (token (alist-get 'token proposal))
+         (record (emacsos-assist-web--thread-safety-record tid t))
+         (epoch (and (buffer-live-p source)
+                     (buffer-local-value 'emacsos-assist-web--auth-epoch source)))
+         (attempt (list "protected_gpg" token decision))
+         passphrase issued)
+    (cl-labels
+        ((current-p ()
+           (and (buffer-live-p source) (buffer-live-p preview)
+                (equal tid (buffer-local-value 'emacsos-assist-web--thread-id source))
+                (eql epoch (buffer-local-value 'emacsos-assist-web--auth-epoch source))
+                (not (buffer-local-value 'emacsos-assist-web--denied source))
+                (eq record (emacsos-assist-web--thread-safety-record tid))
+                (not (plist-get record :denial))
+                (eq proposal (buffer-local-value 'emacsos-assist-web--approval preview))))
+         (finished (value problem)
+           (when (eq attempt (plist-get record :approval-pending))
+             (setf (plist-get record :approval-pending) nil))
+           (when (current-p)
+             (cl-incf (plist-get record :approval-generation))
+             (if (and (not problem) (emacsos-assist-web--object-p value)
+                      (equal (alist-get 'thread_id value) tid)
+                      (equal (alist-get 'kind value) "protected_gpg")
+                      (equal (alist-get 'token value) token)
+                      (if (equal decision "reject")
+                          (equal (alist-get 'status value) "canceled")
+                        (and (equal (alist-get 'status value) "success")
+                             (equal (alist-get 'output_path value) (alist-get 'output_path proposal))
+                             (integerp (alist-get 'bytes value)) (>= (alist-get 'bytes value) 0))))
+                 (progn
+                   (kill-buffer preview)
+                   (switch-to-buffer source)
+                   (emacsos-assist-web-refresh-thread source)
+                   (message (if (equal decision "reject")
+                                "Protected operation canceled" "Protected GnuPG completed")))
+               (with-current-buffer preview
+                 (let ((inhibit-read-only t))
+                   (erase-buffer)
+                   (insert "Approval outcome not confirmed. Refresh and inspect the output before trying again.\n\n")
+                   (insert-text-button
+                    "Refresh proposals" 'follow-link t
+                    'action (lambda (_) (emacsos-assist-web-review-approval source)))))))))
+      (unless (current-p)
+        (user-error "Protected approval canceled; thread access changed"))
+      (unless (> (alist-get 'expires_at proposal) (float-time))
+        (user-error "Protected review expired; refresh proposals"))
+      (when (plist-get record :approval-pending)
+        (user-error "A decision is awaiting confirmation"))
+      (setf (plist-get record :approval-pending) attempt)
+      (unwind-protect
+          (progn
+            (when (equal decision "approve")
+              (setq passphrase (read-passwd "Passphrase for this GnuPG operation: "))
+              (unless (and (<= 1 (string-bytes (encode-coding-string passphrase 'utf-8)) 16384)
+                           (not (string-match-p "[\r\n\x00]" passphrase)))
+                (user-error "Passphrase must be bounded single-line UTF-8 text")))
+            (unless (current-p)
+              (user-error "Protected approval canceled; thread access changed"))
+            (unless (> (alist-get 'expires_at proposal) (float-time))
+              (user-error "Protected review expired; refresh proposals"))
+            (setq issued t)
+            (condition-case nil
+                (emacsos-assist-web--request
+                 "POST" (format "threads/%s/protected-gpg/%s/%s" tid token
+                                (if (equal decision "approve") "approve" "cancel"))
+                 (when passphrase `((passphrase . ,passphrase))) #'finished)
+              ((error quit) (finished nil "Transport outcome unknown"))))
+        (when (stringp passphrase) (clear-string passphrase))
+        (setq passphrase nil)
+        (unless issued
+          (when (eq attempt (plist-get record :approval-pending))
+            (setf (plist-get record :approval-pending) nil)))))))
+
+(defun emacsos-assist-web--submit-ordinary-approval (decision)
   "Submit DECISION and reconcile accepted work after any preview refresh."
   (let* ((buffer (current-buffer))
          (tid emacsos-assist-web--thread-id)
