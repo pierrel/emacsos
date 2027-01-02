@@ -5682,3 +5682,53 @@ server clears only flags for a view that is still current."
             (should (string-match-p "ordinary.gpg" (buffer-string)))
             (should-not (string-match-p "protected_gpg: Email" (buffer-string)))))
       (when-let ((chooser (get-buffer "*assist Approval thread-1*"))) (kill-buffer chooser)))))
+
+(ert-deftest test-assist-web-protected-completion-reconciles-refreshed-previews ()
+  "A refresh or recreated card cannot outlive its POST completion."
+  (dolist (recreate '(nil t))
+    (dolist (success '(nil t))
+      (let ((source (generate-new-buffer " *protected refreshed source*"))
+            (emacsos-assist-web--thread-safety (make-hash-table :test #'equal))
+            get post refreshed)
+        (unwind-protect
+            (progn
+              (with-current-buffer source
+                (emacsos-assist-web-mode)
+                (setq emacsos-assist-web--thread-id "thread-1"
+                      emacsos-assist-web--auth-epoch 7))
+              (cl-letf (((symbol-function 'read-passwd)
+                         (lambda (&rest _) (copy-sequence "synthetic-passphrase")))
+                        ((symbol-function 'emacsos-assist-web--request)
+                         (lambda (method _path _payload callback &rest _)
+                           (if (equal method "GET") (setq get callback) (setq post callback))))
+                        ((symbol-function 'emacsos-assist-web-refresh-thread)
+                         (lambda (&rest _) (setq refreshed t))))
+                (emacsos-assist-web-review-approval source)
+                (funcall get `((thread_id . "thread-1")
+                               (proposal . ,(test-assist-web--protected-approval))) nil)
+                (with-current-buffer "*assist Approval thread-1*"
+                  (emacsos-assist-web--submit-approval "approve"))
+                (when recreate (kill-buffer "*assist Approval thread-1*"))
+                (emacsos-assist-web-review-approval source)
+                (funcall get `((thread_id . "thread-1")
+                               (proposal . ,(test-assist-web--protected-approval))) nil)
+                ;; Another old GET must not restore controls after completion.
+                (emacsos-assist-web-review-approval source)
+                (funcall post (when success
+                                '((thread_id . "thread-1") (kind . "protected_gpg")
+                                  (token . "0123456789abcdef0123456789abcdef")
+                                  (status . "success") (output_path . "ordinary.txt") (bytes . 20)))
+                         (unless success "Synthetic timeout"))
+                (if success
+                    (progn (should refreshed)
+                           (should-not (get-buffer "*assist Approval thread-1*")))
+                  (with-current-buffer "*assist Approval thread-1*"
+                    (should (string-match-p "outcome not confirmed" (buffer-string)))
+                    (should-not (test-assist-web--approval-button "Approve with passphrase"))))
+                (funcall get `((thread_id . "thread-1")
+                               (proposal . ,(test-assist-web--protected-approval))) nil)
+                (when-let ((preview (get-buffer "*assist Approval thread-1*")))
+                  (with-current-buffer preview
+                    (should-not (test-assist-web--approval-button "Approve with passphrase"))))))
+          (when-let ((preview (get-buffer "*assist Approval thread-1*"))) (kill-buffer preview))
+          (kill-buffer source))))))
