@@ -5734,11 +5734,13 @@ server clears only flags for a view that is still current."
           (kill-buffer source))))))
 
 (ert-deftest test-assist-web-protected-completion-reconciles-mixed-chooser ()
-  "Completion invalidates a same-source chooser, preserving another selected action."
+  "Completion invalidates same-thread choosers, preserving another selected action."
+  (dolist (peer '(nil t))
   (dolist (selected '(nil t))
     (dolist (success '(nil t))
       (test-assist-web--with-protected (source preview)
-        (let (post refreshed)
+        (let ((other (if peer (generate-new-buffer " *protected chooser peer*") source))
+              post refreshed)
           (unwind-protect
               (cl-letf (((symbol-function 'read-passwd)
                          (lambda (&rest _) (copy-sequence "synthetic-passphrase")))
@@ -5746,8 +5748,13 @@ server clears only flags for a view that is still current."
                          (lambda (_method _path _payload callback &rest _) (setq post callback)))
                         ((symbol-function 'emacsos-assist-web-refresh-thread)
                          (lambda (&rest _) (setq refreshed t))))
+                (when peer
+                  (with-current-buffer other
+                    (emacsos-assist-web-mode)
+                    (setq emacsos-assist-web--thread-id "thread-1"
+                          emacsos-assist-web--auth-epoch 7)))
                 (emacsos-assist-web--submit-approval "approve")
-                (emacsos-assist-web--approval-choose source "thread-1"
+                (emacsos-assist-web--approval-choose other "thread-1"
                   (list (test-assist-web--protected-approval) test-assist-web--egress-approval))
                 (when selected
                   (with-current-buffer "*assist Approval thread-1*"
@@ -5769,4 +5776,5 @@ server clears only flags for a view that is still current."
                     (with-current-buffer "*assist Approval thread-1*"
                       (should (string-match-p "outcome not confirmed" (buffer-string)))
                       (should-not (string-match-p "GnuPG:" (buffer-string)))))))
-            (when-let ((chooser (get-buffer "*assist Approval thread-1*"))) (kill-buffer chooser))))))))
+            (when-let ((chooser (get-buffer "*assist Approval thread-1*"))) (kill-buffer chooser))
+            (when peer (kill-buffer other)))))))))
