@@ -5615,7 +5615,7 @@ server clears only flags for a view that is still current."
                         (status . "success") (output_path . "ordinary.txt") (bytes . 20)) nil))
       (should-not refreshed)
       (should-not notice)
-      (should (buffer-live-p preview)))))
+      (should-not (buffer-live-p preview)))))
 
 (ert-deftest test-assist-web-protected-post-denial-uses-existing-source-fence ()
   (let ((emacsos-assist-web--thread-safety (make-hash-table :test #'equal)))
@@ -5778,3 +5778,84 @@ server clears only flags for a view that is still current."
                       (should-not (string-match-p "GnuPG:" (buffer-string)))))))
             (when-let ((chooser (get-buffer "*assist Approval thread-1*"))) (kill-buffer chooser))
             (when peer (kill-buffer other)))))))))
+
+(defun test-assist-web--protected-completion-source-lifetime (closed)
+  "Shared-record cleanup survives source death without taking unrelated focus."
+  (save-window-excursion
+      (dolist (selected '(nil t))
+        (dolist (success '(nil t))
+          (let ((source (generate-new-buffer " *protected closing source*"))
+                (peer (generate-new-buffer " *protected surviving peer*"))
+                (emacsos-assist-web--thread-safety (make-hash-table :test #'equal))
+                get post refreshed notice)
+            (unwind-protect
+                (progn
+                  (dolist (buffer (list source peer))
+                    (with-current-buffer buffer
+                      (emacsos-assist-web-mode)
+                      (setq emacsos-assist-web--thread-id "thread-1"
+                            emacsos-assist-web--auth-epoch 7)))
+                  (cl-letf (((symbol-function 'read-passwd)
+                             (lambda (&rest _) (copy-sequence "synthetic-passphrase")))
+                            ((symbol-function 'emacsos-assist-web--request)
+                             (lambda (method _path _payload callback &rest _)
+                               (if (equal method "GET") (setq get callback) (setq post callback))))
+                            ((symbol-function 'emacsos-assist-web-refresh-thread)
+                             (lambda (&rest _) (setq refreshed t))))
+                    (emacsos-assist-web-review-approval source)
+                    (funcall get `((thread_id . "thread-1")
+                                   (proposal . ,(test-assist-web--protected-approval))) nil)
+                    (with-current-buffer "*assist Approval thread-1*"
+                      (emacsos-assist-web--submit-approval "approve"))
+                    (kill-buffer "*assist Approval thread-1*")
+                    (emacsos-assist-web-review-approval peer)
+                    (let ((collection `((thread_id . "thread-1")
+                                        (proposals . (,(test-assist-web--protected-approval)
+                                                      ,test-assist-web--egress-approval)))))
+                      (funcall get collection nil)
+                      (with-current-buffer "*assist Approval thread-1*"
+                        (when selected
+                          (setq emacsos-assist-web--approval test-assist-web--egress-approval)
+                          (emacsos-assist-web--render-approval)))
+                      (switch-to-buffer "*assist Approval thread-1*")
+                      (emacsos-assist-web-review-approval peer)
+                      (when closed (kill-buffer source))
+                      (let* ((record (emacsos-assist-web--thread-safety-record "thread-1"))
+                             (generation (plist-get record :approval-generation))
+                             (visible (window-buffer (selected-window))))
+                        (cl-letf (((symbol-function 'message)
+                                   (lambda (format &rest args) (setq notice (apply #'format format args)))))
+                          (funcall post (when success
+                                          '((thread_id . "thread-1") (kind . "protected_gpg")
+                                            (token . "0123456789abcdef0123456789abcdef")
+                                            (status . "success") (output_path . "ordinary.txt") (bytes . 20)))
+                                   (unless success "Synthetic timeout")))
+                        (should-not (plist-get record :approval-pending))
+                        (should (> (plist-get record :approval-generation) generation))
+                        (when closed (should-not refreshed) (should-not notice))
+                        (unless closed (should (eq (and refreshed t) success)))
+                        (if selected
+                            (progn
+                              (should (eq (window-buffer (selected-window)) visible))
+                              (with-current-buffer visible
+                                (should (eq emacsos-assist-web--approval test-assist-web--egress-approval))))
+                          (if success
+                              (should-not (get-buffer "*assist Approval thread-1*"))
+                            (with-current-buffer "*assist Approval thread-1*"
+                              (should (string-match-p "outcome not confirmed" (buffer-string)))
+                              (should-not (test-assist-web--approval-button "Approve with passphrase")))))
+                        (funcall get collection nil)
+                        (if selected
+                            (should (eq (window-buffer (selected-window)) visible))
+                          (when-let ((remaining (get-buffer "*assist Approval thread-1*")))
+                            (with-current-buffer remaining
+                              (should-not (string-match-p "GnuPG:" (buffer-string))))))))))
+              (when-let ((preview (get-buffer "*assist Approval thread-1*"))) (kill-buffer preview))
+              (when (buffer-live-p source) (kill-buffer source))
+              (kill-buffer peer)))))))
+
+(ert-deftest test-assist-web-protected-completion-preserves-unrelated-visible-focus ()
+  (test-assist-web--protected-completion-source-lifetime nil))
+
+(ert-deftest test-assist-web-protected-completion-retires-peer-after-source-close ()
+  (test-assist-web--protected-completion-source-lifetime t))

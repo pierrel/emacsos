@@ -88,7 +88,10 @@ actions.
   masked entry, then sends the passphrase only to E8's dedicated endpoint.
   It never enters a draft, snapshot or ordinary approval decision. Only a
   matching current receipt confirms the artifact; stale replies cannot restore
-  access. Decrypted files retain ordinary workspace visibility. The former
+  access. The shared thread record retires matching controls and older approval
+  reads even if the submitting buffer closes. Thread refreshes and completion
+  notices retain that buffer's authorization fence; an unrelated selected view
+  keeps focus. Decrypted files retain ordinary workspace visibility. The former
   readable temporary-secret entry UI is retired without deleting existing data.
 - *E8 Assist Web service.* The external Assist service owns canonical threads,
   Run execution/queuing, approvals and Git authority. E7 receives canonical

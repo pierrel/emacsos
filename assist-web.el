@@ -5394,10 +5394,13 @@ Desktop Assist leaves phone SMS proposals for review on the phone."
          (finished (value problem)
            (when (eq attempt (plist-get record :approval-pending))
              (setf (plist-get record :approval-pending) nil))
-           (when (source-current-p)
+           ;; Retire controls even after source death. Only its current
+           ;; authority can trigger a thread refresh or completion notice.
+           (when (eq record (emacsos-assist-web--thread-safety-record tid))
              (cl-incf (plist-get record :approval-generation))
-             (let ((previews (seq-filter #'matching-preview-p
-                              (delete-dups (list preview (get-buffer (format "*assist Approval %s*" tid)))))))
+             (let* ((previews (seq-filter #'matching-preview-p
+                               (delete-dups (list preview (get-buffer (format "*assist Approval %s*" tid))))))
+                    (show-source (memq (window-buffer (selected-window)) previews)))
               (if (and (not problem) (emacsos-assist-web--object-p value)
                       (equal (alist-get 'thread_id value) tid)
                       (equal (alist-get 'kind value) "protected_gpg")
@@ -5409,18 +5412,20 @@ Desktop Assist leaves phone SMS proposals for review on the phone."
                              (integerp (alist-get 'bytes value)) (>= (alist-get 'bytes value) 0))))
                  (progn
                    (mapc #'kill-buffer previews)
-                   (switch-to-buffer source)
-                   (emacsos-assist-web-refresh-thread source)
-                   (message (if (equal decision "reject")
-                                "Protected operation canceled" "Protected GnuPG completed")))
+                   (when (source-current-p)
+                     (when show-source (switch-to-buffer source))
+                     (emacsos-assist-web-refresh-thread source)
+                     (message (if (equal decision "reject")
+                                  "Protected operation canceled" "Protected GnuPG completed"))))
                (dolist (matching previews)
                 (with-current-buffer matching
-                 (let ((inhibit-read-only t))
+                 (let ((inhibit-read-only t)
+                       (refresh-source emacsos-assist-web--approval-source))
                    (erase-buffer)
                    (insert "Approval outcome not confirmed. Refresh and inspect the output before trying again.\n\n")
                    (insert-text-button
                     "Refresh proposals" 'follow-link t
-                    'action (lambda (_) (emacsos-assist-web-review-approval source)))))))))))
+                    'action (lambda (_) (emacsos-assist-web-review-approval refresh-source)))))))))))
       (unless (current-p)
         (user-error "Protected approval canceled; thread access changed"))
       (unless (> (alist-get 'expires_at proposal) (float-time))
